@@ -891,7 +891,7 @@ export const components = [
     ],
   },
   {
-    dir: "data-table", slug: "data-table", title: "Data Table", category: "Agent-Ops", components: ["VaDataTable"], deps: ["button"],
+    dir: "data-table", slug: "data-table", title: "Data Table", category: "Agent-Ops", components: ["VaDataTable"], deps: ["button", "select"],
     desc: "L2 结构化行采集卡（ui_data_table，0.9.0）：可增删行表格，四型列（text/number/boolean/select），预填初始行与行数边界（minRows/maxRows）。resultSchema 的 values=行对象数组按 columns 派生；422 fieldErrors 就地回显（humanizePath 行级定位）。",
     props: [
       { name: "title / description", type: "string / string", default: "-", desc: "表格标题 / 采集背景说明" },

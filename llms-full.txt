@@ -219,6 +219,37 @@ L2 值采集表单卡（ui_form）：六型字段（text/textarea/number/boolean
 | `@submit` | `(values, editedFields) => void` | - | 提交：类型收敛后的值集合 + 用户亲自修改的字段 key |
 | `@cancel` | `()` | - | 取消（cancel 信封：一等公民而非错误） |
 
+### Option Picker
+
+L2 方案拍板卡（ui_option_picker，0.9.0）：单选/多选选项卡片，recommended 推荐徽标与逐项 description 展开；selected 恒为 id 数组（单选长度 1，语义归一）。resultSchema 由 options 派生（anyOf 枚举与 label 回映同体，模型不允许自行声明）。422 fieldErrors 就地回显。
+
+组件：VaOptionPicker
+
+| Prop / 事件 | 类型 | 默认 | 说明 |
+|---|---|---|---|
+| `title / description` | `string / string` | - | 选择器标题 / 决策背景说明 |
+| `options` | `{id,label,description?,recommended?}[]` | [] | 选项列表（2-12 个） |
+| `multiple` | `boolean` | false | 多选开关 |
+| `fieldErrors` | `{path,message}[]` | - | server 422 回显 |
+| `@submit` | `(selected: string[]) => void` | - | 提交选中的选项 id 数组 |
+| `@cancel` | `() => void` | - | 取消 |
+
+### Data Table
+
+L2 结构化行采集卡（ui_data_table，0.9.0）：可增删行表格，四型列（text/number/boolean/select），预填初始行与行数边界（minRows/maxRows）。resultSchema 的 values=行对象数组按 columns 派生；422 fieldErrors 就地回显（humanizePath 行级定位）。
+
+组件：VaDataTable
+
+| Prop / 事件 | 类型 | 默认 | 说明 |
+|---|---|---|---|
+| `title / description` | `string / string` | - | 表格标题 / 采集背景说明 |
+| `columns` | `{key,label,type?,required?,options?}[]` | [] | 列定义（1-12 列） |
+| `rows` | `Row[]` | [] | 预填初始行 |
+| `minRows / maxRows` | `number` | 0 / 50 | 行数边界 |
+| `fieldErrors` | `{path,message}[]` | - | server 422 回显（行级定位） |
+| `@submit` | `(values: Row[]) => void` | - | 提交行对象数组 |
+| `@cancel` | `() => void` | - | 取消 |
+
 
 ## Chat
 
