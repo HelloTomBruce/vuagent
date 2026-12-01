@@ -228,6 +228,11 @@ export type {
   VaConfirm,
 } from "./components/confirm";
 
+// L2 结构化采集组件（原先只经 runtime registry 内部挂载，0.9.0 起公开导出：
+// 展示壳与业务方可以像其它组件一样直接使用，无需经 VaAgentRenderer）
+export { default as VaOptionPicker } from "./components/option-picker/VaOptionPicker.vue";
+export { default as VaDataTable } from "./components/data-table/VaDataTable.vue";
+
 export { VaFilterMenu } from "./components/filter-menu";
 export type {
   FilterGroup,
