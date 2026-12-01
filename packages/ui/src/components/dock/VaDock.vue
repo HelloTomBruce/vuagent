@@ -61,6 +61,7 @@ function toggleSplit() {
     class="va-dock"
     :data-fullscreen="fullscreen !== null || undefined"
     :data-split="isSplit || undefined"
+    :data-split-layout="(isSplit && fullscreen === null) || undefined"
     :style="splitStyle"
   >
     <section
@@ -105,7 +106,7 @@ function toggleSplit() {
         <template v-if="i === (fullscreen ?? props.panes.length - 1)">
           <button v-if="!props.splitDisabled" class="va-dock__op" type="button" :aria-label="isSplit ? '取消分屏' : '分屏'" @click="toggleSplit">
             <Columns2 v-show="!isSplit" :size="13" aria-hidden="true" />
-            <Square v-show="isSplit" :size="11" aria-hidden="true" />
+            <Square v-show="isSplit" :size="13" aria-hidden="true" />
           </button>
           <button
             v-if="fullscreen === null && isSplit"

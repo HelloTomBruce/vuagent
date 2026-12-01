@@ -95,9 +95,34 @@
   text-align: center;
 }
 
-/* 分屏：容器转 grid，列宽由 inline style（ratio）控制：pane1 | divider | pane2 */
-.va-dock[data-split="true"] { display: grid; align-items: stretch; }
-.va-dock[data-split="true"] .va-dock__pane { min-height: 0; }
+/* 分屏：容器转 grid，列宽由 inline style（ratio）控制：pane1 | divider(5px) | pane2
+ *
+ * DOM 顺序是 [pane0][pane1][divider]（divider 在 v-for 之后），**必须显式指定列位置**：
+ * 交给自动排列会把 pane1 放进 5px 的分隔条列、divider 撑满右边整列——右侧图标被挤成
+ * 一竖列就是由此而来（分屏布局实测 bug，此前 docs demo 也中招）。
+ * 只在真正分屏（非全屏）时置位 data-split-layout，全屏态退回 flex 单列。 */
+.va-dock[data-split-layout] {
+  display: grid;
+  align-items: stretch;
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.va-dock[data-split-layout] > .va-dock__pane:nth-of-type(1) {
+  grid-column: 1;
+  grid-row: 1;
+  min-height: 0;
+}
+
+.va-dock[data-split-layout] > .va-dock__divider {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.va-dock[data-split-layout] > .va-dock__pane:nth-of-type(2) {
+  grid-column: 3;
+  grid-row: 1;
+  min-height: 0;
+}
 
 .va-dock__divider {
   flex: none;

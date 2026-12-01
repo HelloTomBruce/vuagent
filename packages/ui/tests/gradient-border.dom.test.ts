@@ -47,10 +47,30 @@ describe("VaGradientBorder（dom 挂载）", () => {
 });
 
 describe("VaGradientBorder.css 静态断言", () => {
-  it("static 双背景手法（padding-box 内容面 + border-box 渐变面）", () => {
-    expect(css).toMatch(
-      /\.va-gborder--static\s*\{[^}]*padding-box,[^}]*linear-gradient\([^}]*border-box;/,
-    );
+  it("双背景手法：fill 图像层在 top（padding-box）+ 渐变在 border-box", () => {
+    // 回归守卫（修复「边框完全不可见」与「内区被渐变铺满」两个 bug 后的口径）：
+    // 1. background 简写里 <color> 只能出现在最后一层——「<color> padding-box, …」
+    //    是无效语法，整条声明被浏览器静默丢弃（旧写法，边框从未画出来过）；
+    // 2. 颜色挪到最后一层会变成 background-color（画在最底）→ 内区被渐变铺满。
+    //    正确解：fill 转「自身到自身」的图像层放第一层（最顶）遮内区。
+    const staticBlock = css.match(/\.va-gborder--static\s*\{[^}]*\}/)?.[0] ?? "";
+    const fillLayer = staticBlock.indexOf("linear-gradient(var(--va-gb-fill");
+    const gradLayer = staticBlock.indexOf("linear-gradient(var(--va-gb-angle");
+    expect(fillLayer).toBeGreaterThan(-1);
+    expect(gradLayer).toBeGreaterThan(fillLayer); // 图像 fill 在前（顶层），渐变在后
+    expect(staticBlock).toMatch(/padding-box,\s*$/m); // fill 层 clip 是 padding-box
+    expect(staticBlock).toContain("border-box;"); // 渐变层 clip 是 border-box
+    // 不允许回退成「裸颜色当背景层」的旧写法
+    expect(staticBlock).not.toMatch(/var\(--va-gb-fill[^)]*\)\s+padding-box/);
+  });
+
+  it("running 同口径：fill 图像层在 top，conic 光环在 border-box", () => {
+    const runBlock = css.match(/\.va-gborder--running\s*\{[^}]*\}/)?.[0] ?? "";
+    const fillLayer = runBlock.indexOf("linear-gradient(var(--va-gb-fill");
+    const conicLayer = runBlock.indexOf("conic-gradient(from var(--va-gb-spin");
+    expect(fillLayer).toBeGreaterThan(-1);
+    expect(conicLayer).toBeGreaterThan(fillLayer);
+    expect(runBlock).not.toMatch(/var\(--va-gb-fill[^)]*\)\s+padding-box/);
   });
 
   it("running：conic 光环 + @property 注册角度 + keyframes 命名 va-gradient-border-spin", () => {

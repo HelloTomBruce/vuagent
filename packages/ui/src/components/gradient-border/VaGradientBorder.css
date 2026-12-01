@@ -1,6 +1,6 @@
 /* VaGradientBorder — 渐变边框原语：slot 承载内容，组件只画边框层。
-   static = padding-box/border-box 双背景双色描边（border 透明仅占位，
-   内容面填 --va-gb-fill 遮住内区渐变）；running = conic 光环经 @property
+   static = 双背景描边（border 透明仅占位，内容面填 --va-gb-fill 遮住内区渐变）；
+   running = conic 光环经 @property
    注册角度自定义属性慢速旋转（Agent Ops「运行中」语义；@property 不支持
    的环境角度恒 0deg → 静态 conic 渐变，优雅降级）。无伪元素/无 overflow 副作用。
    L3 钩子（宿主可覆盖）：
@@ -23,17 +23,23 @@
   border-radius: var(--va-gb-radius, var(--va-radius-m, 10px));
 }
 
+/* 双重陷阱（都实测过）：
+   1. background 简写里**颜色只能出现在最后一层**——「<color> padding-box, …」是无效
+      语法，整条声明被浏览器静默丢弃（边框完全不可见）；
+   2. 把颜色挪到最后一层也不行：它会变成 background-color（画在最底、被顶层渐变盖住）
+      → 内区全是渐变。fill 必须是**图像层**且在最顶层才能遮住内区渐变——
+      用「渐变从 fill 到 fill」把颜色转成合法图像层。 */
 .va-gborder--static {
   border: var(--va-gb-w, 1px) solid transparent;
   background:
-    var(--va-gb-fill, var(--va-card, #ffffff)) padding-box,
+    linear-gradient(var(--va-gb-fill, var(--va-card, #ffffff)), var(--va-gb-fill, var(--va-card, #ffffff))) padding-box,
     linear-gradient(var(--va-gb-angle, 120deg), var(--va-gb-from), var(--va-gb-to)) border-box;
 }
 
 .va-gborder--running {
   border: var(--va-gb-w, 1px) solid transparent;
   background:
-    var(--va-gb-fill, var(--va-card, #ffffff)) padding-box,
+    linear-gradient(var(--va-gb-fill, var(--va-card, #ffffff)), var(--va-gb-fill, var(--va-card, #ffffff))) padding-box,
     conic-gradient(from var(--va-gb-spin, 0deg), var(--va-gb-from), var(--va-gb-to), var(--va-gb-from)) border-box;
   animation: va-gradient-border-spin var(--va-gb-speed, var(--va-dur-loop, 1.8s)) linear infinite;
 }
