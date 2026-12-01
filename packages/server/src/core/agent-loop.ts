@@ -17,6 +17,8 @@ import { parsePartialJson } from "./stream-orchestrator.js";
 import { TelemetryLedger, clipTrajectoryEvent } from "./telemetry.js";
 import { runSandboxDemoTurn } from "./sandbox-demo.js";
 import { buildSystemPrompt } from "./system-prompt.js";
+import type { SkillRegistry } from "./skill-registry.js";
+import { parseReferenceDeclarations, resolveReferences } from "./references.js";
 import { resolveEffectivePermissionMode } from "./permissions.js";
 import { buildDriverForProfile, fallbackApiKeyEnv, profileNeedsApiKey } from "./driver-factory.js";
 import { defaultNamespaceValues, getNamespaceSchema } from "./config-schema.js";
@@ -43,7 +45,7 @@ import type { CostRecorder } from "./pricing-table.js";
 import type { CheckpointEntity, ModelProfileEntity } from "../storage/interfaces.js";
 import { OpsReporter } from "./ops-reporter.js";
 import { TurnPersistence } from "./turn-persistence.js";
-import { buildHistoryMessages } from "./history-builder.js";
+import { buildHistoryMessages, SLASH_SKILL_INJECTION_PREFIX } from "./history-builder.js";
 import { executeToolCallStep } from "./tool-step-executor.js";
 
 /** 整轮看门狗超时钳制边界（TASK-048）：请求级覆盖同样受钳 */
@@ -51,10 +53,11 @@ const TURN_TIMEOUT_MIN_MS = 30_000;
 const TURN_TIMEOUT_MAX_MS = 3_600_000;
 const TURN_TIMEOUT_DEFAULT_MS = 600_000;
 
-/** execution / tools 命名空间 schema（模块级常量：CONFIG_SCHEMA 静态不可变） */
+/** execution / tools / references 命名空间 schema（模块级常量：CONFIG_SCHEMA 静态不可变） */
 const EXECUTION_NS = getNamespaceSchema("execution")!;
 const TOOLS_NS = getNamespaceSchema("tools")!;
 const PROMPT_NS = getNamespaceSchema("prompt")!;
+const REFERENCES_NS = getNamespaceSchema("references")!;
 
 /**
  * 能力驱动的推理档位解析（保守策略，能力运行时 P1）。
@@ -105,6 +108,8 @@ export interface AgentLoopServices {
   eventSink?: HarnessEventSink;
   /** 成本记账器（TASK-052）：turn 收尾记账，fail-open；缺省不记账 */
   costRecorder?: CostRecorder;
+  /** 技能注册中心（TASK-095）：缺省不注入 skill 能力（目录块不出现） */
+  skillRegistry?: SkillRegistry;
 }
 
 /**
@@ -165,6 +170,8 @@ export class AgentLoop {
     const contextBudgetRatio = execCfg.contextBudgetRatio as number;
     // 单轮 token 预算熔断（0 = 不限）：计费口径跨步累计，超限自动中止保留进度
     const maxRunTokens = execCfg.maxRunTokens as number;
+    // TASK-094：单条工具结果进上下文的最大字符数（即时剪枝 + 压缩历史截断共用口径）
+    const maxToolResultChars = execCfg.maxToolResultChars as number;
     // 降级链备用档案 id（逗号分隔，按序尝试）
     const modelFallbackIdsCfg = String(execCfg.modelFallbackIds ?? "");
     // TASK-048 整轮看门狗：解析链 请求级 req.timeoutMs > 配置中心 execution.turnTimeoutMs > 内置默认；
@@ -189,7 +196,7 @@ export class AgentLoop {
     const turnTimeoutSeconds = Math.round(turnTimeoutMs / 1000);
     this.compactor.configure({
       preserveRecentTurns: execCfg.preserveRecentTurns as number,
-      maxToolResultChars: execCfg.maxToolResultChars as number,
+      maxToolResultChars,
     });
 
     // TASK-026：工具策略命名空间（bash 超时全局封顶）同样每轮解析一次
@@ -280,12 +287,29 @@ export class AgentLoop {
 
     // 系统提示词（TASK-014 重构）：运行环境披露（平台/OS/shell/日期/git）
     // + 权限模式声明 + 操作纪律 + 工作区/会话自定义指令，对标 Codex ## Environment 机制
+    // TASK-095：技能目录（name+description 摘要级）——registry 未注入时为空数组（目录块不出现）
+    const skillCatalog = this.services.skillRegistry
+      ? await this.services.skillRegistry.list(workspace.rootPath)
+      : [];
+
+    // TASK-096：外部知识源声明——references 命名空间 JSON → 解析 + 存在性验证（缺失降级跳过）
+    const referencesResolved = await (async () => {
+      const refsCfg =
+        (await this.services.configResolver?.resolve("references")) ??
+        defaultNamespaceValues(REFERENCES_NS);
+      const decls = parseReferenceDeclarations(String(refsCfg.declarations ?? "[]"));
+      if (decls.length === 0) return [];
+      return resolveReferences(decls, workspace.rootPath);
+    })();
+
     messages.push({
       role: "system",
       content: buildSystemPrompt({
         workspace,
         effectiveMode,
         sessionSystemContext: session.systemContext,
+        skillCatalog,
+        references: referencesResolved,
         promptConfig: {
           customInstructions: promptCfg.customInstructions as string,
           includeEnvironmentBlock: promptCfg.includeEnvironmentBlock as boolean,
@@ -330,6 +354,26 @@ export class AgentLoop {
       messages.push(
         ...buildHistoryMessages({ session, currentPrompt: req.prompt, latestSnapshot })
       );
+    }
+
+    // TASK-098：斜杠技能调用——提示词以 /name 开头且该名字是可用技能时，
+    // 预加载技能正文注入上下文（确定性生效，不依赖模型主动调 skill 工具）。
+    // 运行时/文件级禁用的技能 get() 返回 undefined → 原样透传（诚实不注入）。
+    // 注入位置：历史之后、本轮 user 消息之前（与提问相邻，技能知识限定本轮任务语境）。
+    const slashSkill = /^\/([a-z0-9]+(?:-[a-z0-9]+)*)(?:\s|$)/.exec(req.prompt);
+    if (slashSkill && this.services.skillRegistry && messages.length > 1) {
+      const slashName = slashSkill[1];
+      const slashBody = await this.services.skillRegistry.get(slashName, workspace.rootPath);
+      if (slashBody && slashBody.trim()) {
+        messages.splice(messages.length - 1, 0, {
+          role: "user",
+          content:
+            // 前缀与 history-builder 的回放透传识别共享同一常量（评审 R2）
+            `${SLASH_SKILL_INJECTION_PREFIX}${slashName} 调用了技能。以下是该技能的操作知识` +
+            `（用户显式调用，请按其指导执行接下来的任务）：\n\n${slashBody}`,
+        });
+        console.log(`[Vuagent AgentLoop] Slash skill invoked: /${slashName}`);
+      }
     }
 
     // 视觉通道（能力运行时 P2）：本轮携带图片时，把「本轮 user 消息」升级为
@@ -872,6 +916,7 @@ export class AgentLoop {
                 // TASK-091：挂起窗口（可达 180s）前强制落盘缓冲进度
                 beforeSuspend: () => persistence.flushProgress(),
                 parallelTools,
+                maxToolResultChars,
               }
             );
           }
@@ -945,6 +990,7 @@ export class AgentLoop {
             // TASK-091：挂起窗口（可达 180s）前强制落盘缓冲进度
             beforeSuspend: () => persistence.flushProgress(),
             parallelTools,
+            maxToolResultChars,
           }
         );
 

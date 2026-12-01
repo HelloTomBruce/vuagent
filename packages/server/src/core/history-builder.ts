@@ -2,6 +2,14 @@ import { IMAGE_PLACEHOLDER, type ChatContentPart, type ChatMessage } from "./con
 import { isFullCheckpoint, type CheckpointEntity, type SessionEntity } from "../storage/interfaces.js";
 
 /**
+ * TASK-098 斜杠技能注入消息的识别前缀（agent-loop 注入与 history-builder 回放共用，
+ * 单一事实源）。注入消息是 user 角色但不对应任何 turn.prompt——快照回放时按原序
+ * 透传（评审 R2），绝不进入轮次锚定/兜底逻辑，否则会把下一个未消费轮的 prompt
+ * 提前发出，造成后续轮次上下文顺序错乱。
+ */
+export const SLASH_SKILL_INJECTION_PREFIX = "用户通过 /";
+
+/**
  * 历史消息重建（TASK-057 自 agent-loop.ts 拆出）：
  *
  * - TASK-008 手动压缩：被折叠轮次不入上下文，改为注入一条摘要占位消息，
@@ -60,6 +68,16 @@ export function buildHistoryMessages(input: {
       if (item.role === "system") continue;
 
       if (item.role === "user") {
+        // TASK-098 斜杠技能注入消息：按快照原序透传（不消费轮次锚定）。
+        // 此类消息不对应任何 turn.prompt——若走下方锚定失败兜底，会把下一个
+        // 未消费轮的 prompt 提前发出，造成后续轮次上下文顺序错乱（评审 R2）。
+        if (
+          typeof item.content === "string" &&
+          item.content.startsWith(SLASH_SKILL_INJECTION_PREFIX)
+        ) {
+          messages.push(item);
+          continue;
+        }
         // 压缩摘要消息原样保留（与逐轮算法顶部的 summary 注入同位同义）
         if (compaction?.summary && item.content === compaction.summary) {
           continue; // 已在函数开头注入过，跳过快照里的同文副本

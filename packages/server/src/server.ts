@@ -137,6 +137,7 @@ import { SessionRepository } from "./storage/repositories/session.repository.js"
 import { CheckpointRepository } from "./storage/repositories/checkpoint.repository.js";
 import { SettingsRepository } from "./storage/repositories/settings.repository.js";
 import { ToolConfigRepository } from "./storage/repositories/tool-config.repository.js";
+import { SkillConfigRepository } from "./storage/repositories/skill-config.repository.js";
 import { HarnessConfigRepository } from "./storage/repositories/harness-config.repository.js";
 import { CONFIG_SCHEMA, getNamespaceSchema } from "./core/config-schema.js";
 import { ConfigResolver, isEnvLocked, resolveNamespaceValues, validateNamespacePatch } from "./core/config-resolver.js";
@@ -159,6 +160,8 @@ import { GlobTool, GrepTool } from "./tools/system/search-tools.js";
 import { FinishTaskTool } from "./tools/system/finish-task-tool.js";
 import { createWebFetchTool } from "./tools/web/web-tools.js";
 import { createWebSearchTool, resolveSearchConfig } from "./tools/web/search-tools.js";
+import { SkillRegistry } from "./core/skill-registry.js";
+import { createSkillTool } from "./tools/system/skill-tool.js";
 import { McpHostService } from "./core/mcp-host.js";
 import { AllBuiltinTools } from "./tools/ui/protocol-tools.js";
 import { recoverInterruptedTurns } from "./core/recovery.js";
@@ -230,6 +233,12 @@ export interface ServerOptions {
   customUIComponents?: UIComponentDefinition[];
   /** 自定义 UI 注册中心（可选显式注入） */
   uiRegistry?: UIComponentRegistry;
+  /**
+   * 技能注册中心（TASK-095 / 评审 C1）：缺省自建（分层发现 project `.vuagent/skills`
+   * > user `VUAGENT_USER_SKILLS_DIR`|`~/.vuagent/skills`）；宿主可注入自定义实现
+   * （自定义根目录 / 内置技能 bundled 目录 / 测试隔离）。
+   */
+  skillRegistry?: SkillRegistry;
   /**
    * console 静态托管（0.7.0 CLI 形态）：传入即挂载「/assets/* 长缓存静态 +
    * SPA fallback 回 index.html」；缺省不托管（仅 /api/*，库形态行为不变）。
@@ -476,6 +485,7 @@ export function createHarnessServer(options: ServerOptions = {}) {
   const checkpointsRepo = new CheckpointRepository(driver);
   const settingsRepo = new SettingsRepository(driver);
   const toolConfigRepo = new ToolConfigRepository(driver);
+  // TASK-097：技能启停持久化仓储（boot 禁用名单在 skillRegistry 构造后加载，见下）
   // 配置中心（TASK-024）：分层配置的存储与解析门面（无缓存，PATCH 即生效）
   const harnessConfigRepo = new HarnessConfigRepository(driver);
   const configResolver = new ConfigResolver(harnessConfigRepo);
@@ -511,6 +521,21 @@ export function createHarnessServer(options: ServerOptions = {}) {
   );
   toolRegistry.register(GlobTool);
   toolRegistry.register(GrepTool);
+  // TASK-095：技能注册中心（分层发现 + 按需加载）+ skill 工具注册
+  // 评审 C1：宿主可经 options.skillRegistry 注入自定义实现（对齐 uiRegistry 先例）
+  const skillRegistry = options.skillRegistry ?? new SkillRegistry();
+  // TASK-097：加载持久化禁用名单（重启保持；registry 实例共享给 AgentLoop，
+  // PATCH 路由更新内存态后下一轮对话即生效）。createHarnessServer 为同步签名，
+  // boot 加载 fire-and-forget：加载完成前的短暂窗口全启用（fail-open，与
+  // mcpHost 懒连接同口径），首次 PATCH 后以仓储为准自纠
+  const skillConfigRepo = new SkillConfigRepository(driver);
+  void skillConfigRepo
+    .disabledNames()
+    .then((names) => skillRegistry.setDisabledNames(names))
+    .catch(() => {
+      // fail-open：名单加载失败不阻断启动
+    });
+  toolRegistry.register(createSkillTool(skillRegistry));
   // 显式终态协议工具：注册进 registry（执行链可见性由 finishTaskMode 推导的
   // hideTools 控制——off 时对模型不可见；enforced 时由 agent-loop 拦截裁决）
   toolRegistry.register(FinishTaskTool);
@@ -608,6 +633,7 @@ export function createHarnessServer(options: ServerOptions = {}) {
     toolConfigRepo,
     toolRegistry,
     actionHub,
+    skillRegistry,
     modelDriver,
     compactor,
     configResolver,
@@ -805,6 +831,68 @@ export function createHarnessServer(options: ServerOptions = {}) {
     }
     const config = await toolConfigRepo.update(name, patch);
     return c.json(config);
+  });
+
+  // 技能目录与启停（TASK-097 技能设置页）：
+  // GET 返回合并目录（project+user+bundled，带来源与文件级禁用标记）+ 运行时启停态；
+  //   workspaceId 缺省 = 仅全局层（user/bundled）——project 层按工作区不同；
+  // PATCH 切换运行时启停（持久化 skill_configs + registry 内存态，下一轮对话生效）。
+  // 文件级禁用（disable-model-invocation）不可经此启用：返回 400（作者声明优先）。
+  app.get("/api/skills", async (c) => {
+    const workspaceId = c.req.query("workspaceId");
+    let rootPath: string | undefined;
+    if (workspaceId) {
+      const ws = await workspaceRepo.get(workspaceId);
+      if (!ws) return c.json({ error: `Workspace [${workspaceId}] not found` }, 404);
+      rootPath = ws.rootPath;
+    }
+    const catalog = await skillRegistry.catalog(rootPath ?? null); // null = 显式全局层（评审 R3）
+    const runtimeDisabled = await skillConfigRepo.disabledNames();
+    const skills = catalog.map((entry) => ({
+      name: entry.name,
+      description: entry.description,
+      source: entry.source,
+      fileDisabled: entry.fileDisabled,
+      enabled: !entry.fileDisabled && !runtimeDisabled.has(entry.name),
+    }));
+    return c.json(skills);
+  });
+
+  app.patch("/api/skills/:name", async (c) => {
+    const name = c.req.param("name");
+    // 可选 workspaceId：传入时文件级禁用校验覆盖 project 层（UI 始终携带；
+    // 缺省仅校验全局层——结构性强制仍由 get()/list() 的遮蔽兜底，此处 400 只是明示）
+    const workspaceId = c.req.query("workspaceId");
+    let rootPath: string | null = null; // null = 仅校验全局层（评审 R3，同 GET 口径）
+    if (workspaceId) {
+      const ws = await workspaceRepo.get(workspaceId);
+      if (!ws) return c.json({ error: `Workspace [${workspaceId}] not found` }, 404);
+      rootPath = ws.rootPath;
+    }
+    const body = await c.req.json().catch(() => ({}));
+    if (typeof body !== "object" || body === null || Array.isArray(body)) {
+      return c.json({ error: "body 必须是 { enabled } 对象" }, 400);
+    }
+    const keys = Object.keys(body as Record<string, unknown>);
+    if (keys.length !== 1 || keys[0] !== "enabled") {
+      return c.json({ error: "body 仅支持 { enabled: boolean }" }, 400);
+    }
+    const enabled = (body as { enabled: unknown }).enabled;
+    if (typeof enabled !== "boolean") {
+      return c.json({ error: "body.enabled 需要 boolean" }, 400);
+    }
+    // 文件级禁用优先于运行时开关：禁用的技能不可被设置页启用（400 明示而非静默）
+    const catalog = await skillRegistry.catalog(rootPath);
+    const entry = catalog.find((e) => e.name === name);
+    if (entry?.fileDisabled && enabled) {
+      return c.json(
+        { error: `技能 [${name}] 由 SKILL.md disable-model-invocation 声明禁用，不可在此启用` },
+        400
+      );
+    }
+    await skillConfigRepo.setEnabled(name, enabled);
+    skillRegistry.setDisabledNames(await skillConfigRepo.disabledNames());
+    return c.json({ name, enabled });
   });
 
   // 配置中心（TASK-024）：CONFIG_SCHEMA 驱动的分层配置。
