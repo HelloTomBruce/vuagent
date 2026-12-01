@@ -12,7 +12,11 @@ name: Publish
 #   - 手动指定 channel 可覆盖；但**预发布版本禁止发 latest**（release-plan.mjs 拒绝）
 #
 # 门禁（全部绿才发）：版本一致性（fixed 组）→ typecheck/test/build → registry/llms 工件新鲜度
-#   → registry 自包含 → 包内容审查（scripts/check-pack.mjs）→ 发布 → 冒烟（安装发布产物跑通）
+#   → registry 自包含 → 包内容审查（scripts/check-pack.mjs）→ 发布
+# 发布后推包级 tag（changesets 生成的 @vuagent/*@<version>；v<version> 由操作者打）
+# 产物冒烟（装 registry 产物真跑）**不在本工作流**：npm publish 后版本要过 registry 的
+#   validate 阶段（可达数小时），期间不可解析——等待只会把发布误判成失败。冒烟由独立
+#   `Smoke` workflow 在 validate 结束后触发（scripts/smoke-published.mjs）。
 #
 # 权限：默认最小（contents: read）；publish 阶段才放大到 contents: write（changeset 打 tag）
 #     + id-token: write（npm provenance）。NPM_TOKEN 走仓库 secret，environment=npm 可配人工批准。
@@ -176,67 +180,32 @@ jobs:
       - name: Push git tags
         run: git tag -l '@vuagent/*' | xargs -r git push origin
 
-  smoke:
-    needs: [plan, publish]
-    # 只有发布的包里含 CLI 才有意义（CLI 落地前该 job 自动跳过）
-    if: ${{ always() && needs.publish.result == 'success' && needs.plan.outputs.has_cli == 'true' }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      - name: 安装刚发布的 CLI（registry 传播可能滞后，重试）
+      # 发布与「产物可用性验证」解耦：npm publish 成功后版本会进入 registry 的 validate
+      # 阶段，期间 `npm view` / 安装都解析不到（notarget），耗时可达数小时（0.9.0 实证：
+      # 发布 10 分钟后仍不可解析，数小时后才可用）。这里只做一次只读探测写进摘要，
+      # **不参与门禁**；真正的安装冒烟由独立的 Smoke workflow（scripts/smoke-published.mjs）跑。
+      - name: 发布产物验证（Smoke）说明
+        if: ${{ needs.plan.outputs.has_cli == 'true' }}
         run: |
-          set -euo pipefail
           VERSION="${{ needs.plan.outputs.version }}"
-          # 先等 registry 的**精确版本端点**返回 200（权威且不受 packument CDN 缓存影响）。
-          # 不要用 `grep "$VERSION"` 匹配 packument：版本号同样出现在 `time` 字段里，
-          # 会误判为「已可见」然后在 versions 尚未同步时去安装（v0.7.0 首发即栽在此）。
-          READY=""
-          for i in $(seq 1 40); do
-            CODE=$(curl -s -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/@vuagent%2fcli/$VERSION")
-            if [ "$CODE" = "200" ]; then
-              echo "registry 已可见 @vuagent/cli@$VERSION（第 $i 次探测）"
-              READY="yes"
-              break
-            fi
-            echo "registry 尚未就绪（HTTP $CODE，第 $i 次），15s 后重试"; sleep 15
-          done
-          if [ -z "$READY" ]; then echo "✗ 等待 registry 超时（@vuagent/cli@$VERSION）"; exit 1; fi
-          for i in $(seq 1 5); do
-            if npm i -g --prefix "$RUNNER_TEMP/cli" "@vuagent/cli@$VERSION"; then
-              exit 0
-            fi
-            echo "安装失败（第 $i 次），10s 后重试"; sleep 10
-          done
-          echo "✗ 安装发布产物失败"; exit 1
-
-      - name: 冒烟：version / paths / 起服务 / console / 单实例锁
-        run: |
-          set -euo pipefail
-          export PATH="$RUNNER_TEMP/cli/bin:$PATH"
-          export VUAGENT_HOME="$RUNNER_TEMP/vuagent-home"
-
-          vuagent --version
-          vuagent paths
-
-          # 起服务（固定端口便于探活），退出时清理
-          vuagent --port 6891 --no-open &
-          SERVER_PID=$!
-          trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
-
-          for i in $(seq 1 40); do
-            if curl -fsS http://127.0.0.1:6891/api/health >/dev/null; then break; fi
-            sleep 0.5
-          done
-          curl -fsS http://127.0.0.1:6891/api/health
-          curl -fsS http://127.0.0.1:6891/ | grep -qi '<div id="app"' && echo "✓ console 静态页可用"
-
-          # 单实例锁：同数据目录第二个实例必须拒绝（退出码 3）
+          # 只读探测（不参与门禁）：按**退出码**判定成败，stderr 只用来区分「版本未可见」与
+          # 「探测本身异常」——不要用「stderr 是否为空」当成功判据（npm 的 notice/warn 也写 stderr）
           set +e
-          vuagent --port 6892 --no-open >/tmp/second.log 2>&1
+          npm view "@vuagent/cli@$VERSION" version >/dev/null 2>"$RUNNER_TEMP/npm-view.err"
           CODE=$?
           set -e
-          cat /tmp/second.log
-          [ "$CODE" -eq 3 ] && echo "✓ 第二实例按预期拒绝" || { echo "✗ 第二实例退出码 $CODE（期望 3）"; exit 1; }
+          if [ "$CODE" -eq 0 ]; then
+            STATE="已可解析（可直接触发 Smoke）"
+          elif grep -qE 'E404|ETARGET|notarget|404 Not Found' "$RUNNER_TEMP/npm-view.err"; then
+            STATE="尚不可解析（处于 npm validate 阶段，可能持续数小时）"
+          else
+            STATE="探测异常（registry/缓存问题，非 validate）——请手动确认后触发 Smoke"
+          fi
+          {
+            echo "### 发布产物验证（Smoke）"
+            echo "- \`@vuagent/cli@$VERSION\`：$STATE"
+            echo "- 本工作流**不等待** registry 可用性——validate 阶段不应当把「上传成功」误判成发布失败。"
+            echo "- validate 结束后触发独立冒烟（安装 registry 产物 + 真跑，含 console 样式自足性）："
+            echo "  \`gh workflow run smoke.yml -f version=$VERSION\`"
+            echo "  （或 Actions → Smoke → Run workflow，version=\`$VERSION\`）"
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -13,6 +13,7 @@
     "server:dev": "pnpm --filter @vuagent/server dev",
     "cli:dev": "node scripts/cli-dev.mjs",
     "cli:smoke": "node scripts/cli-local-smoke.mjs",
+    "smoke:published": "node scripts/smoke-published.mjs",
     "protocol:sync-check": "node scripts/check-protocol-sync.mjs",
     "registry": "node scripts/build-registry.mjs",
     "registry:check": "pnpm tokens:check && node scripts/check-registry.mjs",

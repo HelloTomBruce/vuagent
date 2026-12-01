@@ -148,7 +148,8 @@ pnpm build          # 全仓编译构建（protocol / server / ui / playground�
 > [!TIP]
 > **推荐走 Actions（门禁最全，也是唯一常规路径）**：`Release`（`action=version`）生成 Version Packages PR → 人工合并 → 打 tag `v<version>`（push 即自动触发）或 Actions → `Publish`（`channel=auto`）。
 > dist-tag 规则：版本串含 `-`（`0.7.0-alpha.1` / `rc`）自动发 `next`，正式版发 `latest`，**预发布禁止发 latest**。
-> 发布链自动执行：版本一致性 → typecheck/test/build → registry+llms 新鲜度 → registry 自包含 → 包内容审查（`scripts/check-pack.mjs`）→ 发布 → 冒烟（安装发布产物验 `/api/health`、console 首屏、单实例锁退出码 3）。
+> 发布链自动执行：版本一致性 → typecheck/test/build → registry+llms 新鲜度 → registry 自包含 → 包内容审查（`scripts/check-pack.mjs`）→ 发布 → 推包级 tag。
+> **产物冒烟不在发布链里等**：npm 发布成功后版本要过 registry 的 validate 阶段（可能数小时，期间 `npm view`/安装都解析不到）。validate 结束后触发 `Smoke`（Actions → Smoke，或 `gh workflow run smoke.yml -f version=<v>`；本地同一把尺：`pnpm smoke:published --version <v>`），验安装、`/api/health`、console 首屏与样式自足、单实例锁退出码 3。
 > 只想校验不想发：Actions → `Publish` → `dry_run=true`。
 > 下面手工流程**仅作应急**，应急时请显式指定 `--tag next|latest`，避免误推 `latest`。
 

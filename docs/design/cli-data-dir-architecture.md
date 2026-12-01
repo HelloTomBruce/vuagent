@@ -268,7 +268,7 @@ hint 检测到历史数据库：./.vuagent/harness.db（16 KB，空）
 - `@vuagent/console`：`private` 去掉、`files: ["dist"]`、`exports` 放开 `./dist/index.html`。
 - 依赖关系：`@vuagent/cli` → `@vuagent/server` + `@vuagent/console`（`workspace:*` → 发布时替换为具体版本）。
 - **版本策略**：`@vuagent/cli` 与 `@vuagent/server`/`@vuagent/console` 必须同轮发布（CLI 依赖 server 新选项），建议把三者都纳入 `.changeset/config.json` 的 `fixed` 组（现有组为 protocol/server/ui），即五包同版本；好处是避免「CLI 0.7 配 server 0.6 找不到 `console` 选项」。
-- 发布链（已落地）：版本编排走 [release.yml](../../.github/workflows/release.yml)（仅 version），发包走 [publish.yml](../../.github/workflows/publish.yml)（tag/dispatch → 门禁 → `changeset publish --tag` → 冒烟）。发布顺序：`pnpm build` 必须按 `protocol → ui → server → console(playground) → cli` 顺序产出；根 `build` 脚本补 `--filter @vuagent/console` 与 `--filter @vuagent/cli`，CI 的 registry/llms 门禁不受影响。
+- 发布链（已落地）：版本编排走 [release.yml](../../.github/workflows/release.yml)（仅 version），发包走 [publish.yml](../../.github/workflows/publish.yml)（tag/dispatch → 门禁 → `changeset publish --tag` → 推包级 tag）；**产物冒烟解耦**到 [smoke.yml](../../.github/workflows/smoke.yml)（npm validate 阶段可达数小时，发布链不等待；validate 结束后 `gh workflow run smoke.yml -f version=<v>`）。发布顺序：`pnpm build` 必须按 `protocol → ui → server → console(playground) → cli` 顺序产出；根 `build` 脚本补 `--filter @vuagent/console` 与 `--filter @vuagent/cli`，CI 的 registry/llms 门禁不受影响。
 - `npm pack` 审查项：cli 包里不应出现 `src/`、`node_modules`、`.env`；console 包只应含 `dist/`（不含 demo 路由，P0 阶段若共用 playground 产物需在 `--mode console` 里把 demo 路由裁掉，否则用户能打开 `/m1` 等内部页面）。
 
 ## 11. 兼容与迁移路径

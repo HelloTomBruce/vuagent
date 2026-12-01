@@ -39,9 +39,9 @@ pnpm cli:smoke --keep   # 保留临时目录（排查用，会打印路径）
 
 | 断言 | 抓什么 |
 |---|---|
-| `vuagent --version` | 可执行文件缺失 / shebang / 包入口错 |
+| `vuagent --version` / `vuagent paths` | 可执行文件缺失 / shebang / 包入口错 / 数据目录解析失败 |
 | `/api/health` 200 | 服务起不来、依赖缺失（`workspace:*` 未置换等） |
-| `/console` 返回 SPA 入口 | console 资源没随包发布 / 包内解析失败 |
+| `/` 与 `/console` 返回 SPA 入口 | console 资源没随包发布 / 包内解析失败 |
 | 引用的 CSS 含 `--va-bg`、`.va-console`、满高布局 | **样式不自足**（0.7.0 事故） |
 | 第二实例 exit 3 | 单实例锁失效 |
 | SIGINT exit 0 且锁删除 | 优雅停机 / 锁泄漏 |
@@ -50,16 +50,31 @@ pnpm cli:smoke --keep   # 保留临时目录（排查用，会打印路径）
 `import "@vuagent/ui/tokens.css"` 删掉 → `pnpm --filter @vuagent/console build` →
 `pnpm cli:smoke` 会在「样式不自足」处失败。也就是说 0.7.0 的缺陷现在本地就拦住。
 
-## 4. 想连真实 npm 发布物：临时 prefix 安装
+## 4. 验证「已发布产物」：`pnpm smoke:published`（发布后门禁）
 
 ```bash
-npm i -g --prefix /tmp/vuagent-test @vuagent/cli@0.7.0
+pnpm smoke:published --version 0.9.0          # 指定版本
+pnpm smoke:published                          # 默认 latest（解析当前 dist-tag）
+pnpm smoke:published --version 0.9.0 --keep   # 保留临时目录（排查用）
+```
+
+做的事：等 registry 可解析 → `npm i -g --prefix <tmp> @vuagent/cli@<v>` → 与路径 3
+**同一套断言**（共用 `scripts/lib/smoke-runtime.mjs`，含 console 样式自足性）。
+
+为什么要「等」：`npm publish` 成功后版本会进入 registry 的 **validate 阶段**，期间
+`npm view` / 安装都解析不到（`notarget`），**可能持续数小时**（0.9.0 实证：发布 10 分钟后
+仍不可解析）。所以它不在 `Publish` 工作流里等——那是把「上传成功」误判成发布失败；
+CI 侧是独立 `Smoke` 工作流（`gh workflow run smoke.yml -f version=0.9.0`）。
+本地跑同理：退出码 **2** 表示「等待超时、仍在 validate」，**不是发布失败**，稍后重跑即可。
+
+手动确认单个版本能不能装（最省事的兜底）：
+
+```bash
+npm i -g --prefix /tmp/vuagent-test @vuagent/cli@0.9.0
 PATH=/tmp/vuagent-test/bin:$PATH VUAGENT_HOME=/tmp/vuagent-test-home vuagent
 ```
 
-用来确认「已发布的版本」是否真的能用（与本地区别：走 registry、走包内 console 解析）。
-
-## 验收命令清单（提交前跑）
+## 验收命令清单（提交前 / 发布后）
 
 ```bash
 pnpm typecheck && pnpm test          # 单测
@@ -67,6 +82,7 @@ pnpm build                           # 全包构建（含 apps/console 产物）
 pnpm tokens:check && pnpm registry:check
 node scripts/check-pack.mjs          # 包内容审查（含 console 样式自足性）
 pnpm cli:smoke                       # 用户视角冒烟（发布前必跑）
+pnpm smoke:published --version <刚发布的版本>   # 发布后：验证 registry 产物（可等 validate）
 ```
 
 ## 已知坑（都踩过）
@@ -77,3 +93,4 @@ pnpm cli:smoke                       # 用户视角冒烟（发布前必跑）
 | console 改完本地没变化 | `cli:dev` 用 `apps/console/dist` 静态产物 | 重跑 `pnpm --filter @vuagent/console build`，或用路径 1 的 HMR |
 | 装完 `vuagent` 命令找不到 | npm 全局 bin 不在 PATH | `npm prefix -g` 看路径；或 `--prefix` 版直接用绝对路径 |
 | 页面样式全崩、`--va-bg` 为空 | console 产物缺 tokens.css（0.7.0 事故） | 已由库入口引入 + `check-pack`/`cli:smoke` 双门禁兜住 |
+| 发布冒烟「假红」（`notarget`/`ETARGET`） | npm validate 阶段版本尚不可解析，可能数小时（0.9.0） | 已解耦：`Publish` 不再等待；validate 后跑 `Smoke` 工作流 / `pnpm smoke:published` |

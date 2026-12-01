@@ -1,0 +1,57 @@
+name: Smoke
+
+# 已发布产物冒烟（**独立于 Publish**）。
+#
+# 为什么不塞在 Publish 里等：
+#   `npm publish` 成功后版本会进入 registry 的 **validate 阶段**，期间 `npm view` 与
+#   安装都解析不到（`notarget`），耗时可达数小时（0.9.0 实证：发布 10 分钟后仍不可解析，
+#   数小时后才可用）。在 Publish 里等，只会把「上传成功」误判成发布失败（0.7.0/0.9.0
+#   两次「假红」）。解耦后：Publish 只对上传负责，本工作流对「产物真的能装能用」负责。
+#
+# 触发：Actions → Smoke → Run workflow
+#   - version：默认 `latest`（解析当前 dist-tag）；也可填 0.9.0 这类精确版本
+#   - wait_minutes：等待 registry 可解析的上限（默认 180）。仍在 validate 就会等到超时
+#     并给出明确提示——超时不是发布失败，稍后重跑即可。
+#
+# 本地同一把尺：`pnpm smoke:published --version 0.9.0`（脚本 scripts/smoke-published.mjs）
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "要验证的版本；latest = 解析当前 dist-tag"
+        required: true
+        default: "latest"
+      wait_minutes:
+        description: "等待 registry 可解析的上限（分钟）——validate 可能数小时"
+        required: true
+        default: "180"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: smoke
+  cancel-in-progress: false
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    # 等待预算之外留出安装 + 断言时间；GitHub 单 job 上限 360 分钟
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # 脚本无第三方依赖（只用 node 内置模块 + 全局 fetch），不需要 pnpm install
+      - name: 安装并冒烟 registry 产物
+        env:
+          # 输入经 env 传入，不直接拼进 shell 脚本（workflow_dispatch 的输入是用户可控文本）
+          VERSION: ${{ inputs.version }}
+          WAIT_MINUTES: ${{ inputs.wait_minutes }}
+        run: |
+          node scripts/smoke-published.mjs \
+            --version "$VERSION" \
+            --wait-minutes "$WAIT_MINUTES"
