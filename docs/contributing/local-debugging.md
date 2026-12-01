@@ -96,3 +96,4 @@ pnpm smoke:published --version <刚发布的版本>   # 发布后：验证 regis
 | 装完 `vuagent` 命令找不到 | npm 全局 bin 不在 PATH | `npm prefix -g` 看路径；或 `--prefix` 版直接用绝对路径 |
 | 页面样式全崩、`--va-bg` 为空 | console 产物缺 tokens.css（0.7.0 事故） | 已由库入口引入 + `check-pack`/`cli:smoke` 双门禁兜住 |
 | 发布冒烟「假红」（`notarget`/`ETARGET`） | npm validate 阶段版本尚不可解析，可能数小时（0.9.0） | 已解耦：`Publish` 不再等待；validate 后跑 `Smoke` 工作流 / `pnpm smoke:published` |
+| demo「没效果」但门禁全绿 | 常见：floating 组件父级缺 `position:relative`（turn-rail）、Boolean prop 缺省 false 未显式传（tilt `glare`）、白色光斑盖浅色卡（spotlight）、`.va-grid` 本体无高度 | 看组件卡注释与 ui README「组件用法注意」；先真机驱动再下结论 |

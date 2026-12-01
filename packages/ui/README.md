@@ -1,6 +1,6 @@
 # @vuagent/ui
 
-Vue 生态的 Agent Ops 组件库：为 AI agent 产品的运行时操作界面（计划 / 审批 / 表单 / 工具调用 / 上下文 / 收件箱 / 轨迹）而生的 83 个强类型 Vue 3 组件。
+Vue 生态的 Agent Ops 组件库：为 AI agent 产品的运行时操作界面（计划 / 审批 / 表单 / 工具调用 / 上下文 / 收件箱 / 轨迹）而生的 86 个强类型 Vue 3 组件。
 
 ## 定位
 
@@ -17,7 +17,7 @@ AI agent 产品的前端缺的不是通用 UI 库，而是**运行时操作界�
 
 包由两个语义层级构成：
 
-1. **静态组件层**（83 个组件条目）：不依赖任何运行时上下文的独立组件，按 Agent-Ops / Chat / 基础 / 动效 / 表单 / 反馈 / 图表 / Screens / Blocks / Illustrations 十个域组织；
+1. **静态组件层**（86 个组件条目）：不依赖任何运行时上下文的独立组件，按 Agent-Ops / Chat / 基础 / 动效 / 表单 / 反馈 / 图表 / Screens / Blocks / Illustrations 十个域组织；
 2. **Agent Runtime 子系统**：让静态组件「活起来」的装配层——组件注册表（含交互能力声明 L0–L3：展示 / 决策 / 表单 / 协作）、流式状态机、动态渲染分发器（渲染层统一提交守卫：仅 executing 态透传回传回调）、动作回传（统一交互信封 `submit` / `cancel` / `patch` + resultSchema 本地预校验，权威校验在 server 边界）。
 
 ```
@@ -123,6 +123,19 @@ Agent-Ops 旗舰组件各自内聚一段业务逻辑：执行轨迹按 lane（�
 ## 安装
 
 三条通道详见根 [README](../../README.md#安装三条通道)：npm 整包（`@vuagent/ui`）、shadcn-vue registry 单文件拷贝、llms.txt 供 AI 编码工具检索。组件 Props 明细见[文档站](https://hellotombruce.github.io/vuagent/)。
+
+**看效果**：仓库展示壳（`pnpm dev`，端口 6995）按分类展示全部 86 个组件与 17 个 hooks 的可交互 demo——每张卡片带描述、实时效果、API 表与安装命令，分类口径与 docs 站同源（`meta/components.mjs`）。
+
+## 组件用法注意（都真踩过）
+
+| 组件 | 约定 | 不遵守的后果 |
+|---|---|---|
+| `VaGridBackground` | 宿主给组件一个有高度的容器（本体无高度，网格线是 `absolute inset:0`） | 网格完全不可见 |
+| `VaTurnRail`（floating） | 父级容器 `position: relative`；轮次行挂 `data-turn-id` 并把滚动容器经 `:container` 传入 | 轨飘到别的定位祖先上；标记点了没反应 |
+| `VaTiltCard` | `glare` 是 Boolean prop 且**缺省 false**，要高光必须显式传 | 倾斜有效但高光永不出现 |
+| `VaSpotlightCard` | 光斑是白色径向光，浅色卡片上对比度≈0；深色卡 + `--va-spot-size/--va-spot-color` 钩子最清晰 | 「没效果」 |
+| `VaScrimEdge` | 缺省色 `--va-scrim` 是深色遮罩——深底浅字才看得见；四向各自独立挂 | 亮底上「没效果」 |
+| `background` 简写（自定义皮肤时） | 颜色只能出现在**最后一层**；要做「颜色遮内区 + 渐变露边环」必须把颜色转成图像层（如 `linear-gradient(c, c)`）放**第一层** | 整条声明被浏览器静默丢弃（Gradient Border 0.9.0 事故） |
 
 ## 测试与构建
 
