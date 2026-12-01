@@ -1,17 +1,19 @@
 <script setup lang="ts">
 import { ref } from "vue";
-import { VaBlurCrossfade } from "@vuagent/ui";
+import { VaBlurCrossfade, VaSegmentedControl } from "@vuagent/ui";
 
 const target = ref("running");
+const options = [
+  { value: "running", label: "运行中" },
+  { value: "done", label: "已完成" },
+  { value: "error", label: "失败" },
+];
 </script>
 
 <template>
+  <!-- target 变化 → key 变化 → pane 重挂 → blur-in 动画（300ms，留意看切换瞬间的模糊浮现） -->
   <div class="col">
-    <div class="row">
-      <button type="button" @click="target = 'running'">运行中</button>
-      <button type="button" @click="target = 'done'">已完成</button>
-      <button type="button" @click="target = 'error'">失败</button>
-    </div>
+    <VaSegmentedControl v-model="target" :options="options" aria-label="切换状态" />
     <VaBlurCrossfade :target="target" class="stage">
       <p v-if="target === 'running'">正在执行 3/4 步…</p>
       <p v-else-if="target === 'done'">全部完成 ✓</p>
@@ -21,7 +23,6 @@ const target = ref("running");
 </template>
 
 <style scoped>
-.col { display: grid; gap: 10px; }
-.row { display: flex; gap: 8px; }
-.stage { font-size: 14px; }
+.col { display: grid; gap: 12px; max-width: 360px; }
+.stage { min-height: 44px; display: grid; align-items: center; font-size: 14px; }
 </style>
