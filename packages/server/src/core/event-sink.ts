@@ -24,6 +24,7 @@ export type HarnessOpsCode =
   | "MODEL_FALLBACK"
   // 工具面
   | "TOOL_EXECUTION_FAILED"
+  | "TOOL_RESULT_PRUNED"
   // 轮次生命周期
   | "WATCHDOG_TIMEOUT"
   | "RUN_TOKEN_BUDGET_EXCEEDED"

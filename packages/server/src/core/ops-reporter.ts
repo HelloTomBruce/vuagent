@@ -61,6 +61,18 @@ export class OpsReporter {
     });
   }
 
+  /** TASK-094：工具结果超长被 head+tail 剪枝（info 级——剪枝是正常呈现策略，非告警） */
+  toolResultPruned(input: { tool: string; charsBefore: number; charsAfter: number }): void {
+    this.emit({
+      type: "info",
+      at: Date.now(),
+      sessionId: this.ids.sessionId,
+      turnId: this.ids.turnId,
+      code: "TOOL_RESULT_PRUNED",
+      detail: `工具 ${input.tool} 结果超长，剪枝注入上下文（${input.charsBefore} → ${input.charsAfter} 字符）`,
+    });
+  }
+
   /** 韧性层重试遥测接缝 → model_retry 运维事件 */
   modelRetry(info: {
     attempt: number;

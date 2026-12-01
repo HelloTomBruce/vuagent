@@ -10,6 +10,7 @@ import { sanitizeForLog } from "../security.js";
 import { parsePartialJson } from "./stream-orchestrator.js";
 import { clipTrajectoryEvent, type TelemetryLedger } from "./telemetry.js";
 import type { ChatMessage } from "./context-compactor.js";
+import { pruneToolResult } from "./tool-result-pruner.js";
 import type { OpsReporter } from "./ops-reporter.js";
 import {
   createToolGuardState,
@@ -88,6 +89,8 @@ export interface ToolStepInput {
   beforeSuspend?: () => Promise<void> | void;
   /** TASK-094：工具并行执行开关（execution.parallelTools，默认 true；false 回退旧串行语义） */
   parallelTools?: boolean;
+  /** TASK-094：单条工具结果进上下文的最大字符数（execution.maxToolResultChars）；<=0 禁用剪枝 */
+  maxToolResultChars?: number;
 }
 
 /** 调用链卡片（TASK-006 持久化卡片的运行时形态） */
@@ -766,15 +769,32 @@ function finalizeAndEmit(
   // 结果消息（Phase C 按 call 序归位）
   // TASK-089：声明 interaction 的工具/审批驳回路径优先使用双层 content
   // （语义摘要 + JSON 附录）；其余工具按旧规则构造，逐字节不变
+  let resultContent = isError
+    ? `Error: ${errorMessage}`
+    : decision.interactionContent ??
+      (typeof executionResult === "string"
+        ? executionResult
+        : JSON.stringify(executionResult));
+
+  // TASK-094：工具结果即时剪枝（head+tail）——超长结果不再全文进入下一轮模型请求。
+  // 仅作用于非错误、非双层交互摘要（interactionContent 已是摘要，不剪）的普通工具结果。
+  // 剪枝后落库（与 ContextCompactor.compact 口径一致：工具结果可随时重取，不保留原文）。
+  if (!isError && !decision.interactionContent && (input.maxToolResultChars ?? 0) > 0) {
+    const pruned = pruneToolResult(resultContent, input.maxToolResultChars!);
+    if (pruned) {
+      resultContent = pruned.content;
+      deps.ops.toolResultPruned({
+        tool: call.name,
+        charsBefore: pruned.charsBefore,
+        charsAfter: pruned.charsAfter,
+      });
+    }
+  }
+
   decision.resultMessage = {
     role: "tool",
     tool_call_id: call.id,
     name: call.name,
-    content: isError
-      ? `Error: ${errorMessage}`
-      : decision.interactionContent ??
-        (typeof executionResult === "string"
-          ? executionResult
-          : JSON.stringify(executionResult)),
+    content: resultContent,
   };
 }

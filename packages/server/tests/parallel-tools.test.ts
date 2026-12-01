@@ -108,6 +108,7 @@ async function runStep(opts: {
   tools: HarnessTool[];
   calls: Array<{ id: string; name: string; argumentsStr: string }>;
   parallelTools?: boolean;
+  maxToolResultChars?: number;
 }) {
   const { sessionRepo, ws, session, toolConfigRepo } = await setup();
   const registry = new ToolRegistry();
@@ -137,6 +138,7 @@ async function runStep(opts: {
       messages,
       telemetry: new TelemetryLedger("t1"),
       parallelTools: opts.parallelTools,
+      maxToolResultChars: opts.maxToolResultChars,
     }
   )) {
     events.push(evt);
@@ -335,5 +337,33 @@ describe("工具并行执行（TASK-094）", () => {
         (e as { toolName?: string }).toolName === "ok_fast"
     );
     expect(okResults).toHaveLength(1);
+  });
+
+  it("TASK-094：超长工具结果即时剪枝——进上下文为剪枝后文本，含截断标记", async () => {
+    const longResult = "LONG".repeat(10_000); // 40000 字符，远超 maxToolResultChars
+    const { messages } = await runStep({
+      tools: [slowTool("big", 0, longResult)],
+      calls: [{ id: "c1", name: "big", argumentsStr: "{}" }],
+      maxToolResultChars: 2_000,
+    });
+    const toolMsg = messages.find((m) => m.role === "tool");
+    expect(toolMsg).toBeDefined();
+    const content = String(toolMsg!.content);
+    expect(content).toContain("Harness 截断超长工具结果");
+    expect(content.length).toBeLessThan(longResult.length);
+    // 剪枝后仍保留 head + tail 语义（开头与结尾片段都在）
+    expect(content.startsWith("LONG")).toBe(true);
+    expect(content.endsWith("LONG")).toBe(true);
+  });
+
+  it("TASK-094：未设 maxToolResultChars 时不剪枝，原文全文进入上下文", async () => {
+    const longResult = "LONG".repeat(3_000);
+    const { messages } = await runStep({
+      tools: [slowTool("big2", 0, longResult)],
+      calls: [{ id: "c2", name: "big2", argumentsStr: "{}" }],
+      // 不传 maxToolResultChars → undefined → 不剪
+    });
+    const toolMsg = messages.find((m) => m.role === "tool");
+    expect(String(toolMsg!.content)).toBe(longResult);
   });
 });
