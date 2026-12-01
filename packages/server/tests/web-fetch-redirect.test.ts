@@ -171,7 +171,9 @@ describe("/api/* 全局 bodyLimit（TASK-087）", () => {
     expect(json.error).toContain("1MB");
   });
 
-  it("/api/chat 不受 1MB 全局限额影响（2MB 载荷直达业务层而非 413）", async () => {
+  // CI 实证：2MB JSON.stringify + 请求体处理在多文件并行争抢下可超 vitest 默认
+  // 5s（本机 7ms，push run 46597567926 即栽在此）——大载荷用例显式放宽超时
+  it("/api/chat 不受 1MB 全局限额影响（2MB 载荷直达业务层而非 413）", { timeout: 30_000 }, async () => {
     const { app } = createHarnessServer({ dbPath: ":memory:" });
     const body = JSON.stringify({ prompt: "x".repeat(2 * 1024 * 1024) });
     const res = await app.request("/api/chat", { method: "POST", headers: H, body });
@@ -199,7 +201,8 @@ describe("/api/* 全局 bodyLimit（TASK-087）", () => {
     expect(((await res.json()) as { code: string }).code).toBe("PAYLOAD_TOO_LARGE");
   });
 
-  it("/api/chat 32MB 上限生效：33MB → 413（专属上限未被全局跳过逻辑吞掉）", async () => {
+  // 33MB 载荷同理放宽（同一次 CI 争抢域）
+  it("/api/chat 32MB 上限生效：33MB → 413（专属上限未被全局跳过逻辑吞掉）", { timeout: 30_000 }, async () => {
     const { app } = createHarnessServer({ dbPath: ":memory:" });
     const body = JSON.stringify({ prompt: "x".repeat(33 * 1024 * 1024) });
     const res = await app.request("/api/chat", { method: "POST", headers: H, body });
