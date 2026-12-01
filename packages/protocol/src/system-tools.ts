@@ -149,6 +149,21 @@ export const FinishTaskParamsSchema = Type.Object(
 export type FinishTaskParams = Static<typeof FinishTaskParamsSchema>;
 
 // ==========================================
+// 9. skill（知识按需注入：按名加载技能正文）
+// ==========================================
+export const SkillToolParamsSchema = Type.Object(
+  {
+    name: Type.String({
+      pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+      description: "kebab-case 技能名，来自系统提示词中的「可用技能」目录",
+    }),
+  },
+  { $id: "skill" }
+);
+
+export type SkillToolParams = Static<typeof SkillToolParamsSchema>;
+
+// ==========================================
 // 系统工具 Schema 汇总表
 // ==========================================
 export const VuagentSystemToolSchemas = {
@@ -160,6 +175,7 @@ export const VuagentSystemToolSchemas = {
   grep: GrepParamsSchema,
   web_fetch: WebFetchParamsSchema,
   finish_task: FinishTaskParamsSchema,
+  skill: SkillToolParamsSchema,
 } as const;
 
 export type VuagentSystemToolName = keyof typeof VuagentSystemToolSchemas;

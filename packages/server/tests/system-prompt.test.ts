@@ -7,6 +7,7 @@ import {
   buildEnvironmentBlock,
   buildPermissionBlock,
   buildDisciplineBlock,
+  buildSkillCatalogBlock,
   collectRuntimeEnv,
   type RuntimeEnvInfo,
 } from "../src/core/system-prompt.js";
@@ -465,5 +466,21 @@ describe("提示词层可配置（TASK-027：prompt 命名空间接线）", () =
       expect(content).not.toContain("## 权限与审批模式");
       expect(content).toContain("## 操作纪律");
     });
+  });
+});
+
+describe("buildSkillCatalogBlock：技能目录块（TASK-095）", () => {
+  it("空目录返回空串（不注入）", () => {
+    expect(buildSkillCatalogBlock([])).toBe("");
+  });
+
+  it("有技能时注入 name+description 目录", () => {
+    const block = buildSkillCatalogBlock([
+      { name: "greet", description: "问候", source: "project" },
+      { name: "deploy", description: "部署", source: "user" },
+    ]);
+    expect(block).toContain("## 可用技能");
+    expect(block).toContain("- `greet`: 问候");
+    expect(block).toContain("- `deploy`: 部署");
   });
 });

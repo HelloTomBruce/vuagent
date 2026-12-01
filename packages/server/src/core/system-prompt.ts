@@ -6,6 +6,8 @@ import {
   PERMISSION_MODE_DESCRIPTIONS,
   type EffectivePermissionMode,
 } from "./permissions.js";
+import type { SkillSummary } from "./skill-registry.js";
+import type { ResolvedReference } from "./references.js";
 
 /**
  * 系统提示词构建（TASK-014）
@@ -140,6 +142,35 @@ export function buildUiInteractionBlock(): string {
 }
 
 /**
+ * 技能目录块（TASK-095）：只注入 name+description 摘要级目录，正文经 skill 工具
+ * 按需加载。空目录返回空串（不注入，避免无技能部署多花 token）。
+ */
+export function buildSkillCatalogBlock(catalog: SkillSummary[]): string {
+  if (catalog.length === 0) return "";
+  const lines = catalog.map((s) => `- \`${s.name}\`: ${s.description}`);
+  return [
+    "## 可用技能",
+    "以下技能封装了特定任务的操作知识。需要执行相应任务时调用 skill 工具按名加载完整正文，不要凭训练印象臆测其内容。",
+    ...lines,
+  ].join("\n");
+}
+
+/**
+ * 外部知识源块（TASK-096）：只注入带 description 的声明（alias+path+description），
+ * 检索复用已有 glob/grep/fs_read。空列表 / 全部缺失降级后不注入。
+ */
+export function buildReferenceBlock(refs: ResolvedReference[]): string {
+  const withDesc = refs.filter((r) => r.description?.trim());
+  if (withDesc.length === 0) return "";
+  return [
+    "## 外部知识源",
+    "以下为宿主声明的可检索知识源目录。需要其中内容时优先用 glob/grep/fs_read 检索" +
+      "（工作区外的绝对路径可经 bash_run 读取，仍受现有权限边界约束），不要假设其内容或凭记忆编造。",
+    ...withDesc.map((r) => `- \`${r.alias}\`（${r.path}）：${r.description!.trim()}`),
+  ].join("\n");
+}
+
+/**
  * 提示词组装配置（TASK-027，来自配置中心 prompt 命名空间）。
  * 缺省与历史硬编码行为严格等价（两块开、无全局自定义指令）。
  */
@@ -177,6 +208,10 @@ export interface BuildSystemPromptOptions {
   env?: RuntimeEnvInfo;
   /** 提示词组装配置（TASK-027）；缺省 = 两块开 + 无全局自定义指令 */
   promptConfig?: PromptAssemblyConfig;
+  /** 技能目录（TASK-095）：name+description 摘要级；空数组/缺省不注入 */
+  skillCatalog?: SkillSummary[];
+  /** 外部知识源（TASK-096）：已解析（存在性验证）的声明；空数组/缺省不注入 */
+  references?: ResolvedReference[];
 }
 
 /** 组装完整系统提示词：身份 + 环境披露 + 权限声明 + 操作纪律 + 工作区/会话/全局自定义指令 */
@@ -204,6 +239,14 @@ export function buildSystemPrompt(opts: BuildSystemPromptOptions): string {
 
   // UI 交互结果说明（TASK-089）：契约性声明，恒常注入（短小、无配置项）
   parts.push(buildUiInteractionBlock());
+
+  // 技能目录（TASK-095）：name+description 摘要级注入，正文按需加载；空目录不注入
+  const skillBlock = buildSkillCatalogBlock(opts.skillCatalog ?? []);
+  if (skillBlock) parts.push(skillBlock);
+
+  // 外部知识源（TASK-096）：声明式目录引导；空/全缺失不注入
+  const referenceBlock = buildReferenceBlock(opts.references ?? []);
+  if (referenceBlock) parts.push(referenceBlock);
 
   // 显式终态协议块（finishTaskMode=enforced）：与引擎侧交付断言同源声明
   if (opts.promptConfig?.finishTaskEnforced) {

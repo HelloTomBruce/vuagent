@@ -56,7 +56,10 @@ function envLockedValue(field: ConfigFieldSchema): unknown {
     const n = Number(raw);
     return Number.isFinite(n) ? clampNumber(n, field) : field.default;
   }
-  return raw; // string/text/select 直接使用
+  // 评审 F1：string/text/select 与写路径同口径——text 超长按 maxLength 截断
+  // （无 maxLength 的字段为恒等）。env 值此前绕过钳制，超长 VUAGENT_REFERENCES
+  // 之类可撑爆提示词预算；select 的合法值集合校验仍属读路径宽松语义（不改）。
+  return clampString(raw, field);
 }
 
 /** 读路径单字段净化：类型不符/缺值回落默认，number 钳制，string/text 截断 */

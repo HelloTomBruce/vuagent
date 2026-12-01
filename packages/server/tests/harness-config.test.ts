@@ -39,12 +39,13 @@ afterEach(() => {
 });
 
 describe("CONFIG_SCHEMA 描述表", () => {
-  it("包含 execution/security/tools/prompt/finops 五个命名空间，字段 key 在命名空间内唯一", () => {
+  it("包含 execution/security/tools/prompt/references/finops 六个命名空间，字段 key 在命名空间内唯一", () => {
     expect(CONFIG_SCHEMA.map((ns) => ns.id)).toEqual([
       "execution",
       "security",
       "tools",
       "prompt",
+      "references",
       "finops",
     ]);
     for (const ns of CONFIG_SCHEMA) {
@@ -204,6 +205,7 @@ describe("配置中心 HTTP 路由", () => {
       "security",
       "tools",
       "prompt",
+      "references",
       "finops",
     ]);
 

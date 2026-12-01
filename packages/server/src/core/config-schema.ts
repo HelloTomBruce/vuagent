@@ -301,6 +301,26 @@ export const CONFIG_SCHEMA: ConfigNamespaceSchema[] = [
     ],
   },
   {
+    id: "references",
+    title: "外部知识源",
+    description:
+      "声明式知识源（TASK-096）：命名的本地目录 + 使用引导；description 进系统提示词引导模型何时检索，检索复用 glob/grep/fs_read（零新工具）",
+    fields: [
+      {
+        key: "declarations",
+        title: "知识源声明（JSON）",
+        description:
+          'JSON 数组，每项 {"alias":"docs","path":"../docs","description":"何时使用"}。' +
+          "path 相对工作区根 / 绝对路径 / ~ 展开，须为已存在目录；alias 禁空格/斜杠/反引号；" +
+          "description 写「何时使用」（进系统提示词）；上限 32 条。损坏 JSON 或目录缺失的条目降级跳过",
+        type: "text",
+        default: "[]",
+        maxLength: 10_000,
+        envLock: "VUAGENT_REFERENCES",
+      },
+    ],
+  },
+  {
     id: "finops",
     title: "成本配额",
     description: "滚动窗口 Token/费用配额准入（TASK-052）；0 = 不限，缺省全关保持向后兼容",
