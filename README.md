@@ -131,7 +131,8 @@ npx shadcn-vue add @vuagent/approval-card
 ```bash
 pnpm install
 
-pnpm console        # 本地 Agent 控制台（server + playground 双进程）
+pnpm dev            # 组件展示壳（playground，6995）：/ 总览、/c/<分类>、/hooks（86 组件 + 17 hooks 全量 demo）
+pnpm console        # 本地 Agent 控制台（server 6880 + apps/console 6996 双进程）
 pnpm registry       # 重新生成 shadcn registry 工件（packages/ui/registry/）
 pnpm registry:check # registry 自包含校验（悬空相对引用扫描）
 pnpm llms           # 重新生成 llms.txt / llms-full.txt

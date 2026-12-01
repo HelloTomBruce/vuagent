@@ -21,7 +21,7 @@ import ConsoleRoot from "./Console.vue";
 import DeployStatusCard from "./console/custom-components/DeployStatusCard.vue";
 
 export { default as Console } from "./Console.vue";
-/** 主题状态（dev 壳的主题切换按钮与 ThemeDemo 复用；生产壳由 console 内部自用） */
+/** 主题状态（dev 壳 apps/playground 的主题切换复用；生产壳由 console 内部自用） */
 export { useTheme } from "./console/composables/useTheme";
 export type { ThemePreference } from "./console/composables/useTheme";
 

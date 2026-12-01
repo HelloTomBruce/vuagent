@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { useRoute } from "vue-router";
-import { router } from "./router";
+import { computed, ref } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import { useTheme, type ThemePreference } from "@vuagent/console-app";
+import { categories, components } from "../../../meta/components.mjs";
+import { hooks } from "../../../meta/hooks.mjs";
+import { demoLoaders } from "./showcase/registry";
 
-/** 三态主题选项（亮色 / 暗色 / 跟随系统），顺序即 UI 呈现顺序 */
 const THEME_OPTIONS: Array<{ value: ThemePreference; label: string; icon: string }> = [
   { value: "light", label: "亮色", icon: "☀" },
   { value: "dark", label: "暗色", icon: "🌙" },
@@ -12,120 +14,263 @@ const THEME_OPTIONS: Array<{ value: ThemePreference; label: string; icon: string
 
 const { preference, resolved, setPreference } = useTheme();
 
-/** 系统态的 title 提示当前解析结果 */
 function themeTitle(value: ThemePreference): string {
   if (value !== "system") return value === "light" ? "亮色主题" : "暗色主题";
   return `跟随系统（当前 ${resolved.value === "dark" ? "暗色" : "亮色"}）`;
 }
 
 const route = useRoute();
+const router = useRouter();
+
+const catIdOf = (label: string): string => categories.find((c) => c.label === label)?.id ?? "";
+const countOf = (label: string): number => components.filter((c) => c.category === label).length;
+const demoCount = Object.keys(demoLoaders).length;
+
+/** 侧栏搜索：命中即跳分类页对应卡片（不新增搜索结果路由，避免两套索引） */
+const q = ref("");
+const hits = computed(() => {
+  const k = q.value.trim().toLowerCase();
+  if (!k) return [];
+  return components
+    .filter((c) => [c.title, c.slug, c.desc, ...c.components].join(" ").toLowerCase().includes(k))
+    .slice(0, 12);
+});
+
+function jump(slug: string, category: string): void {
+  q.value = "";
+  void router.push(`/c/${catIdOf(category)}#${slug}`);
+}
+
 router.afterEach((to) => {
-  if (to.meta.title && typeof document !== "undefined") {
-    document.title = `Vuagent · ${String(to.meta.title)}`;
-  }
+  const title = String(to.meta.title ?? "组件展示");
+  document.title = `Vuagent · ${title}`;
 });
 </script>
 
 <template>
-  <div class="pg">
-    <header class="pg__bar">
-      <span class="pg__brand"
-        ><svg class="pg__mark" viewBox="0 0 32 32" fill="none" stroke-linecap="round" aria-hidden="true">
-          <path d="M9 7 L14.4 25.4" stroke="currentColor" stroke-width="2.4" />
-          <path d="M17.6 22.6 L23 7" stroke="var(--va-accent, #c2410c)" stroke-width="2.4" />
-          <circle cx="16" cy="24" r="3.1" stroke="var(--va-accent, #c2410c)" stroke-width="2.1" />
-          <circle cx="23" cy="7" r="1.9" fill="var(--va-accent, #c2410c)" stroke="none" />
-        </svg>
-        Vuagent <small>playground</small></span
-      >
-      <nav class="pg__nav" aria-label="demo 页面">
-        <RouterLink
-          v-for="r in router.getRoutes().filter((x) => x.name)"
-          :key="String(r.name)"
-          :to="{ name: r.name }"
-          class="pg__link"
-          active-class="pg__link--on"
-        >
-          {{ r.meta.title }}
-        </RouterLink>
-      </nav>
-      <div class="pg__theme" role="group" aria-label="主题切换">
-        <button
-          v-for="opt in THEME_OPTIONS"
-          :key="opt.value"
-          type="button"
-          class="pg__theme-opt"
-          :class="{ 'pg__theme-opt--on': preference === opt.value }"
-          :aria-pressed="preference === opt.value"
-          :title="themeTitle(opt.value)"
-          @click="setPreference(opt.value)"
-        >
-          <span class="pg__theme-icon" aria-hidden="true">{{ opt.icon }}</span>{{ opt.label }}
-        </button>
-      </div>
-    </header>
+  <div class="sc">
+    <aside class="sc__side">
+      <RouterLink to="/" class="sc__brand">
+        Vuagent <small>showcase</small>
+      </RouterLink>
 
-    <main :key="String(route.path)" class="pg__main" :class="{ 'pg__main--fullscreen': route.name === 'console' }">
-      <RouterView />
-    </main>
+      <div class="sc__search">
+        <input v-model="q" type="search" placeholder="搜索组件…" aria-label="搜索组件" />
+        <ul v-if="q.trim()" class="sc__hits">
+          <li v-if="!hits.length" class="sc__no-hit">没有匹配的组件</li>
+          <li v-for="h in hits" :key="h.slug">
+            <button type="button" @click="jump(h.slug, h.category)">
+              {{ h.title }}<span>{{ h.category }}</span>
+            </button>
+          </li>
+        </ul>
+      </div>
+
+      <nav class="sc__nav" aria-label="分类导航">
+        <RouterLink to="/" class="sc__link">总览<span>{{ components.length }}</span></RouterLink>
+        <RouterLink
+          v-for="cat in categories"
+          :key="cat.id"
+          :to="`/c/${cat.id}`"
+          class="sc__link"
+        >
+          {{ cat.label }}<span>{{ countOf(cat.label) }}</span>
+        </RouterLink>
+        <RouterLink to="/hooks" class="sc__link">Hooks<span>{{ hooks.length }}</span></RouterLink>
+      </nav>
+
+      <p class="sc__foot">demo 覆盖 {{ demoCount }}/{{ components.length }}</p>
+    </aside>
+
+    <div class="sc__main">
+      <header class="sc__top">
+        <span class="sc__crumb">{{ route.meta.title }}</span>
+        <div class="sc__theme" role="group" aria-label="主题切换">
+          <button
+            v-for="opt in THEME_OPTIONS"
+            :key="opt.value"
+            type="button"
+            class="sc__theme-opt"
+            :class="{ 'sc__theme-opt--on': preference === opt.value }"
+            :aria-pressed="preference === opt.value"
+            :title="themeTitle(opt.value)"
+            @click="setPreference(opt.value)"
+          >
+            <span aria-hidden="true">{{ opt.icon }}</span>{{ opt.label }}
+          </button>
+        </div>
+      </header>
+
+      <main class="sc__body">
+        <RouterView />
+      </main>
+    </div>
   </div>
 </template>
 
 <style scoped>
-.pg {
-  max-width: 1080px;
-  margin: 0 auto;
-  padding: 20px 24px 72px;
-}
-
-.pg:has(.pg__main--fullscreen) {
-  max-width: 100vw;
-  margin: 0;
-  padding: 0;
-  height: 100vh;
-  overflow: hidden;
+.sc {
   display: flex;
-  flex-direction: column;
+  min-height: 100vh;
+  max-width: 1400px;
+  margin: 0 auto;
 }
 
-.pg:has(.pg__main--fullscreen) .pg__bar {
-  margin: 0;
-  padding: 8px 16px;
-  border-bottom: 1px solid var(--va-edge, rgba(26, 25, 23, 0.12));
-}
-
-.pg__main--fullscreen {
-  flex: 1;
-  overflow: hidden;
-  height: calc(100vh - 49px);
-}
-
-.pg__bar {
+.sc__side {
   position: sticky;
   top: 0;
-  z-index: var(--va-z-sticky, 50);
+  align-self: flex-start;
+  width: 232px;
+  flex: 0 0 232px;
+  height: 100vh;
+  overflow-y: auto;
+  padding: 18px 14px 24px;
+  border-right: 1px solid var(--va-edge, rgba(26, 25, 23, 0.12));
+}
+
+.sc__brand {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  font-weight: 700;
+  font-size: 15px;
+  text-decoration: none;
+  color: var(--va-ink, #1a1917);
+  margin: 0 0 14px 4px;
+}
+
+.sc__brand small {
+  font-weight: 500;
+  font-size: 11.5px;
+  color: var(--va-muted, #6f6d66);
+}
+
+.sc__search {
+  position: relative;
+  margin-bottom: 12px;
+}
+
+.sc__search input {
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid var(--va-edge, rgba(26, 25, 23, 0.12));
+  border-radius: var(--va-radius-s, 8px);
+  background: var(--va-card, #fff);
+  font: inherit;
+  font-size: 12.5px;
+  color: inherit;
+}
+
+.sc__hits {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 4px;
+  position: absolute;
+  z-index: 20;
+  left: 0;
+  right: 0;
+  background: var(--va-card, #fff);
+  border: 1px solid var(--va-edge, rgba(26, 25, 23, 0.12));
+  border-radius: var(--va-radius-s, 8px);
+  box-shadow: var(--va-shadow-2, 0 4px 12px rgba(26, 25, 23, 0.08));
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+.sc__hits button {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font: inherit;
+  font-size: 12.5px;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sc__hits button:hover {
+  background: var(--va-bg-subtle, #efede7);
+}
+
+.sc__no-hit {
+  padding: 6px 8px;
+  font-size: 12.5px;
+  color: var(--va-muted, #6f6d66);
+}
+
+.sc__hits span {
+  color: var(--va-muted, #6f6d66);
+  font-size: 11px;
+}
+
+.sc__nav {
+  display: grid;
+  gap: 1px;
+}
+
+.sc__link {
   display: flex;
   align-items: center;
-  gap: 18px;
-  margin: 0 -24px 22px;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: var(--va-radius-s, 8px);
+  text-decoration: none;
+  color: var(--va-ink-2, #43413c);
+  font-size: 13px;
+}
+
+.sc__link span {
+  font-size: 11px;
+  color: var(--va-muted, #6f6d66);
+}
+
+.sc__link:hover {
+  background: var(--va-bg-subtle, #efede7);
+}
+
+.sc__link.router-link-active {
+  background: var(--va-accent-soft, rgba(194, 65, 12, 0.1));
+  color: var(--va-accent, #c2410c);
+  font-weight: var(--va-fw-semibold, 600);
+}
+
+.sc__foot {
+  margin: 16px 4px 0;
+  font-size: 11.5px;
+  color: var(--va-muted, #6f6d66);
+}
+
+.sc__main {
+  flex: 1;
+  min-width: 0;
+}
+
+.sc__top {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   padding: 10px 24px;
-  background: color-mix(in srgb, var(--va-bg, #f7f6f2) 85%, transparent);
+  background: color-mix(in srgb, var(--va-bg, #f7f6f2) 88%, transparent);
   backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--va-edge, rgba(26, 25, 23, 0.12));
 }
 
-.pg__brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  font-weight: 700;
-  white-space: nowrap;
+.sc__crumb {
+  font-size: 13px;
+  color: var(--va-muted, #6f6d66);
 }
 
-.pg__brand small { font-weight: 500; color: var(--va-muted, #6f6d66); font-size: 11.5px; }
-
-/* 主题三态切换（亮/暗/跟随系统）：总高 30px 与 VaButton sm 等高，头栏高度不变 */
-.pg__theme {
+.sc__theme {
   display: inline-flex;
   align-items: center;
   gap: 2px;
@@ -137,7 +282,7 @@ router.afterEach((to) => {
   background: var(--va-bg-subtle, #efede7);
 }
 
-.pg__theme-opt {
+.sc__theme-opt {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -148,74 +293,35 @@ router.afterEach((to) => {
   background: transparent;
   color: var(--va-ink-2, #43413c);
   font-family: inherit;
-  font-size: var(--va-fs-xs, 11px);
+  font-size: 11px;
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
-  transition:
-    background var(--va-dur-1, 120ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1)),
-    color var(--va-dur-1, 120ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
-.pg__theme-opt:hover { color: var(--va-ink, #1a1917); }
-
-.pg__theme-opt:focus-visible {
-  outline: 2px solid var(--va-accent-soft, rgba(194, 65, 12, 0.1));
-  outline-offset: 1px;
-}
-
-.pg__theme-opt--on {
-  background: var(--va-card, #ffffff);
+.sc__theme-opt--on {
+  background: var(--va-card, #fff);
   color: var(--va-ink, #1a1917);
   font-weight: var(--va-fw-semibold, 600);
   box-shadow: var(--va-shadow-1, 0 1px 2px rgba(26, 25, 23, 0.06));
 }
 
-.pg__theme-icon { font-size: var(--va-fs-xs, 11px); line-height: 1; }
-
-.pg__mark {
-  width: 18px;
-  height: 18px;
-  color: var(--va-ink, #1a1917); /* 计划笔画随亮暗主题换色,橙色部件绑定 --va-accent */
+.sc__body {
+  padding: 22px 24px 72px;
 }
 
-.pg__nav {
-  display: flex;
-  gap: 4px;
-  overflow-x: auto;
-  flex: 1;
-  scrollbar-width: none;
-}
+@media (max-width: 760px) {
+  .sc {
+    flex-direction: column;
+  }
 
-.pg__nav::-webkit-scrollbar { display: none; }
-
-.pg__link {
-  border: 1px solid transparent;
-  border-radius: 8px;
-  color: var(--va-ink-2, #43413c);
-  font-size: 13px;
-  padding: 5px 12px;
-  text-decoration: none;
-  white-space: nowrap;
-}
-
-.pg__link:hover { background: var(--va-bg-subtle, #efede7); color: var(--va-ink, #1a1917); }
-
-.pg__link--on {
-  background: var(--va-card, #fff);
-  border-color: var(--va-edge, rgba(26, 25, 23, 0.12));
-  color: var(--va-ink, #1a1917);
-  font-weight: 600;
-  box-shadow: 0 1px 2px rgba(26, 25, 23, 0.06);
-}
-
-.pg__main { animation: pg-in var(--va-dur-2, 200ms) cubic-bezier(0.22, 1, 0.36, 1); }
-
-@keyframes pg-in {
-  from { opacity: 0; transform: translateY(4px); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .pg__main { animation: none; }
+  .sc__side {
+    position: static;
+    width: auto;
+    flex: none;
+    height: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--va-edge, rgba(26, 25, 23, 0.12));
+  }
 }
 </style>

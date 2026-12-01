@@ -3,6 +3,7 @@ import { createApp } from "vue";
 // 命名导入本身就会执行该模块，无需额外的 side-effect import。
 import App from "./App.vue";
 import { router } from "./router";
+import "./showcase/showcase.css";
 import { printConsoleBanner } from "./brand";
 import { registerBuiltinCardComponents } from "@vuagent/console-app";
 

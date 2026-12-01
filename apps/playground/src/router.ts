@@ -1,18 +1,29 @@
 import { createRouter, createWebHistory } from "vue-router";
-import { Console } from "@vuagent/console-app";
-import { demoRoutes } from "./routes-demo";
+import CatalogPage from "./showcase/CatalogPage.vue";
+import HooksPage from "./showcase/HooksPage.vue";
+import OverviewPage from "./showcase/OverviewPage.vue";
 
 /**
- * playground 路由（开发/演示壳，不发布）：
- * - /console → 直接消费 @vuagent/console-app 的 Console 组件（与生产壳同一份实现）；
- * - 其余为 demo 页（顶部菜单切换）。生产产物在 apps/console（T16 结构抽取后）。
+ * 展示壳路由（私有开发/演示壳，不发布）：按**分类**组织，不再按开发批次。
+ *
+ *   /            总览（分类卡片 + 搜索 + 覆盖率）
+ *   /c/:category 分类页（该分类全部组件，每组件一张卡：描述 + 实时 demo + API）
+ *   /hooks       hooks（composables / 组件级逻辑 / runtime）
+ *
+ * 分类 id 与 meta/components.mjs 的 categories 一一对应（唯一数据源）。
+ * console 的预览/调试走 `pnpm console`（server 6880 + apps/console 6996）。
  */
-const baseRoutes = [
-  { path: "/", redirect: "/console" },
-  { path: "/console", name: "console", component: Console, meta: { title: "Agent 控制台" } },
-];
-
 export const router = createRouter({
   history: createWebHistory(),
-  routes: [...baseRoutes, ...demoRoutes],
+  scrollBehavior(to, _from, saved) {
+    if (saved) return saved;
+    if (to.hash) return { el: to.hash, top: 16 };
+    return { top: 0 };
+  },
+  routes: [
+    { path: "/", name: "overview", component: OverviewPage, meta: { title: "组件总览" } },
+    { path: "/c/:category", name: "category", component: CatalogPage, meta: { title: "分类" } },
+    { path: "/hooks", name: "hooks", component: HooksPage, meta: { title: "Hooks" } },
+    { path: "/:pathMatch(.*)*", redirect: "/" },
+  ],
 });

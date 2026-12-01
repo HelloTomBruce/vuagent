@@ -1,0 +1,47 @@
+/**
+ * 展示壳共享样式：卡片 / 演示区 / 元信息。
+ *
+ * ComponentCard（组件卡）与 HooksPage（hook 卡）结构一致，此前各写了一份约 40 行的
+ * 同款样式——改一处忘另一处就会漂移。类名统一 sc- 前缀，由 main.ts 全局引入一次。
+ */
+.sc-card {
+  border: 1px solid var(--va-edge, rgba(26, 25, 23, 0.12));
+  border-radius: var(--va-radius-m, 10px);
+  background: var(--va-card, #fff);
+  padding: 18px 20px 14px;
+  scroll-margin-top: 16px;
+}
+
+.sc-card__head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.sc-card__title {
+  margin: 0;
+  font-size: var(--va-fs-lg, 14px);
+}
+
+.sc-chip {
+  font-size: 11.5px;
+  color: var(--va-muted, #6f6d66);
+  background: var(--va-bg-subtle, #efede7);
+  border-radius: 4px;
+  padding: 2px 6px;
+}
+
+.sc-demo {
+  border: 1px dashed var(--va-edge, rgba(26, 25, 23, 0.12));
+  border-radius: var(--va-radius-s, 8px);
+  padding: 16px;
+  background: var(--va-bg-subtle, #efede7);
+  overflow: auto;
+}
+
+.sc-note {
+  margin: 0;
+  font-size: var(--va-fs-xs, 11px);
+  color: var(--va-muted, #6f6d66);
+}

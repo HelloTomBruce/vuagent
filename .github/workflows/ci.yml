@@ -47,5 +47,9 @@ jobs:
       - name: Registry self-containment gate
         run: pnpm registry:check
 
+      # 展示完整性门禁：manifest 里每个组件/hook 都要有 demo（双向校验，漏写即红）
+      - name: Showcase completeness gate
+        run: pnpm showcase:check
+
       - name: Docs build
         run: pnpm docs:build

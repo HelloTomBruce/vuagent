@@ -1,9 +1,51 @@
 /**
- * Vuagent 组件元数据 —— registry 生成器与 llms.txt 生成器的单一数据源。
+ * Vuagent 组件元数据 —— registry 生成器、llms.txt 生成器与组件展示壳的单一数据源。
  * dir = src/components/<dir>；slug = registry 名；props 用于 llms-full.txt 的表格。
+ *
+ * 类型用 JSDoc typedef 声明（不是手写 .d.mts）：给条目加字段时类型自动跟着走，
+ * 不会出现"声明文件与数据文件各说各话"的漂移。
+ *
+ * @typedef {object} ComponentPropMeta
+ * @property {string} name
+ * @property {string} type
+ * @property {string} default
+ * @property {string} desc
+ *
+ * @typedef {object} ComponentMeta
+ * @property {string} dir
+ * @property {string} slug
+ * @property {string} title
+ * @property {string} category
+ * @property {string} desc
+ * @property {string[]} components
+ * @property {string[]} [deps]
+ * @property {ComponentPropMeta[]} props
+ *
+ * @typedef {object} CategoryMeta
+ * @property {string} id
+ * @property {string} label
+ * @property {string} hint
  */
 
-/** @type {Array<{dir:string, slug:string, title:string, category:string, desc:string, components:string[], props:Array<{name:string,type:string,default:string,desc:string}>}>} */
+/**
+ * 分类目录（展示壳与 docs 站共用的唯一口径）：
+ * id 用于 URL（/c/:id），label 与组件条目的 category 字段严格相等。
+ * @type {CategoryMeta[]}
+ */
+export const categories = [
+  { id: "agent-ops", label: "Agent-Ops", hint: "运行时操作层：计划、审批、工具链、上下文与变更审阅" },
+  { id: "chat", label: "Chat", hint: "对话：轮次、流式输出、输入框、模型与会话管理" },
+  { id: "basics", label: "基础", hint: "原子控件：按钮、选择、浮层、对话框、反馈原语" },
+  { id: "forms", label: "表单", hint: "分步表单、日期区间、提示词资产与集成引导" },
+  { id: "feedback", label: "反馈", hint: "通知、建议、能力卡与轻量交互反馈" },
+  { id: "charts", label: "图表", hint: "零依赖 SVG 指标卡、趋势图与实验结论" },
+  { id: "screens", label: "Screens", hint: "开箱即用的整屏界面：工作台、会话、运行、设置" },
+  { id: "blocks", label: "Blocks", hint: "可嵌入业务系统的组合区块" },
+  { id: "illustrations", label: "Illustrations", hint: "纯 CSS/SVG 插画" },
+  { id: "motion", label: "动效", hint: "文字浮现、渐变、倾斜、遮罩与光效" },
+];
+
+/** @type {ComponentMeta[]} */
 export const components = [
   /* ---------- Agent-Ops 旗舰 ---------- */
   {

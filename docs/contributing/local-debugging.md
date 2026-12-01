@@ -11,6 +11,8 @@ pnpm console        # = server(6880) + apps/console dev(6996)，concurrently 并
 # 浏览器打开 http://localhost:6996/console
 ```
 
+- 只想看组件效果、不跑控制台：`pnpm dev`（playground 6995）——`/` 总览、`/c/<分类>` 分类页、`/hooks`；
+  86 个组件与 17 个 hooks 全部有可交互 demo，完整性由 `pnpm showcase:check` 守住（详见 [docs/design/showcase.md](../design/showcase.md)）；
 - `apps/console` 是 Vite dev server，`/api` 代理到 6880；
 - 改 `packages/console/src/**`（组件/composable/样式）**热更新即时生效**，不用重建、不用发布；
 - 端口冲突时改 `apps/console/vite.config.ts` 的 `server.port` 与 proxy 目标。

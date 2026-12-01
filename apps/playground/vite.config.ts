@@ -8,8 +8,9 @@ const rootVersion: string = JSON.parse(
 ).version as string;
 
 /**
- * 开发/演示壳（私有，不发布）：/console 直接消费 @vuagent/console-app，
- * 其余为 demo 页。生产产物在 apps/console（T16 结构抽取后不再有 --mode console）。
+ * 开发/演示壳（私有，不发布）：**只做组件展示**（/gallery 及各 demo 页）。
+ * console 的预览走 `pnpm console`（server + apps/console），生产产物在 apps/console；
+ * 这里仍从 @vuagent/console-app 取设计令牌与基础样式，保证与生产壳同一份。
  */
 export default defineConfig({
   plugins: [vue()],
