@@ -101,6 +101,12 @@
 - [Tips Panel](https://hellotombruce.github.io/vuagent/components/tips-panel): 使用技巧面板：高亮小卡承载 1-N 条 tip，单条可关闭。（VaTipsPanel）
 - [Reaction Bar](https://hellotombruce.github.io/vuagent/components/reaction-bar): emoji 快速反馈条：aria-pressed 切换态、计数徽章、按下微缩动效（reduced-motion 降级）。（VaReactionBar）
 
+## Blocks
+
+- [Skills Panel](https://hellotombruce.github.io/vuagent/components/skills-panel): 技能管理面板：合并目录列表（来源徽标：项目/用户/内置）+ 名称/描述搜索过滤 + 行内启停开关；文件级禁用（disable-model-invocation）锁定态展示。数据经 props 注入、启停经 @toggle 由宿主编排持久化。（VaSkillsPanel）
+- [Task Board](https://hellotombruce.github.io/vuagent/components/task-board): 任务看板：列 × 卡片（优先级色点、负责人首字母、角标 meta），列计数自动、卡片哨兵受控选中。（VaTaskBoard）
+- [Pricing Plans / AI Workspace](https://hellotombruce.github.io/vuagent/components/workspace-blocks): Blocks 两件：PricingPlans 定价卡组（推荐/当前态 + 特性清单 + CTA）；AIWorkspace 文件栏 + 预览区双栏工作块（M/A/D 徽标、选中联动、作用域插槽传当前文件）。（VaPricingPlans / VaAIWorkspace）
+
 ## 图表
 
 - [KPI Chart](https://hellotombruce.github.io/vuagent/components/kpi-chart): 指标卡 + sparkline：手写 SVG 折线（中点平滑/面积渐变/描线入场），环比涨跌徽章（invertDelta 适配错误率类「跌=好」），aria 摘要。（VaKpiChart）
@@ -117,11 +123,6 @@
 - [Agent Run](https://hellotombruce.github.io/vuagent/components/agent-run): 运行页骨架：头部（状态徽章 + 耗时 + actions 插槽）+ 三栏（计划 | 执行流 | 上下文），窄屏自动降栏；内容全插槽注入。（VaAgentRun）
 - [Onboarding](https://hellotombruce.github.io/vuagent/components/onboarding): 上手引导页：居中 hero（品牌徽标 + 大标题 + 主/次 CTA）+ 步骤区插槽（放 SetupGuide 等）。（VaOnboarding）
 - [Settings / Billing](https://hellotombruce.github.io/vuagent/components/settings-billing): 设置/账单页：左侧设置导航（哨兵受控）+ 用量插槽 + 套餐卡网格（当前/推荐态、特性清单、切换回调）。（VaSettingsBilling）
-
-## Blocks
-
-- [Task Board](https://hellotombruce.github.io/vuagent/components/task-board): 任务看板：列 × 卡片（优先级色点、负责人首字母、角标 meta），列计数自动、卡片哨兵受控选中。（VaTaskBoard）
-- [Pricing Plans / AI Workspace](https://hellotombruce.github.io/vuagent/components/workspace-blocks): Blocks 两件：PricingPlans 定价卡组（推荐/当前态 + 特性清单 + CTA）；AIWorkspace 文件栏 + 预览区双栏工作块（M/A/D 徽标、选中联动、作用域插槽传当前文件）。（VaPricingPlans / VaAIWorkspace）
 
 ## Illustrations
 

@@ -285,6 +285,14 @@ export type {
   IntegrationSettingsProps,
 } from "./components/integration";
 
+export { VaSkillsPanel } from "./components/skills-panel";
+export type {
+  SkillItem,
+  SkillSource,
+  SkillsPanelEvents,
+  SkillsPanelProps,
+} from "./components/skills-panel";
+
 export { VaNotificationStack } from "./components/notification-stack";
 export type {
   NotificationItem,

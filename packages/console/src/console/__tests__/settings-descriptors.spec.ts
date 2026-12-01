@@ -13,11 +13,12 @@ import {
 } from "../components/settings/types";
 
 describe("SETTINGS_TABS（设置弹窗左导航描述表）", () => {
-  it("包含模型/交互/工具/执行/安全/提示词六个 tab，id 唯一且顺序稳定", () => {
+  it("包含模型/交互/工具/技能/执行/安全/提示词七个 tab，id 唯一且顺序稳定", () => {
     expect(SETTINGS_TABS.map((t) => t.id)).toEqual([
       "models",
       "interaction",
       "tools",
+      "skills",
       "execution",
       "security",
       "prompt",

@@ -672,6 +672,17 @@ export const components = [
     ],
   },
   {
+    dir: "skills-panel", slug: "skills-panel", title: "Skills Panel", category: "Blocks", components: ["VaSkillsPanel"],
+    desc: "技能管理面板：合并目录列表（来源徽标：项目/用户/内置）+ 名称/描述搜索过滤 + 行内启停开关；文件级禁用（disable-model-invocation）锁定态展示。数据经 props 注入、启停经 @toggle 由宿主编排持久化。",
+    props: [
+      { name: "skills", type: "SkillItem[]", default: "-", desc: "技能合并目录：name/description/source/fileDisabled/enabled" },
+      { name: "loading", type: "boolean", default: "false", desc: "首次拉取中" },
+      { name: "loadError", type: "string", default: "\"\"", desc: "拉取失败提示" },
+      { name: "workspaceName", type: "string", default: "\"\"", desc: "目录作用域提示的工作区名；空=仅全局层" },
+      { name: "@toggle", type: "-", default: "-", desc: "切换启停（宿主编排持久化；下一轮生效语义由宿主提示）" },
+    ],
+  },
+  {
     dir: "notification-stack", slug: "notification-stack", title: "Notification Stack", category: "反馈", components: ["VaNotificationStack"], deps: ["checkpoint-list"],
     desc: "通知中心列表：未读徽标与未读点、语义 icon（info/success/warning/danger/agent）、相对时间、单条/全部已读。",
     props: [

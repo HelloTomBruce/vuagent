@@ -10,7 +10,7 @@
  */
 import { computed, nextTick, onMounted, onUnmounted, ref, useTemplateRef, watch } from "vue";
 import { ArrowDown, ChevronDown, History, PanelRight, Route } from "lucide-vue-next";
-import { formatTokens, useStickToBottom, VaCommandMenu, VaComposer, VaConfirmHost, VaContextWindow, VaEmptyHero, VaPopover, VaQueueDock, VaSegmentedControl, VaSkeleton, VaToaster, VaTooltip, VaTrajectory, VaTurnRail, vaToaster } from "@vuagent/ui";
+import { formatTokens, useStickToBottom, VaCommandMenu, VaComposer, VaConfirmHost, VaContextWindow, VaEmptyHero, VaPopover, VaQueueDock, VaSegmentedControl, VaSkeleton, VaSkillsPanel, VaToaster, VaTooltip, VaTrajectory, VaTurnRail, vaToaster } from "@vuagent/ui";
 import type { CommandItem, NotificationItem, QueueItem, ComposerAttachment } from "@vuagent/ui";
 import type { ContextPart } from "@vuagent/ui";
 import type { Decision, TurnRailItem } from "@vuagent/ui";
@@ -44,6 +44,7 @@ import {
 import type { AttachmentSource } from "./console/composables/attachments";
 import { useApprovals } from "./console/composables/useApprovals";
 import { useConsoleToolsConfig } from "./console/composables/useConsoleToolsConfig";
+import { useConsoleSkills } from "./console/composables/useConsoleSkills";
 import { useChatStream } from "./console/composables/useChatStream";
 import { useModelProfiles } from "./console/composables/useModelProfiles";
 import { useSessions } from "./console/composables/useSessions";
@@ -85,6 +86,12 @@ const {
   onConfigPatch,
   onConfigReset,
 } = useConsoleToolsConfig({ defaultPermission, activePermission, isNewChat });
+
+// 技能目录与启停数据域（TASK-097 技能设置页）
+const { skills, skillsLoading, skillsError, fetchSkills, onToggleSkill } = useConsoleSkills();
+
+/** 当前工作区名（技能面板的目录作用域提示；空 = 仅全局层） */
+const activeWorkspaceName = computed(() => ws.currentWorkspace.value?.name || "");
 
 
 const chatScrollRef = useTemplateRef<HTMLElement>("chatScrollRef");
@@ -254,6 +261,8 @@ const settingsTab = ref<SettingsTab>("models");
 /** 打开设置弹窗：可指定落点 tab（缺省「模型与 API」），open/close 状态仍由 useModelProfiles 持有 */
 function openSettings(tab: SettingsTab = "models") {
   settingsTab.value = tab;
+  // 技能 tab：目录跟随工作区，打开时重拉（工作区可能在弹窗外切换过）
+  if (tab === "skills") void fetchSkills(activeWorkspaceId.value || undefined);
   openModelSettings();
 }
 
@@ -621,6 +630,78 @@ function onMentionKeydown(e: KeyboardEvent) {
   }
 }
 
+/* ---------- /技能 斜杠提及（TASK-098，镜像 @提及交互契约） ----------
+ * 交互契约：输入框文本末尾匹配 /(?:^|\s)\/([a-z0-9-]*)$/ 时打开浮层（"/" 逐字即出列表），
+ * 继续输入即过滤；↑↓ 导航、Enter/Tab 选中、Esc 关闭；
+ * 选中后以 /<name> 内联令牌插入，服务端在轮次开始时展开技能正文注入上下文（确定性生效）
+ */
+const skillOpen = ref(false);
+const skillQuery = ref("");
+const skillActiveIdx = ref(0);
+
+const skillOptions = computed(() => {
+  // 只列可用技能：设置里停用（含文件级禁用，enabled 恒 false）的不出现在 "/" 列表——
+  // server 侧斜杠展开同样拒绝禁用技能（get 返回 undefined），这里是 UX 对齐
+  const available = skills.value.filter((s) => s.enabled);
+  const q = skillQuery.value.toLowerCase();
+  const list = available.filter(
+    (s) => !q || s.name.toLowerCase().includes(q) || s.description.toLowerCase().includes(q)
+  );
+  return list.slice(0, 50);
+});
+
+/** 提及浮层锚点：打开时测量可见 composer（与 @ 浮层共享定位机制） */
+const skillAnchor = computed<HTMLElement | null>(() =>
+  skillOpen.value ? findVisibleComposerEl() : null
+);
+
+watch(composerText, (text) => {
+  const m = /(?:^|\s)\/([a-z0-9-]*)$/.exec(text);
+  if (m) {
+    skillQuery.value = m[1] ?? "";
+    if (!skillOpen.value) {
+      skillOpen.value = true;
+      skillActiveIdx.value = 0;
+      // 目录缺失（如首拉失败）时补拉；已拉取则直接用内存目录
+      if (skills.value.length === 0) void fetchSkills(activeWorkspaceId.value || undefined);
+    }
+  } else if (skillOpen.value) {
+    skillOpen.value = false;
+  }
+});
+
+function onSkillPick(name: string) {
+  // 以 /<name> 内联令牌替换末尾 /query，并补尾随空格
+  composerText.value = composerText.value.replace(/(?:^|\s)\/([a-z0-9-]*)$/, (full) =>
+    full.startsWith("/") ? `/${name} ` : ` /${name} `,
+  );
+  skillOpen.value = false;
+  composerRef.value?.focus();
+}
+
+/** 浮层打开期间的键盘拦截（capture 先于 composer 自身的 Enter=发送） */
+function onSkillKeydown(e: KeyboardEvent) {
+  if (!skillOpen.value) return;
+  const n = skillOptions.value.length;
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    const dir = e.key === "ArrowDown" ? 1 : -1;
+    skillActiveIdx.value = n > 0 ? (skillActiveIdx.value + dir + n) % n : 0;
+  } else if (e.key === "Enter" || e.key === "Tab") {
+    const name = skillOptions.value[skillActiveIdx.value]?.name;
+    if (name) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      onSkillPick(name);
+    }
+  } else if (e.key === "Escape") {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    skillOpen.value = false;
+  }
+}
+
 /* ---------- 附件（TASK-076 F2：composer 内建 attachable；文本客户端读取内联，不绕审批链） ---------- */
 const attachments = ref<ComposerAttachment[]>([]);
 /** 附件文本缓存（filesSelected 时即读；发送时内联进 prompt） */
@@ -820,6 +901,7 @@ onMounted(async () => {
   // ⌘K / Ctrl+K 全局命令面板（TASK-076）
   window.addEventListener("keydown", onGlobalKeydown);
   window.addEventListener("keydown", onMentionKeydown, true);
+  window.addEventListener("keydown", onSkillKeydown, true);
   await refreshPendingActions();
   // 跨会话挂起审批轮询（suspended 事件只在对应会话的流里，收件箱需主动拉取）
   pendingPollTimer = setInterval(() => void refreshPendingActions(), 10_000);
@@ -831,6 +913,8 @@ onMounted(async () => {
   await fetchSessions();
   await fetchModelProfiles();
   void fetchTools();
+  // 技能目录（TASK-097）：跟随当前工作区拉取（project 层随工作区不同）
+  void fetchSkills(activeWorkspaceId.value || undefined);
 
   // 成本用量（TASK-075）：首拉窗口汇总与配额生效值；后续随窗口切换在面板内刷新
   void usage.refresh();
@@ -846,6 +930,7 @@ onMounted(async () => {
 onUnmounted(() => {
   window.removeEventListener("keydown", onGlobalKeydown);
   window.removeEventListener("keydown", onMentionKeydown, true);
+  window.removeEventListener("keydown", onSkillKeydown, true);
   if (pendingPollTimer !== undefined) clearInterval(pendingPollTimer);
 });
 
@@ -1093,6 +1178,38 @@ function quickFillPrompt(text: string) {
           </template>
           <p v-else class="va-console__mention-empty">
             无匹配文件（输入 @路径关键词 过滤工作区文件）
+          </p>
+        </div>
+      </VaPopover>
+
+      <!-- /技能 斜杠提及浮层（TASK-098）：镜像 @ 浮层定位，选中插入 /<name> 令牌 -->
+      <VaPopover
+        v-model:open="skillOpen"
+        :anchor="skillAnchor"
+        placement="top-start"
+        :offset="6"
+        :close-on-outside-click="true"
+        :close-on-escape="false"
+      >
+        <div class="va-console__mention" role="listbox" aria-label="技能列表">
+          <template v-if="skillOptions.length > 0">
+            <button
+              v-for="(sk, i) in skillOptions"
+              :key="sk.name"
+              class="va-console__mention-item"
+              :class="{ 'va-console__mention-item--active': i === skillActiveIdx }"
+              type="button"
+              role="option"
+              :aria-selected="i === skillActiveIdx"
+              @mouseenter="skillActiveIdx = i"
+              @click="onSkillPick(sk.name)"
+            >
+              <span class="va-console__mention-path">/{{ sk.name }}</span>
+              <span class="va-console__mention-desc">{{ sk.description }}</span>
+            </button>
+          </template>
+          <p v-else class="va-console__mention-empty">
+            无匹配技能（输入 /名称 过滤；技能可在设置 → 技能 中管理）
           </p>
         </div>
       </VaPopover>
@@ -1459,6 +1576,15 @@ function quickFillPrompt(text: string) {
           :loading="toolsLoading"
           :load-error="toolsError"
           @toggle="onToggleTool"
+        />
+      </template>
+      <template #skills>
+        <VaSkillsPanel
+          :skills="skills"
+          :loading="skillsLoading"
+          :load-error="skillsError"
+          :workspace-name="activeWorkspaceName"
+          @toggle="onToggleSkill"
         />
       </template>
       <template #execution>

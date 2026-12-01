@@ -490,6 +490,34 @@ export function patchToolEnabled(
 }
 
 /* ==========================================================================
+   技能目录与启停（TASK-097 技能设置页；SkillItem 契约随组件内聚于 @vuagent/ui）
+   ========================================================================== */
+
+import type { SkillItem } from "@vuagent/ui";
+export type { SkillItem, SkillSource } from "@vuagent/ui";
+
+/**
+ * 拉取技能合并目录（含启停状态）。
+ * 传 workspaceId 时目录含 project 层（跟随该工作区）；缺省仅全局层（user/bundled）。
+ */
+export function listSkills(workspaceId?: string): Promise<SkillItem[] | null> {
+  const query = workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : "";
+  return httpGet<SkillItem[]>(`/api/skills${query}`);
+}
+
+/** PATCH /api/skills/:name：切换运行时启停（下一轮对话生效），返回服务端确认 */
+export function patchSkillEnabled(
+  name: string,
+  enabled: boolean
+): Promise<{ name: string; enabled: boolean } | null> {
+  return httpSend<{ name: string; enabled: boolean }>(
+    `/api/skills/${encodeURIComponent(name)}`,
+    "PATCH",
+    { enabled }
+  );
+}
+
+/* ==========================================================================
    HITL 审批 / 中止
    ========================================================================== */
 

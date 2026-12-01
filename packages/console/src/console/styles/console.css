@@ -1952,6 +1952,13 @@
   font-size: 12px;
   color: var(--va-text-muted, #6b7280);
 }
+/* /技能 浮层的描述副文本（TASK-098）：跟在 /name 令牌后，弱化色 + 无等宽 */
+.va-console__mention-desc {
+  margin-left: 10px;
+  font-family: var(--va-font-sans, inherit);
+  font-size: 11px;
+  color: var(--va-text-muted, #6b7280);
+}
 
 /* ==========================================================================
    模型设置：供应商 1:N 模型（P0）

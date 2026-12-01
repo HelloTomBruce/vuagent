@@ -985,6 +985,48 @@ emoji 快速反馈条：aria-pressed 切换态、计数徽章、按下微缩动�
 | `@toggle` | `-` | - | 携带目标态 |
 
 
+## Blocks
+
+### Skills Panel
+
+技能管理面板：合并目录列表（来源徽标：项目/用户/内置）+ 名称/描述搜索过滤 + 行内启停开关；文件级禁用（disable-model-invocation）锁定态展示。数据经 props 注入、启停经 @toggle 由宿主编排持久化。
+
+组件：VaSkillsPanel
+
+| Prop / 事件 | 类型 | 默认 | 说明 |
+|---|---|---|---|
+| `skills` | `SkillItem[]` | - | 技能合并目录：name/description/source/fileDisabled/enabled |
+| `loading` | `boolean` | false | 首次拉取中 |
+| `loadError` | `string` | "" | 拉取失败提示 |
+| `workspaceName` | `string` | "" | 目录作用域提示的工作区名；空=仅全局层 |
+| `@toggle` | `-` | - | 切换启停（宿主编排持久化；下一轮生效语义由宿主提示） |
+
+### Task Board
+
+任务看板：列 × 卡片（优先级色点、负责人首字母、角标 meta），列计数自动、卡片哨兵受控选中。
+
+组件：VaTaskBoard
+
+| Prop / 事件 | 类型 | 默认 | 说明 |
+|---|---|---|---|
+| `columns / tasks` | `BoardColumn[] / BoardTask[]` | - | 列与任务（columnId 关联） |
+| `v-model:selected` | `string` | - | 选中任务 id |
+| `@open` | `-` | - | 点击卡片（携带任务） |
+
+### Pricing Plans / AI Workspace
+
+Blocks 两件：PricingPlans 定价卡组（推荐/当前态 + 特性清单 + CTA）；AIWorkspace 文件栏 + 预览区双栏工作块（M/A/D 徽标、选中联动、作用域插槽传当前文件）。
+
+组件：VaPricingPlans、VaAIWorkspace
+
+| Prop / 事件 | 类型 | 默认 | 说明 |
+|---|---|---|---|
+| `tiers` | `PricingTier[]` | - | PricingPlans：套餐档 |
+| `@choose` | `-` | - | PricingPlans：选择套餐 |
+| `files / v-model:selected` | `WorkspaceFile[] / string` | - / 首个 | Workspace：文件与选中 |
+| `#default（作用域 file）` | `-` | - | Workspace：预览区内容 |
+
+
 ## 图表
 
 ### KPI Chart
@@ -1130,34 +1172,6 @@ A/B 实验对比卡：变体并列（胜者描边 + ✓）、置信度条与结�
 | `plans` | `BillingPlan[]` | - | name/price/features/current/recommended |
 | `@choosePlan` | `-` | - | 切换套餐 |
 | `#usage / #plans / default` | `-` | - | 用量/自定义套餐/更多内容插槽 |
-
-
-## Blocks
-
-### Task Board
-
-任务看板：列 × 卡片（优先级色点、负责人首字母、角标 meta），列计数自动、卡片哨兵受控选中。
-
-组件：VaTaskBoard
-
-| Prop / 事件 | 类型 | 默认 | 说明 |
-|---|---|---|---|
-| `columns / tasks` | `BoardColumn[] / BoardTask[]` | - | 列与任务（columnId 关联） |
-| `v-model:selected` | `string` | - | 选中任务 id |
-| `@open` | `-` | - | 点击卡片（携带任务） |
-
-### Pricing Plans / AI Workspace
-
-Blocks 两件：PricingPlans 定价卡组（推荐/当前态 + 特性清单 + CTA）；AIWorkspace 文件栏 + 预览区双栏工作块（M/A/D 徽标、选中联动、作用域插槽传当前文件）。
-
-组件：VaPricingPlans、VaAIWorkspace
-
-| Prop / 事件 | 类型 | 默认 | 说明 |
-|---|---|---|---|
-| `tiers` | `PricingTier[]` | - | PricingPlans：套餐档 |
-| `@choose` | `-` | - | PricingPlans：选择套餐 |
-| `files / v-model:selected` | `WorkspaceFile[] / string` | - / 首个 | Workspace：文件与选中 |
-| `#default（作用域 file）` | `-` | - | Workspace：预览区内容 |
 
 
 ## Illustrations
