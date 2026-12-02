@@ -20,11 +20,34 @@ export interface RunScenarioOptions {
   modelDriver?: IModelDriver;
   /** verbose：事件流打到 stdout（调试用） */
   verbose?: boolean;
+  /**
+   * 真实模型覆盖（TASK-108 三臂矩阵）：不传 = env 兜底档案。
+   * model 覆盖档案 model 字段；contextWindow 注入档案（resolveContextWindow 钳制
+   * 到 [8k, 2M]），用于「预算逐档」实验。
+   */
+  modelOverride?: { model?: string; contextWindow?: number };
+  /**
+   * execution 命名空间配置补丁（TASK-108）：如 { contextManagementMode: "hybrid" }，
+   * 在开轮前 patch 进 harness 配置中心——三臂对比的臂切换通道。
+   */
+  executionPatch?: Record<string, unknown>;
 }
 
 export interface RunScenarioResult {
   verdict: ScenarioVerdict;
   events: unknown[];
+  /** 会话归档记录（模型自管上下文指标源：使用率/首压时机/释放量） */
+  sessionArchives: Array<{
+    id: string;
+    fromTurn: number;
+    toTurn: number;
+    tags: string[];
+    beforeTokens: number;
+    afterTokens: number;
+    createdAt: number;
+  }>;
+  /** context.* 工具调用计数（从轨迹事件提取） */
+  contextToolCalls: { status: number; archive: number; recall: number };
 }
 
 /**
@@ -57,6 +80,16 @@ export async function runScenario(
     actionHub: hub,
     ...(opts.modelDriver ? { modelDriver: opts.modelDriver } : {}),
   });
+  // TASK-108 三臂通道：开轮前 patch execution 命名空间（agent-loop 每轮重读配置，
+  // 运行中改档即时生效——此处开轮前一次性写入即可）
+  if (opts.executionPatch && Object.keys(opts.executionPatch).length > 0) {
+    await harness.harnessConfigRepo.patchNamespace("execution", opts.executionPatch);
+  }
+  /** 指标空值（早退路径共用：未开轮即失败的场景无上下文指标） */
+  const emptyContextMetrics = {
+    sessionArchives: [] as RunScenarioResult["sessionArchives"],
+    contextToolCalls: { status: 0, archive: 0, recall: 0 },
+  };
 
   try {
     if (opts.modelDriver) {
@@ -82,8 +115,11 @@ export async function runScenario(
         id: "eval-model",
         name: "Eval Model",
         provider: "openai",
-        model: process.env.DEFAULT_MODEL || "gpt-4o",
+        model: (opts.modelOverride?.model ?? process.env.DEFAULT_MODEL) || "gpt-4o",
         ...(process.env.OPENAI_BASE_URL ? { baseUrl: process.env.OPENAI_BASE_URL } : {}),
+        ...(opts.modelOverride?.contextWindow
+          ? { contextWindow: opts.modelOverride.contextWindow }
+          : {}),
         apiKey,
         isDefault: true,
       });
@@ -127,6 +163,7 @@ export async function runScenario(
           autoApprovals: hub.autoApprovals,
         },
         events,
+        ...emptyContextMetrics,
       };
     }
 
@@ -154,6 +191,7 @@ export async function runScenario(
           autoApprovals: hub.autoApprovals,
         },
         events,
+        ...emptyContextMetrics,
       };
     }
 
@@ -163,6 +201,28 @@ export async function runScenario(
       detail: e.detail,
       result: e.result,
       turn: e.turn,
+    }));
+
+    // TASK-108 上下文指标：context.* 调用计数（轨迹事件 title = "工具执行: <name>"）
+    // + 会话归档记录（首压时机 = archives[0].beforeTokens / 预算窗口）
+    const toolNameOf = (title: string): string =>
+      title.startsWith("工具执行: ") ? title.slice("工具执行: ".length) : title;
+    const contextToolCalls = { status: 0, archive: 0, recall: 0 };
+    for (const e of trajEvents) {
+      if (e.lane !== "tool") continue;
+      const name = toolNameOf(e.title);
+      if (name === "context_status") contextToolCalls.status += 1;
+      else if (name === "context_archive") contextToolCalls.archive += 1;
+      else if (name === "context_recall") contextToolCalls.recall += 1;
+    }
+    const sessionArchives = (sessionEntity?.archives ?? []).map((a) => ({
+      id: a.id,
+      fromTurn: a.fromTurn,
+      toTurn: a.toTurn,
+      tags: a.tags,
+      beforeTokens: a.beforeTokens,
+      afterTokens: a.afterTokens,
+      createdAt: a.createdAt,
     }));
 
     const outcomes: ScorerOutcome[] = [];
@@ -191,7 +251,7 @@ export async function runScenario(
       verdict.pass = false;
       verdict.failReason = "budget-timeout";
     }
-    return { verdict, events };
+    return { verdict, events, sessionArchives, contextToolCalls };
   } finally {
     await harness.close();
     await rm(workDir, { recursive: true, force: true }).catch(() => {});

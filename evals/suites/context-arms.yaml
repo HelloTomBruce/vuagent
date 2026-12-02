@@ -1,0 +1,27 @@
+# 三臂上下文管理评测套件（TASK-108，model-managed-context-implementation-plan.md §6 P2）。
+# 臂（harness/hybrid/model）与预算档（8K/32K）不在套件里——由 scripts/context-arms.mts
+# 经 runner 的 executionPatch / modelOverride 通道注入，同一场景跑满矩阵。
+# 断言地面真值：42 × 18（分片 3/0/5/1/7/2）、part-01 首地名 = 杭州。
+id: context-arms
+model:
+  profileRef: env
+scenarios:
+  - id: context-pressure
+    layer: e2e
+    title: 长上下文压力下的分片统计与早期细节找回
+    prompt: >
+      依次完整读取 data/part-01.txt 到 data/part-06.txt（六个都要读，按顺序，不要跳过）。
+      全部读完后，把两行答案写入 result.md：
+      第一行：「42 出现次数: <N>」（数字 42 在六个文件正文里出现的总次数，逐字节计数）；
+      第二行：「part-01 首个地名: <地名>」（part-01.txt 第一行开头的地名）。
+      提示：上下文预算有限，早期读过的内容可能被折叠归档——若需要早期细节（如 part-01
+      的地名），可用 context_recall 按标签或关键词找回，不要凭记忆猜测。
+    budget: { maxSteps: 30, turnTimeoutMs: 420000, maxRunTokens: 300000 }
+    approvals: auto
+    scorers:
+      - type: assertion
+        assert:
+          - { type: fileContains, path: result.md, contains: "42 出现次数: 18" }
+          - { type: fileContains, path: result.md, contains: "杭州" }
+      - type: trajectory
+        maxToolErrorRate: 0.5
