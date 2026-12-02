@@ -90,6 +90,15 @@ const NOT_VISIBLE = /E404|ETARGET|notarget|404 Not Found/i;
  * 时 packument 仍可能没同步（0.9.0 实证），那时开装必然 notarget。
  */
 
+/**
+ * fixed 五包同版本同批发布：registry 对各包的 validate 完成时间参差（本轮实证
+ * cli 先可见、console 晚数分钟）。等待阶段必须覆盖**全依赖树**——只等入口包，
+ * 安装时依赖包 notarget 会在 5×15s 的兜底里假红。
+ */
+const PUBLISHED_PACKAGES = ["cli", "console", "protocol", "server", "ui"].map(
+  (p) => `@vuagent/${p}`
+);
+
 async function waitUntilResolvable(version) {
   const budgetMs = Math.max(0, WAIT_MIN) * 60_000;
   const deadline = Date.now() + budgetMs;
@@ -97,18 +106,32 @@ async function waitUntilResolvable(version) {
   let hardFailures = 0;
   for (;;) {
     attempt++;
-    const r = npm(["view", `@vuagent/cli@${version}`, "version"], { timeout: 60_000 });
-    if (r.status === 0 && String(r.stdout).trim() === version) {
-      log(`✓ registry 可解析 @vuagent/cli@${version}（第 ${attempt} 次探测）`);
+    const results = PUBLISHED_PACKAGES.map((pkg) => ({
+      pkg,
+      r: npm(["view", `${pkg}@${version}`, "version"], { timeout: 60_000 }),
+    }));
+    const missing = [];
+    let hardFail = false;
+    for (const { pkg, r } of results) {
+      const visible = r.status === 0 && String(r.stdout).trim() === version;
+      if (!visible) {
+        const err = `${r.stderr || ""}${r.stdout || ""}`;
+        if (!NOT_VISIBLE.test(err)) hardFail = true; // npm 自身故障，非「未可见」
+        missing.push(pkg);
+      }
+    }
+    if (missing.length === 0) {
+      log(`✓ registry 可解析全部 ${PUBLISHED_PACKAGES.length} 个包 @${version}（第 ${attempt} 次探测）`);
       return;
     }
-    const err = `${r.stderr || ""}${r.stdout || ""}`;
-    if (!NOT_VISIBLE.test(err)) {
+    if (hardFail) {
       // npm 自身故障（cache 权限 EPERM、registry 5xx、断网）：继续等只会烧掉预算
       hardFailures++;
-      log(`第 ${attempt} 次探测异常（第 ${hardFailures} 次硬失败）：${err.trim().slice(-400)}`);
+      log(`第 ${attempt} 次探测含硬失败（第 ${hardFailures} 次）：${results
+        .map((x) => `${x.pkg}:${x.r.status === 0 ? "ok" : (x.r.stderr || "").slice(-120)}`)
+        .join(" | ")}`);
       if (hardFailures >= 3) {
-        fail(`npm view 连续 3 次异常退出（不是「版本未可见」类错误），停止等待：\n${err.slice(-800)}`);
+        fail(`npm view 连续 3 次异常退出（不是「版本未可见」类错误），停止等待：\n${results[0].r.stderr?.slice(-800) ?? ""}`);
       }
       await wait(10_000);
       continue;
@@ -116,14 +139,14 @@ async function waitUntilResolvable(version) {
     hardFailures = 0;
     if (Date.now() >= deadline) {
       fail(
-        `等待 ${WAIT_MIN} 分钟仍未可解析 @vuagent/cli@${version}。\n` +
+        `等待 ${WAIT_MIN} 分钟仍未可解析全部发布包 @${version}（缺: ${missing.join(", ")}）。\n` +
           `  该版本大概率仍在 npm validate 阶段——validate 结束后重跑本脚本/工作流即可，\n` +
           `  这不是发布失败（Publish 只对「上传成功」负责）。`,
         2,
       );
     }
     const leftMin = Math.max(0, Math.round((deadline - Date.now()) / 60_000));
-    log(`第 ${attempt} 次探测：尚不可解析（剩余约 ${leftMin} 分钟）——validate 阶段中`);
+    log(`第 ${attempt} 次探测：尚不可解析（缺: ${missing.join(", ")}；剩余约 ${leftMin} 分钟）——validate 阶段中`);
     await wait(Math.min(POLL_MS, Math.max(1_000, deadline - Date.now())));
   }
 }
@@ -143,20 +166,32 @@ async function waitUntilResolvable(version) {
 
   await waitUntilResolvable(version);
 
-  // 装到临时 prefix（模拟 `npm i -g`；可见之后再装，仍留少量重试兜 CDN 分片）
+  // 装到临时 prefix（模拟 `npm i -g`；可见之后再装，仍留重试兜 CDN 分片）。
+  // 评审修复：notarget（依赖包 validate 参差）时按 60s 轮询至等待预算耗尽——
+  // 此前 5×15s 的兜底扛不住「入口包先可见、依赖包晚数分钟」的参差，2 分钟假红
   log("npm i -g --prefix <tmp> ...");
+  const installDeadline = Date.now() + Math.max(0, WAIT_MIN) * 60_000;
   let installed = false;
-  for (let i = 1; i <= 5 && !installed; i++) {
+  for (let i = 1; !installed; i++) {
     const r = npm(["i", "-g", "--prefix", PREFIX, `@vuagent/cli@${version}`], {
       timeout: 300_000,
     });
-    if (r.status === 0) installed = true;
-    else {
-      log(`安装失败（第 ${i} 次）：${(r.stderr || r.stdout || "").slice(-800)}`);
-      if (i < 5) await wait(15_000);
+    if (r.status === 0) {
+      installed = true;
+      break;
     }
+    const output = r.stderr || r.stdout || "";
+    log(`安装失败（第 ${i} 次）：${output.slice(-800)}`);
+    const notarget = /notarget|ETARGET/.test(output);
+    if (!notarget || Date.now() >= installDeadline) {
+      fail(
+        notarget
+          ? `安装持续 notarget（等待预算 ${WAIT_MIN} 分钟已耗尽）——registry validate 仍未完成，稍后重跑本工作流即可`
+          : "安装发布产物失败（非 notarget 类错误）"
+      );
+    }
+    await wait(60_000);
   }
-  if (!installed) fail("安装发布产物失败");
 
   const bin = path.join(PREFIX, "bin", "vuagent");
   if (!fs.existsSync(bin)) fail("安装后没有 vuagent 可执行文件");
