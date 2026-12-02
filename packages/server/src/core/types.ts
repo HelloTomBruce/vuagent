@@ -63,6 +63,12 @@ export interface AgentTurnRequest {
   modelProfileId?: string;
   modelOverride?: Partial<ModelProfileEntity>;
   maxSteps?: number;
+  /**
+   * 请求级单轮 token 预算覆盖（评测 runner 的成本硬闸，对齐 maxSteps/timeoutMs
+   * 先例）：解析链 请求级 > 配置中心 execution.maxRunTokens > 内置默认；
+   * 0 = 不限（与配置语义一致）。仅显式传出生效，缺省行为与历史逐字节一致。
+   */
+  maxRunTokens?: number;
   timeoutMs?: number;
   /**
    * TASK-058：轮次 ID 单一事实来源。经 hub 开轮时由 spawnRun 生成后传入，

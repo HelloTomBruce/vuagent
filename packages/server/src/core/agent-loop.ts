@@ -168,8 +168,9 @@ export class AgentLoop {
     // TASK-094：工具并行执行开关（缺省 true，配置 false 回退旧串行语义）
     const parallelTools = execCfg.parallelTools !== false;
     const contextBudgetRatio = execCfg.contextBudgetRatio as number;
-    // 单轮 token 预算熔断（0 = 不限）：计费口径跨步累计，超限自动中止保留进度
-    const maxRunTokens = execCfg.maxRunTokens as number;
+    // 单轮 token 预算熔断（0 = 不限）：计费口径跨步累计，超限自动中止保留进度；
+    // 请求级 maxRunTokens 覆盖优先（评测 runner 成本硬闸，对齐 maxSteps/timeoutMs 先例）
+    const maxRunTokens = req.maxRunTokens ?? (execCfg.maxRunTokens as number);
     // TASK-094：单条工具结果进上下文的最大字符数（即时剪枝 + 压缩历史截断共用口径）
     const maxToolResultChars = execCfg.maxToolResultChars as number;
     // 降级链备用档案 id（逗号分隔，按序尝试）
@@ -356,23 +357,31 @@ export class AgentLoop {
       );
     }
 
-    // TASK-098：斜杠技能调用——提示词以 /name 开头且该名字是可用技能时，
-    // 预加载技能正文注入上下文（确定性生效，不依赖模型主动调 skill 工具）。
-    // 运行时/文件级禁用的技能 get() 返回 undefined → 原样透传（诚实不注入）。
-    // 注入位置：历史之后、本轮 user 消息之前（与提问相邻，技能知识限定本轮任务语境）。
-    const slashSkill = /^\/([a-z0-9]+(?:-[a-z0-9]+)*)(?:\s|$)/.exec(req.prompt);
-    if (slashSkill && this.services.skillRegistry && messages.length > 1) {
-      const slashName = slashSkill[1];
-      const slashBody = await this.services.skillRegistry.get(slashName, workspace.rootPath);
-      if (slashBody && slashBody.trim()) {
+    // TASK-098：斜杠技能调用——提示词以连续的 /name 令牌开头时逐个解析注入
+    // （评审 N5：支持 /a /b 任务 多技能调用；首个非技能令牌处停止，其后内容是
+    // 任务本体）。运行时/文件级禁用的技能 get() 返回 undefined → 链在此停止、
+    // 剩余原文照常入上下文（诚实不注入）。注入位置：历史之后、本轮 user 消息
+    // 之前（与提问相邻，技能知识限定本轮任务语境）。
+    if (this.services.skillRegistry && messages.length > 1) {
+      let rest = req.prompt;
+      const injectedSkills: Array<{ name: string; body: string }> = [];
+      for (;;) {
+        const m = /^\/([a-z0-9]+(?:-[a-z0-9]+)*)(?:\s|$)/.exec(rest);
+        if (!m) break;
+        const body = await this.services.skillRegistry.get(m[1], workspace.rootPath);
+        if (!body || !body.trim()) break; // 未知/禁用/文件级禁用：停止链
+        injectedSkills.push({ name: m[1], body });
+        rest = rest.slice(m[0].length);
+      }
+      for (const skill of injectedSkills) {
         messages.splice(messages.length - 1, 0, {
           role: "user",
           content:
             // 前缀与 history-builder 的回放透传识别共享同一常量（评审 R2）
-            `${SLASH_SKILL_INJECTION_PREFIX}${slashName} 调用了技能。以下是该技能的操作知识` +
-            `（用户显式调用，请按其指导执行接下来的任务）：\n\n${slashBody}`,
+            `${SLASH_SKILL_INJECTION_PREFIX}${skill.name} 调用了技能。以下是该技能的操作知识` +
+            `（用户显式调用，请按其指导执行接下来的任务）：\n\n${skill.body}`,
         });
-        console.log(`[Vuagent AgentLoop] Slash skill invoked: /${slashName}`);
+        console.log(`[Vuagent AgentLoop] Slash skill invoked: /${skill.name}`);
       }
     }
 
