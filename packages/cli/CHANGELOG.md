@@ -1,5 +1,13 @@
 # @vuagent/cli
 
+## 0.10.0
+
+### Patch Changes
+
+- Updated dependencies [89c1091]
+  - @vuagent/server@0.10.0
+  - @vuagent/console@0.10.0
+
 ## 0.9.0
 
 ### Minor Changes
