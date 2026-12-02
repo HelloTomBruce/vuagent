@@ -158,6 +158,11 @@ import { FsEditTool, FsReadTool, FsWriteTool } from "./tools/system/fs-tools.js"
 import { BashRunTool, createBashRunTool } from "./tools/system/bash-tool.js";
 import { GlobTool, GrepTool } from "./tools/system/search-tools.js";
 import { FinishTaskTool } from "./tools/system/finish-task-tool.js";
+import {
+  createContextArchiveTool,
+  createContextRecallTool,
+  createContextStatusTool,
+} from "./tools/system/context-tools.js";
 import { createWebFetchTool } from "./tools/web/web-tools.js";
 import { createWebSearchTool, resolveSearchConfig } from "./tools/web/search-tools.js";
 import { SkillRegistry } from "./core/skill-registry.js";
@@ -546,6 +551,12 @@ export function createHarnessServer(options: ServerOptions = {}) {
   // 显式终态协议工具：注册进 registry（执行链可见性由 finishTaskMode 推导的
   // hideTools 控制——off 时对模型不可见；enforced 时由 agent-loop 拦截裁决）
   toolRegistry.register(FinishTaskTool);
+  // 模型自管上下文（TASK-104/105）：工具无状态注册——句柄经 ToolExecutionContext
+  // 逐调用穿线（评审修复：原 broker 单槽在并发轮次下串扰，已移除）；可见性由
+  // contextManagementMode 推导的 hideTools 控制——harness 时整族对模型隐藏。
+  toolRegistry.register(createContextStatusTool());
+  toolRegistry.register(createContextArchiveTool());
+  toolRegistry.register(createContextRecallTool());
   // TASK-026：私网放行改走配置中心 security.allowPrivateFetch（env 显式设置时
   // 由 resolver 的 envLock 锁定为 env 值），运行中改档逐次执行即时生效
   toolRegistry.register(
@@ -2637,6 +2648,8 @@ export function createHarnessServer(options: ServerOptions = {}) {
     workspaceRepo,
     sessionRepo,
     settingsRepo,
+    /** 配置中心仓储（TASK-108 evals 需要按臂 patch execution 命名空间；宿主注入点） */
+    harnessConfigRepo,
     toolRegistry,
     uiRegistry,
     actionHub,

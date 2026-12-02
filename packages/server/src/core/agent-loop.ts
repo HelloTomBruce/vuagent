@@ -45,8 +45,10 @@ import type { CostRecorder } from "./pricing-table.js";
 import type { CheckpointEntity, ModelProfileEntity } from "../storage/interfaces.js";
 import { OpsReporter } from "./ops-reporter.js";
 import { TurnPersistence } from "./turn-persistence.js";
-import { buildHistoryMessages, SLASH_SKILL_INJECTION_PREFIX } from "./history-builder.js";
+import { buildHistoryMessages, SLASH_SKILL_INJECTION_PREFIX, CONTEXT_PRESSURE_PREFIX } from "./history-builder.js";
 import { executeToolCallStep } from "./tool-step-executor.js";
+import { LiveContextHandle, resolveEffectiveBudgetRatio } from "./context-handle.js";
+import { VuagentContextToolNames } from "@vuagent/protocol";
 
 /** 整轮看门狗超时钳制边界（TASK-048）：请求级覆盖同样受钳 */
 const TURN_TIMEOUT_MIN_MS = 30_000;
@@ -248,6 +250,35 @@ export class AgentLoop {
     // 显式终态协议模式：off（默认，工具对模型不可见）/ enforced（finish_task + 交付断言）
     const finishTaskMode = (execCfg.finishTaskMode as string) === "enforced" ? "enforced" : "off";
 
+    // 模型自管上下文配置（TASK-104）：未知值安全回落 hybrid（与 schema 默认一致）
+    const contextModeRaw = execCfg.contextManagementMode as string;
+    const contextManagementMode =
+      contextModeRaw === "model" || contextModeRaw === "harness" ? contextModeRaw : "hybrid";
+    const hybridRatioRaw = Number(execCfg.contextHybridCompactRatio);
+    const contextHybridCompactRatio = Number.isFinite(hybridRatioRaw)
+      ? Math.min(0.99, Math.max(0.85, hybridRatioRaw))
+      : 0.95;
+    const pressureWarnRatioRaw = Number(execCfg.contextPressureWarnRatio);
+    const contextPressureWarnRatio = Number.isFinite(pressureWarnRatioRaw)
+      ? Math.min(0.95, Math.max(0.5, pressureWarnRatioRaw))
+      : 0.75;
+    const pressureWarnCooldownRaw = Number(execCfg.contextPressureWarnCooldownSteps);
+    const contextPressureWarnCooldownSteps = Number.isFinite(pressureWarnCooldownRaw)
+      ? Math.min(20, Math.max(0, Math.round(pressureWarnCooldownRaw)))
+      : 3;
+    const archiveMinFreedRaw = Number(execCfg.contextArchiveMinFreedTokens);
+    const contextArchiveMinFreedTokens = Number.isFinite(archiveMinFreedRaw)
+      ? Math.max(0, archiveMinFreedRaw)
+      : 1_000;
+    const archiveKeepRecentRaw = Number(execCfg.contextArchiveKeepRecentTurns);
+    const contextArchiveKeepRecentTurns = Number.isFinite(archiveKeepRecentRaw)
+      ? Math.min(20, Math.max(1, Math.round(archiveKeepRecentRaw)))
+      : 2;
+    const archiveMaxBytesRaw = Number(execCfg.contextArchiveMaxOriginalBytes);
+    const contextArchiveMaxOriginalBytes = Number.isFinite(archiveMaxBytesRaw)
+      ? Math.min(2_097_152, Math.max(1_024, Math.round(archiveMaxBytesRaw)))
+      : 204_800;
+
     // 3. 构建历史消息上下文
     // TASK-058：turnId 单一事实来源——hub spawnRun 生成后经 req.turnId 传入，
     // 直接调用方（无 hub）缺省时回落自生成，全链路（事件/落库/ops 台账）一致
@@ -316,6 +347,9 @@ export class AgentLoop {
           includeEnvironmentBlock: promptCfg.includeEnvironmentBlock as boolean,
           includePermissionBlock: promptCfg.includePermissionBlock as boolean,
           finishTaskEnforced: finishTaskMode === "enforced",
+          // 上下文自管教学块与工具可见性同源：harness 模式工具隐藏、教学块不注入
+          contextManagementMode:
+            contextManagementMode === "harness" ? undefined : contextManagementMode,
         },
       }),
     });
@@ -417,6 +451,58 @@ export class AgentLoop {
     const checkpoints: CheckpointEntity[] = [];
     let currentStep = 0;
     const currentMsgId = `msg-${turnId}`;
+
+    // 模型自管上下文（TASK-104/105）：每轮构造观察+归档句柄，经 ToolStepExecutorDeps
+    // 透传进工具执行上下文——逐调用穿线，并发轮次下天然按调用隔离（评审修复：
+    // 原 broker 单槽发布点在并发轮次下存在跨轮串扰，且与 ctx.contextHandle 通道重复）。
+    // archiveRange 走「V1–V7 校验 → sessionRepo.update 写库 → 原地 splice 投影」顺序
+    // （投影事实源 = archives 记录，快照只是加速缓存）。
+    // 预算口径与压缩水位同源（评审 O-1 拍板）：hybrid 抬高滑窗水位给模型更大自主区间，
+    // 读数预算必须随之抬高，否则 remainingTokens 会系统性偏低、诱发无谓归档。
+    const effectiveBudgetRatio = resolveEffectiveBudgetRatio({
+      mode: contextManagementMode,
+      contextBudgetRatio,
+      hybridCompactRatio: contextHybridCompactRatio,
+    });
+    const contextHandle = new LiveContextHandle({
+      messages,
+      compactor: this.compactor,
+      effectiveWindowTokens: effectiveContextWindow,
+      budgetRatio: effectiveBudgetRatio,
+      session: { id: session.id, turns: session.turns },
+      initialArchives: session.archives,
+      limits: {
+        minFreedTokens: contextArchiveMinFreedTokens,
+        keepRecentTurns: contextArchiveKeepRecentTurns,
+        maxOriginalBytes: contextArchiveMaxOriginalBytes,
+      },
+      persistArchives: async (archives) => {
+        await this.services.sessionRepo.update(session.id, { archives });
+      },
+      // CONTEXT_ARCHIVED / CONTEXT_RECALL / CONTEXT_ARCHIVE_REJECTED 运维事件（TASK-106）
+      onEvent: (event) =>
+        this.ops.emit({
+          type: event.kind === "rejected" ? "warn" : "info",
+          at: Date.now(),
+          sessionId: session.id,
+          turnId,
+          code:
+            event.kind === "archived"
+              ? "CONTEXT_ARCHIVED"
+              : event.kind === "recalled"
+                ? "CONTEXT_RECALL"
+                : "CONTEXT_ARCHIVE_REJECTED",
+          detail: event.detail,
+        }),
+    });
+    // 压力警告注入的步级冷却与每轮封顶（防重复刷屏；NOOA 三件套之「警告」）。
+    // 评审 R-5：另设「检查冷却」——低于水位时若每步都全量 estimateTokens，
+    // 会让 hybrid 默认模式每步多一次 BPE 编码（长上下文实测性开销）。
+    // 检查本身也按冷却步频执行，代价降到 1/cooldown；代价是压力跨过水位的
+    // 感知延迟最多 cooldown 步（默认 3 步，可接受）。
+    let lastPressureWarnStep = -Infinity;
+    let lastPressureCheckStep = -Infinity;
+    let pressureWarnCount = 0;
 
     // 模型驱动解析：显式注入的驱动（ServerOptions.modelDriver，宿主/测试替身用）直接信任；
     // 缺省时按所选模型档案逐轮构造 OpenAI 兼容驱动
@@ -603,19 +689,56 @@ export class AgentLoop {
         }
 
         currentStep++;
+        // 模型自管上下文 · 压力警告（TASK-104）：占用超过 contextPressureWarnRatio 水位时
+        // 注入一次 user 提示（持久化随 checkpoint，history-builder 按 marker 原序透传）。
+        // 仅 hybrid/model 模式生效（harness 下工具对模型隐藏，提示无意义）；冷却 + 每轮 ≤2 条。
+        if (
+          contextManagementMode !== "harness" &&
+          pressureWarnCount < 2 &&
+          currentStep - lastPressureWarnStep >= contextPressureWarnCooldownSteps &&
+          currentStep - lastPressureCheckStep >= contextPressureWarnCooldownSteps
+        ) {
+          lastPressureCheckStep = currentStep;
+          const usedTokens = this.compactor.estimateTokens(messages);
+          const warnBudget = Math.floor(effectiveContextWindow * contextPressureWarnRatio);
+          if (usedTokens > warnBudget) {
+            const windowPct = Math.min(100, Math.round((usedTokens / effectiveContextWindow) * 100));
+            messages.push({
+              role: "user",
+              content:
+                `${CONTEXT_PRESSURE_PREFIX} 当前上下文占用约 ${usedTokens} tokens` +
+                `（窗口的 ${windowPct}%，警告水位 ${warnBudget}）。` +
+                "若早期历史对当前任务已无直接依赖，建议先调用 context_status 复核占用，" +
+                "并考虑折叠早期块；不强制。",
+            });
+            lastPressureWarnStep = currentStep;
+            pressureWarnCount += 1;
+          }
+        }
         // 裁剪阈值跟随模型真实窗口（TASK-025：比例接入配置中心 execution.contextBudgetRatio，
         // 默认 0.85）：固定 16k 阈值会在长会话中过早清掉历史，
         // 造成每轮占用跳水（前端仪表呈"清零重算"观感）。工具结果截断与 sanitize 不受影响。
-        const compactedMessages = this.compactor.compact(messages, {
-          maxTokens: Math.floor(effectiveContextWindow * contextBudgetRatio),
-        });
+        // TASK-108 model 臂语义：仅模型自管——自动滑窗不跑（压力警告仍注入），
+        // 框架只在 provider 溢出时走 manualCompact 自愈（下方 catch 分支不受影响）。
+        const compactedMessages =
+          contextManagementMode === "model"
+            ? this.compactor.sanitize(messages)
+            : this.compactor.compact(messages, {
+                // hybrid 用抬高水位（O-1）：让模型先有机会归档，滑窗只做最后兜底
+                maxTokens: Math.floor(effectiveContextWindow * effectiveBudgetRatio),
+              });
         // TASK-019：按全局启用配置过滤模型可见的 function definitions
         //（每步重读——运行中禁用工具，下一步模型即不可见）
         const disabledToolNames = await this.services.toolConfigRepo.disabledNames();
+        // 可见性隐藏集：finish_task（off 时）与 context.* 整族（harness 模式，TASK-104）
+        const hideToolNames = new Set<string>();
+        if (finishTaskMode === "off") hideToolNames.add(FINISH_TASK_TOOL_NAME);
+        if (contextManagementMode === "harness") {
+          for (const name of VuagentContextToolNames) hideToolNames.add(name);
+        }
         const toolsDefinition = this.services.toolRegistry.toModelToolDefinitions({
           disabledNames: disabledToolNames,
-          // finish_task 仅在 enforced 模式对模型可见（off 时隐藏，引擎侧条件过滤）
-          hideTools: finishTaskMode === "off" ? new Set([FINISH_TASK_TOOL_NAME]) : undefined,
+          hideTools: hideToolNames.size > 0 ? hideToolNames : undefined,
         });
 
         let stepContent = "";
@@ -908,6 +1031,7 @@ export class AgentLoop {
                 toolRegistry: this.services.toolRegistry,
                 actionHub: this.services.actionHub,
                 ops,
+                contextHandle,
               },
               {
                 calls: restCalls,
@@ -982,6 +1106,7 @@ export class AgentLoop {
             toolRegistry: this.services.toolRegistry,
             actionHub: this.services.actionHub,
             ops,
+            contextHandle,
           },
           {
             calls: callsArray,

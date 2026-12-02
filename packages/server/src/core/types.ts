@@ -2,6 +2,7 @@ import type { TSchema } from "@sinclair/typebox";
 import type { WorkspaceEntity, ModelProfileEntity } from "../storage/interfaces.js";
 import type { ActionHub } from "./action-hub.js";
 import type { UIComponentInteraction } from "@vuagent/protocol";
+import type { ContextHandle } from "./context-handle.js";
 
 /**
  * Harness 标准事件流 (HarnessStreamEvent)
@@ -26,6 +27,12 @@ export interface ToolExecutionContext<T = Record<string, unknown>> {
   workspace: WorkspaceEntity;
   actionHub: ActionHub;
   abortSignal: AbortSignal;
+  /**
+   * 当前 agent 轮次的上下文操作句柄（模型自管上下文，TASK-104）：
+   * agent-loop 每轮构造并经 ToolStepExecutorDeps 逐调用透传——并发轮次天然按调用隔离；
+   * context.* 工具据此操作 in-flight 上下文，其余工具为 undefined（轮外 fail-closed）。
+   */
+  contextHandle?: ContextHandle;
 }
 
 /**

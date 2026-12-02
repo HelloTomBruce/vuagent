@@ -8,6 +8,7 @@ import {
   buildPermissionBlock,
   buildDisciplineBlock,
   buildSkillCatalogBlock,
+  buildContextManagementBlock,
   collectRuntimeEnv,
   type RuntimeEnvInfo,
 } from "../src/core/system-prompt.js";
@@ -482,5 +483,43 @@ describe("buildSkillCatalogBlock：技能目录块（TASK-095）", () => {
     expect(block).toContain("## 可用技能");
     expect(block).toContain("- `greet`: 问候");
     expect(block).toContain("- `deploy`: 部署");
+  });
+});
+
+describe("上下文自管教学块（TASK-104）", () => {
+  it("hybrid/model 模式注入教学块（含工具名与水位准则），harness/未声明不注入", () => {
+    const hybrid = buildSystemPrompt({
+      workspace: fakeWorkspace(),
+      effectiveMode: "review",
+      env: fakeEnv(),
+      promptConfig: { contextManagementMode: "hybrid" },
+    });
+    expect(hybrid).toContain("## 上下文自管");
+    expect(hybrid).toContain("context_status");
+    expect(hybrid).toContain("context_archive");
+    expect(hybrid).toContain("remainingTokens");
+
+    const model = buildSystemPrompt({
+      workspace: fakeWorkspace(),
+      effectiveMode: "review",
+      env: fakeEnv(),
+      promptConfig: { contextManagementMode: "model" },
+    });
+    expect(model).toContain("## 上下文自管");
+
+    const harness = buildSystemPrompt({
+      workspace: fakeWorkspace(),
+      effectiveMode: "review",
+      env: fakeEnv(),
+      promptConfig: {},
+    });
+    expect(harness).not.toContain("## 上下文自管");
+  });
+
+  it("教学块保持精炼（<400 tokens 量级，约 1200 字符）", () => {
+    const block = buildContextManagementBlock();
+    expect(block.length).toBeLessThan(1200);
+    expect(block).toContain("归档不等于丢失");
+    expect(block).toContain("不强制");
   });
 });

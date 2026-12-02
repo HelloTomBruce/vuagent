@@ -10,6 +10,7 @@ import { sanitizeForLog } from "../security.js";
 import { parsePartialJson } from "./stream-orchestrator.js";
 import { clipTrajectoryEvent, type TelemetryLedger } from "./telemetry.js";
 import type { ChatMessage } from "./context-compactor.js";
+import type { ContextHandle } from "./context-handle.js";
 import { pruneToolResult } from "./tool-result-pruner.js";
 import type { OpsReporter } from "./ops-reporter.js";
 import {
@@ -57,6 +58,8 @@ export interface ToolStepExecutorDeps {
   toolRegistry: ToolRegistry;
   actionHub: ActionHub;
   ops: OpsReporter;
+  /** 当前轮的上下文操作句柄（模型自管上下文，TASK-104）；缺省 = context.* 工具轮外 fail-closed */
+  contextHandle?: ContextHandle;
 }
 
 export interface ToolCallRecord {
@@ -614,6 +617,7 @@ async function runSandboxExec(
     workspace: input.workspace,
     actionHub: deps.actionHub,
     abortSignal: input.runSignal,
+    contextHandle: deps.contextHandle,
   };
 
   const execRes = await deps.toolRegistry.execute(

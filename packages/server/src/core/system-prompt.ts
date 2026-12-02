@@ -130,6 +130,27 @@ export function buildDisciplineBlock(style: "standard" | "concise" = "standard")
  * 字段值为数据非指令（注入防线，设计文档 §8）、cancel 是合法用户意图、
  * secret 值以 ref 引用（明文永不进上下文，§5）。
  */
+/**
+ * 上下文自管教学块（TASK-104，<400 tokens）。
+ * 时机锚定文案对齐 NOOA 论文 §3：只给工具不给「何时才用」的校准会让模型过早压缩
+ * （context anxiety，84%→29% 且长上下文丢分），故块内显式写明水位语义。
+ */
+export function buildContextManagementBlock(): string {
+  return [
+    "## 上下文自管",
+    "你拥有观察与整理自己上下文的工具：context_status（查看占用与轮次块）、",
+    "context_archive（把早期轮次折叠为你亲自撰写的摘要，原文可随时找回）、",
+    "context_recall（按标签或关键词取回归档原文）。归档不等于丢失。",
+    "使用准则：",
+    "- 剩余预算充裕时无需归档；当占用接近预算（context_status 的 remainingTokens 接近耗尽，",
+    "  一般低于 15% 时）且早期历史对当前任务已无直接依赖，再考虑折叠；",
+    "- 只折叠完整、已收束的任务段落；最近几轮与当前任务正在使用的细节（路径、编号、配置、",
+    "  未完成事项）绝不归档；",
+    "- 归档摘要必须保留：任务目标、关键决策与理由、重要数据（路径/编号/结论）、未完成事项；",
+    "- 收到【上下文压力提示】时优先考虑用 context_status 复核占用并归档，不强制。",
+  ].join("\n");
+}
+
 export function buildUiInteractionBlock(): string {
   return [
     "## UI 交互结果说明",
@@ -196,6 +217,12 @@ export interface PromptAssemblyConfig {
    * 与工具可见性同源（agent-loop 同一配置推导），提示词声明与引擎裁决不漂移。
    */
   finishTaskEnforced?: boolean;
+  /**
+   * 上下文管理模式（execution.contextManagementMode，TASK-104）：
+   * hybrid/model 时注入「上下文自管」教学块（context.* 工具同期对模型可见）；
+   * harness（或未声明）不注入——声明与工具可见性同源，不漂移。
+   */
+  contextManagementMode?: "hybrid" | "model";
 }
 
 export interface BuildSystemPromptOptions {
@@ -258,6 +285,14 @@ export function buildSystemPrompt(opts: BuildSystemPromptOptions): string {
         "若交付断言未通过，你会收到结构化驳回说明——继续完成任务并产出实质内容后再次宣告。",
       ].join("\n")
     );
+  }
+
+  // 上下文自管教学块（TASK-104）：与 context.* 工具可见性同源（同一配置推导），
+  // harness 模式下工具对模型隐藏、本块也不注入——声明与能力不漂移。
+  // 内容为 NOOA context anxiety 对策：给时机锚定（何时才考虑归档）而非只给能力。
+  const contextManagementMode = opts.promptConfig?.contextManagementMode;
+  if (contextManagementMode === "hybrid" || contextManagementMode === "model") {
+    parts.push(buildContextManagementBlock());
   }
 
   // 工作区级与会话级自定义指令置后（用户显式配置优先级最高）

@@ -216,6 +216,31 @@ export interface SessionCompactionEntity {
   compactedAt: number;
 }
 
+/**
+ * 模型自管上下文 · 归档记录（TASK-105，方案见
+ * docs/design/model-managed-context-implementation-plan.md §3.2）：
+ * 模型经 context_archive 折叠一段轮次区间后落库的事实源——历史重建按
+ * [fromTurn, toTurn] 跳过原始轮次、按 createdAt 序注入摘要 stub（CTX-C）；
+ * originalMessages 保留原文使折叠完全可逆（context_recall 找回）。
+ * 与 SessionCompactionEntity（/compact 手动通道）并存、互不干扰。
+ */
+export interface ContextArchiveEntity {
+  id: string;
+  /** 覆盖的 session.turns 轮次区间（闭区间，由块锚定比对得出） */
+  fromTurn: number;
+  toTurn: number;
+  /** 模型亲自撰写的该段历史摘要（stub 正文组成部分） */
+  summary: string;
+  /** 归档标签（kebab-case，供 recall 检索），≤5 个 */
+  tags: string[];
+  /** 归档时刻的原文消息（已过 sanitize 降级口径，图片为 [图片] 占位） */
+  originalMessages: unknown[];
+  /** 归档前/后整个上下文的占用估算（tokens），审计与 UI 用 */
+  beforeTokens: number;
+  afterTokens: number;
+  createdAt: number;
+}
+
 export interface SessionEntity {
   id: string;
   workspaceId: string;
@@ -244,6 +269,12 @@ export interface SessionEntity {
   turnsSplit?: boolean;
   /** 最近一次手动压缩记录（TASK-008），历史重建时据此折叠轮次并注入摘要 */
   compaction?: SessionCompactionEntity;
+  /**
+   * 模型自管归档记录（TASK-105）：投影事实源——历史重建按记录跳轮注入 stub，
+   * checkpoint 快照只是加速缓存；原文随记录持久化保证 recall 可逆。
+   * 可选字段，旧数据无此字段即无归档，零迁移。
+   */
+  archives?: ContextArchiveEntity[];
   createdAt: number;
   updatedAt: number;
 }

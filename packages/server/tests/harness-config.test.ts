@@ -67,6 +67,16 @@ describe("CONFIG_SCHEMA 描述表", () => {
       contextBudgetRatio: 0.85,
       preserveRecentTurns: 4,
       maxToolResultChars: 2_000,
+      // 模型自管上下文（TASK-104/105）：默认 hybrid（已拍板），警告水位 75% / 冷却 3 步
+      contextManagementMode: "hybrid",
+      contextPressureWarnRatio: 0.75,
+      contextPressureWarnCooldownSteps: 3,
+      // hybrid 抬高滑窗水位（评审 O-1 拍板）
+      contextHybridCompactRatio: 0.95,
+      // 归档限制（TASK-105）：省量阈值 / 末尾保护 / 原文体积上限
+      contextArchiveMinFreedTokens: 1_000,
+      contextArchiveKeepRecentTurns: 2,
+      contextArchiveMaxOriginalBytes: 204_800,
     });
   });
 });

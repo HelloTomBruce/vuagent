@@ -8,9 +8,22 @@ import {
 } from "../src/index.js";
 
 describe("系统工具入参 Schema（TASK-055 契约收口）", () => {
-  it("注册表覆盖 9 个系统工具（含 finish_task 显式终态声明与 skill 知识按需加载）", () => {
+  it("注册表覆盖 12 个系统工具（含 finish_task、skill 与 context.* 三件套）", () => {
     expect(Object.keys(VuagentSystemToolSchemas).sort()).toEqual(
-      ["bash_run", "finish_task", "fs_edit", "fs_read", "fs_write", "glob", "grep", "skill", "web_fetch"].sort()
+      [
+        "bash_run",
+        "finish_task",
+        "fs_edit",
+        "fs_read",
+        "fs_write",
+        "glob",
+        "grep",
+        "skill",
+        "web_fetch",
+        "context_status",
+        "context_archive",
+        "context_recall",
+      ].sort()
     );
   });
 
@@ -38,6 +51,10 @@ describe("系统工具入参 Schema（TASK-055 契约收口）", () => {
     ["web_fetch", { url: "https://example.com" }],
     ["finish_task", { summary: "完成了代码重构" }],
     ["finish_task", { summary: "完成", deliverables: [{ kind: "diff", ref: "card-1" }] }],
+    ["context_status", {}], // 观察工具无入参
+    ["context_archive", { startBlock: 0, endBlock: 2, summary: "折叠要点", tags: ["setup"] }],
+    ["context_recall", { tag: "setup" }],
+    ["context_recall", { keyword: "登录", full: true, offset: 0, limit: 20 }],
   ] as const)("合法入参: %s %o 通过", (name, args) => {
     expect(Value.Check(VuagentSystemToolSchemas[name], args)).toBe(true);
   });
@@ -54,6 +71,11 @@ describe("系统工具入参 Schema（TASK-055 契约收口）", () => {
     ["web_fetch", {}], // url 缺失
     ["finish_task", {}], // summary 缺失
     ["finish_task", { summary: "x", deliverables: "not-array" }], // deliverables 类型错
+    ["context_status", "not-an-object"], // 非对象入参
+    ["context_archive", { startBlock: 0, endBlock: 2 }], // summary/tags 缺失
+    ["context_archive", { startBlock: 0, endBlock: 2, summary: "", tags: [] }], // 空摘要 + 空 tags
+    ["context_archive", { startBlock: 0, endBlock: 2, summary: "s", tags: ["Bad_Tag!"] }], // 标签非法字符
+    ["context_recall", { tag: 42 }], // tag 类型错
   ] as const)("非法入参: %s %o 被拒绝", (name, args) => {
     expect(Value.Check(VuagentSystemToolSchemas[name], args)).toBe(false);
   });

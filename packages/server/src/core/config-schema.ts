@@ -112,6 +112,83 @@ export const CONFIG_SCHEMA: ConfigNamespaceSchema[] = [
         max: 30_000,
       },
       {
+        key: "contextManagementMode",
+        title: "上下文管理模式",
+        description:
+          "hybrid = 模型可通过 context_status 等工具自主观察/归档上下文，框架滑窗兜底不变；" +
+          "model = 仅模型自管（实验口径，框架仅在溢出时兜底）；harness = 仅框架规则" +
+          "（context.* 工具对模型隐藏）。详见 docs/design/model-managed-context-implementation-plan.md",
+        type: "select",
+        default: "hybrid",
+        options: [
+          { value: "hybrid", label: "hybrid（模型自管 + 框架兜底）" },
+          { value: "model", label: "model（仅模型自管）" },
+          { value: "harness", label: "harness（仅框架规则）" },
+        ],
+      },
+      {
+        key: "contextHybridCompactRatio",
+        title: "混合模式压缩水位",
+        description:
+          "hybrid 模式下框架滑动窗口的触发水位（相对模型窗口）：抬高它可给模型更大的自主归档区间，" +
+          "避免框架滑窗先把模型想归档的早期块裁掉（评审 O-1）。harness 模式仍用「上下文预算比例」；" +
+          "model 模式不跑滑窗（仅 provider 溢出时自愈）",
+        type: "number",
+        default: 0.95,
+        min: 0.85,
+        max: 0.99,
+        risk: "medium",
+      },
+      {
+        key: "contextPressureWarnRatio",
+        title: "上下文压力警告水位",
+        description:
+          "相对模型窗口的占用比例，超过后向模型注入一次归档建议提示" +
+          "（仅 hybrid/model 模式生效；NOOA context anxiety 对策三件套之一）",
+        type: "number",
+        default: 0.75,
+        min: 0.5,
+        max: 0.95,
+      },
+      {
+        key: "contextPressureWarnCooldownSteps",
+        title: "压力警告冷却步数",
+        description: "两次压力警告注入之间的最小模型-工具步数间隔（防重复刷屏）",
+        type: "number",
+        default: 3,
+        min: 0,
+        max: 20,
+      },
+      {
+        key: "contextArchiveMinFreedTokens",
+        title: "归档最低释放 token",
+        description:
+          "归档后整个上下文的 token 下降低于该值时拒绝（过小的归档不值得碎前缀缓存）",
+        type: "number",
+        default: 1_000,
+        min: 0,
+        max: 100_000,
+      },
+      {
+        key: "contextArchiveKeepRecentTurns",
+        title: "归档末尾保护块数",
+        description: "末尾最近 N 个可归档块受保护不可归档（当前上下文不折叠）",
+        type: "number",
+        default: 2,
+        min: 1,
+        max: 20,
+      },
+      {
+        key: "contextArchiveMaxOriginalBytes",
+        title: "归档原文体积上限",
+        description:
+          "单次归档原文序列化后的字节上限，超限拒绝（session 文档体积防护，TASK-083 前车之鉴）",
+        type: "number",
+        default: 204_800,
+        min: 1_024,
+        max: 2_097_152,
+      },
+      {
         key: "turnTimeoutMs",
         title: "单轮执行超时（毫秒）",
         description:

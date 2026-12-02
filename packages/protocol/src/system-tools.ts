@@ -164,6 +164,84 @@ export const SkillToolParamsSchema = Type.Object(
 export type SkillToolParams = Static<typeof SkillToolParamsSchema>;
 
 // ==========================================
+// 10. context_status（模型自管上下文：观察通道）
+// ==========================================
+/**
+ * 模型自管上下文协议（详见 docs/design/model-managed-context-implementation-plan.md）：
+ * context_status 让模型获得上下文占用读数、轮次块列表与归档库存——它是行为校准器
+ * （NOOA context anxiety 对策三件套之一），必须与系统提示词时机指令、压力警告注入配套。
+ */
+export const ContextStatusParamsSchema = Type.Object({}, { $id: "context_status" });
+
+export type ContextStatusParams = Static<typeof ContextStatusParamsSchema>;
+
+// ==========================================
+// 11. context_archive（模型自管上下文：折叠通道）
+// ==========================================
+/**
+ * 模型选段折叠：把 [startBlock, endBlock] 的轮次区间折叠为自己撰写的摘要。
+ * 服务端硬校验（V1–V7）：连续前缀扩展、末尾保护、锚定完整性、省量阈值、体积上限——
+ * 模型只决定「何时/折叠什么/摘要写什么」，框架守住「不会把上下文改坏」的底线。
+ */
+export const ContextArchiveParamsSchema = Type.Object(
+  {
+    startBlock: Type.Number({
+      description: "起始轮次块编号（来自 context_status 的 blocks 列表；必须是第一个可归档块）",
+    }),
+    endBlock: Type.Number({ description: "结束轮次块编号（含）" }),
+    summary: Type.String({
+      minLength: 1,
+      maxLength: 8000,
+      description:
+        "你亲自撰写的该段历史摘要：保留任务目标、关键决策与理由、重要数据（路径/编号/配置）、未完成事项",
+    }),
+    tags: Type.Array(Type.String({ pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$" }), {
+      minItems: 1,
+      maxItems: 5,
+      description: "归档标签（kebab-case，1–5 个），供 context_recall 检索，如 [\"auth-refactor\", \"decisions\"]",
+    }),
+  },
+  { $id: "context_archive" }
+);
+
+export type ContextArchiveParams = Static<typeof ContextArchiveParamsSchema>;
+
+// ==========================================
+// 12. context_recall（模型自管上下文：找回通道）
+// ==========================================
+/**
+ * 归档不等于丢失：按 tag/keyword 取回归档。full=true 返回原文分页——
+ * 这是模型敢归档的前提（NVIDIA NOOA 论文：压缩后回取原文是真实需求）。
+ */
+export const ContextRecallParamsSchema = Type.Object(
+  {
+    tag: Type.Optional(Type.String({ description: "按标签精确匹配（来自归档的 tags）" })),
+    keyword: Type.Optional(Type.String({ description: "按摘要与原文内容模糊匹配（大小写不敏感）" })),
+    full: Type.Optional(
+      Type.Boolean({ description: "true 返回归档原文（分页）；缺省仅返回摘要与元数据" })
+    ),
+    offset: Type.Optional(Type.Number({ description: "原文分页起始条目（仅 full=true 时生效）" })),
+    limit: Type.Optional(Type.Number({ description: "原文分页条数（仅 full=true 时，缺省 50，上限 200）" })),
+  },
+  { $id: "context_recall" }
+);
+
+export type ContextRecallParams = Static<typeof ContextRecallParamsSchema>;
+
+/**
+ * 模型自管上下文工具族全名集合（visibility 控制用）：
+ * contextManagementMode=harness 时整族经 hideTools 对模型隐藏（沿用 finish_task 模式）。
+ * P0（TASK-104）仅注册 context_status；archive / recall 随 CTX-B（TASK-105）落地注册。
+ */
+export const VuagentContextToolNames = [
+  "context_status",
+  "context_archive",
+  "context_recall",
+] as const;
+
+export type VuagentContextToolName = (typeof VuagentContextToolNames)[number];
+
+// ==========================================
 // 系统工具 Schema 汇总表
 // ==========================================
 export const VuagentSystemToolSchemas = {
@@ -176,6 +254,9 @@ export const VuagentSystemToolSchemas = {
   web_fetch: WebFetchParamsSchema,
   finish_task: FinishTaskParamsSchema,
   skill: SkillToolParamsSchema,
+  context_status: ContextStatusParamsSchema,
+  context_archive: ContextArchiveParamsSchema,
+  context_recall: ContextRecallParamsSchema,
 } as const;
 
 export type VuagentSystemToolName = keyof typeof VuagentSystemToolSchemas;

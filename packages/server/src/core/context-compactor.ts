@@ -86,6 +86,118 @@ export interface ContextPartEstimate {
 /** 手动压缩摘要占位消息的固定起始标记，二次压缩时据此识别旧摘要块 */
 export const COMPACT_SUMMARY_MARKER = "[上下文压缩摘要]";
 
+/**
+ * 模型自管上下文 · 压力警告注入消息的固定起始标记（TASK-104）。
+ * 事实源移至本文件（TASK-105）：splitTurnBlocks 的 annotationAware 口径需要它，
+ * history-builder 与 agent-loop 经各自 import 使用（history-builder re-export 保持兼容）。
+ */
+export const CONTEXT_PRESSURE_PREFIX = "【上下文压力提示】";
+
+/**
+ * TASK-098 斜杠技能注入消息的识别前缀。事实源移至本文件（TASK-106）：
+ * history-builder 与 context-handle（块锚定启发式）共用，经 history-builder
+ * re-export 保持既有 import 路径兼容。
+ */
+export const SLASH_SKILL_INJECTION_PREFIX = "用户通过 /";
+
+/**
+ * 模型自管归档 stub 消息的固定起始标记（TASK-105/107）。事实源在本文件：
+ * estimateParts 的归档占用 label 统计与 context-handle 的 stub 投影共用，
+ * 经 context-handle re-export 保持既有 import 路径兼容。
+ */
+export const ARCHIVE_STUB_PREFIX = "【已归档";
+
+/**
+ * 归档 stub 文本唯一构造点：archiveRange 的 in-flight 投影与 history-builder 的
+ * 历史重建投影共用同一形态——「投影事实源是 archives 记录」的两端（TASK-106）。
+ * 入参取结构子集，避免本模块依赖存储层实体类型。
+ */
+export function archiveStubText(entity: {
+  id: string;
+  tags: string[];
+  summary: string;
+}): string {
+  return `${ARCHIVE_STUB_PREFIX} ${entity.id} · tags: ${entity.tags.join(" / ")}】\n${entity.summary}`;
+}
+
+/** 图片轮 prompt 尾部的占位注记（emitTurnPrompt 追加形态），锚定比对前剥除 */
+const IMAGE_NOTE_SUFFIX_RE = /\n\[图片\](?:×\d+)?$/;
+
+/**
+ * 轮次块：一条 user 消息起到下一条 user 之前（含其间 assistant/tool_calls/tool），
+ * system 摘离。首条非 user 消息也起块（manualCompact 既有兜底口径）。
+ * 保留原始数组下标（含起止），供模型自管归档按区间投影（TASK-105）。
+ */
+export interface TurnBlock {
+  startMsgIndex: number;
+  endMsgIndex: number;
+  messages: ChatMessage[];
+}
+
+export interface SplitTurnBlocksOptions {
+  /**
+   * 注解感知口径（模型自管上下文）：压力警告（CONTEXT_PRESSURE_PREFIX 开头）是
+   * 注入型 user 消息、不对应任何轮次——不起新块，并入当前块。缺省 false =
+   * manualCompact 既有口径（任何 user 都起新块），行为逐字不变。
+   */
+  annotationAware?: boolean;
+}
+
+/** 块划分唯一实现：manualCompact 与模型自管归档（ContextHandle）共用（TASK-105 抽取） */
+export function splitTurnBlocks(
+  messages: ChatMessage[],
+  opts?: SplitTurnBlocksOptions
+): TurnBlock[] {
+  const blocks: TurnBlock[] = [];
+  let current: TurnBlock | null = null;
+  for (let i = 0; i < messages.length; i++) {
+    const msg = messages[i];
+    if (msg.role === "system") continue;
+    const isAnnotation =
+      Boolean(opts?.annotationAware) &&
+      msg.role === "user" &&
+      typeof msg.content === "string" &&
+      msg.content.startsWith(CONTEXT_PRESSURE_PREFIX);
+    if ((msg.role === "user" && !isAnnotation) || !current) {
+      current = { startMsgIndex: i, endMsgIndex: i, messages: [msg] };
+      blocks.push(current);
+    } else {
+      current.messages.push(msg);
+      current.endMsgIndex = i;
+    }
+  }
+  return blocks;
+}
+
+/**
+ * user 消息内容 → session.turns 轮次锚定比对（TASK-105）：
+ * 兼容三种形态——纯文本（含 emitTurnPrompt 追加的图片注记后缀，剥除后比对）、
+ * 多模态 parts（首 text 块即提问文本，与 history-builder 锚定口径一致）。
+ * 返回命中的 turn 下标；未命中返回 -1。
+ */
+export function matchTurnAnchor(
+  content: ChatMessage["content"],
+  prompts: readonly string[]
+): number {
+  let text: string | undefined;
+  if (typeof content === "string") {
+    text = content;
+  } else if (Array.isArray(content)) {
+    for (const part of content) {
+      if (part.type === "text") {
+        text = part.text;
+        break;
+      }
+    }
+  }
+  if (text === undefined) return -1;
+  const normalized = text.replace(IMAGE_NOTE_SUFFIX_RE, "");
+  for (let i = 0; i < prompts.length; i++) {
+    if (prompts[i] === normalized) return i;
+  }
+  return -1;
+}
+
 export interface ManualCompactOptions {
   /**
    * 摘要化折叠后完整保留的最近历史 token 量（行业口径 keep.tokens，缺省 15000）。
@@ -208,19 +320,35 @@ export class ContextCompactor {
    * - tools：工具结果（role:tool 的 content）
    * - history：user/assistant 正文（assistant.tool_calls 的调用声明也计入本段，
    *   工具结果本体在 role:tool 消息中，归 tools 段）
+   * TASK-107：归档 stub（ARCHIVE_STUB_PREFIX 开头的 user 消息）计入 history 段
+   * （不新增 kind），并在 label 中标注其占用——仪表 hover 直接可见归档摘要占比。
    * 返回时省略 tokens 为 0 的分段（如纯对话不产出 tools 段）。
    */
   estimateParts(messages: ChatMessage[]): ContextPartEstimate[] {
     const acc: Record<ContextPartKind, number> = { system: 0, history: 0, tools: 0 };
+    let archivedStubTokens = 0;
     for (const msg of messages) {
       const n = this.#messageTokens(msg);
       if (msg.role === "system") acc.system += n;
       else if (msg.role === "tool") acc.tools += n;
-      else acc.history += n;
+      else {
+        acc.history += n;
+        if (
+          msg.role === "user" &&
+          typeof msg.content === "string" &&
+          msg.content.startsWith(ARCHIVE_STUB_PREFIX)
+        ) {
+          archivedStubTokens += n;
+        }
+      }
     }
+    const historyLabel =
+      archivedStubTokens > 0
+        ? `对话历史（含归档摘要 ${archivedStubTokens} tokens）`
+        : "对话历史";
     const parts: ContextPartEstimate[] = [
       { id: "system", label: "系统提示", tokens: acc.system, kind: "system" },
-      { id: "history", label: "对话历史", tokens: acc.history, kind: "history" },
+      { id: "history", label: historyLabel, tokens: acc.history, kind: "history" },
       { id: "tools", label: "工具结果", tokens: acc.tools, kind: "tools" },
     ];
     return parts.filter((p) => p.tokens > 0);
@@ -352,18 +480,9 @@ export class ContextCompactor {
 
     const systemMessages = messages.filter((m) => m.role === "system");
 
-    // 轮次块划分（user 消息起新块；system 摘离）
-    const blocks: ChatMessage[][] = [];
-    let current: ChatMessage[] | null = null;
-    for (const msg of messages) {
-      if (msg.role === "system") continue;
-      if (msg.role === "user" || !current) {
-        current = [msg];
-        blocks.push(current);
-      } else {
-        current.push(msg);
-      }
-    }
+    // 轮次块划分（user 消息起新块；system 摘离）——TASK-105 抽取为 splitTurnBlocks
+    // 共用实现（缺省口径与原内联循环逐字等价：任何 user 起新块，首条非 user 也起块）
+    const blocks = splitTurnBlocks(messages).map((b) => b.messages);
 
     const isSummaryBlock = (block: ChatMessage[] | undefined) =>
       Boolean(block?.length && contentAsText(block[0]).startsWith(COMPACT_SUMMARY_MARKER));

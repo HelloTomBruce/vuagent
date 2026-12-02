@@ -45,7 +45,11 @@ export type HarnessOpsCode =
   | "RECOVERED_TURNS"
   // TASK-101 实验面
   | "TURN_RESUMED"
-  | "MODEL_PARTIAL_REPAIR";
+  | "MODEL_PARTIAL_REPAIR"
+  // 模型自管上下文（TASK-106）
+  | "CONTEXT_ARCHIVED"
+  | "CONTEXT_RECALL"
+  | "CONTEXT_ARCHIVE_REJECTED";
 
 /** ProviderErrorClass → MODEL_* 分类码映射 */
 export function opsCodeForErrorClass(errorClass: ProviderErrorClass): HarnessOpsCode {

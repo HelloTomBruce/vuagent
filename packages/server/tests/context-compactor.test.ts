@@ -454,3 +454,25 @@ describe("ContextCompactor.compact 消息保护钩子 isProtectedMessage", () =>
     assertValidPairing(out);
   });
 });
+
+describe("estimateParts · 归档占用 label（TASK-107）", () => {
+  it("归档 stub 计入 history 段并在 label 标注占用", () => {
+    const compactor = new ContextCompactor();
+    const messages: ChatMessage[] = [
+      { role: "system", content: "SYS" },
+      { role: "user", content: "【已归档 arc-1 · tags: setup】\n早期要点" },
+      { role: "assistant", content: "近期回复" },
+    ];
+    const parts = compactor.estimateParts(messages);
+    const history = parts.find((p) => p.kind === "history")!;
+    expect(history.label).toMatch(/对话历史（含归档摘要 \d+ tokens）/);
+  });
+
+  it("无归档时 label 保持原文案（不新增 kind）", () => {
+    const parts = new ContextCompactor().estimateParts([
+      { role: "system", content: "S" },
+      { role: "user", content: "hi" },
+    ]);
+    expect(parts.find((p) => p.kind === "history")!.label).toBe("对话历史");
+  });
+});
