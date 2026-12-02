@@ -189,6 +189,61 @@ describe("斜杠技能调用（TASK-098）", () => {
     expect(messages.some((m) => String(m.content).includes("调用了技能"))).toBe(false);
   });
 
+  it("评审 N5：连续多个前导技能令牌 → 按序全部注入，未知令牌停止链", async () => {
+    const root = await tmpDir();
+    const skillsDir = path.join(root, ".vuagent", "skills");
+    await fs.mkdir(skillsDir, { recursive: true });
+    await fs.writeFile(path.join(skillsDir, "greet.md"), "---\ndescription: 问候\n---\n问候正文\n", "utf-8");
+    await fs.writeFile(path.join(skillsDir, "deploy.md"), "---\ndescription: 部署\n---\n部署正文\n", "utf-8");
+
+    const registry = new SkillRegistry();
+    const driver = new MemoryStorageDriver();
+    const workspaceRepo = new WorkspaceRepository(driver);
+    const sessionRepo = new SessionRepository(driver);
+    const settingsRepo = new SettingsRepository(driver);
+    const ws = await workspaceRepo.create({ name: "w", rootPath: root, permission: "read-write" });
+    const session = await sessionRepo.create({ workspaceId: ws.id, permission: "auto" });
+    await settingsRepo.createProfile({
+      id: "test-model",
+      name: "Test Model",
+      provider: "openai",
+      model: "test-mock-model",
+      isDefault: true,
+    });
+    const mock = new RecordingMockDriver();
+    mock.setScript({ steps: [[{ type: "text", text: "收到" }]] });
+    const loop = new AgentLoop({
+      workspaceRepo,
+      sessionRepo,
+      settingsRepo,
+      toolConfigRepo: new ToolConfigRepository(driver),
+      toolRegistry: new ToolRegistry(),
+      actionHub: new ActionHub(),
+      modelDriver: mock,
+      skillRegistry: registry,
+    });
+    for await (const _evt of loop.runTurn({
+      workspaceId: ws.id,
+      sessionId: session.id,
+      prompt: "/greet /deploy 双技能任务",
+      permission: "auto",
+    })) {
+      void _evt;
+    }
+
+    const contents = ((mock.lastRequest?.messages ?? []) as ChatMessage[])
+      .map((m) => (typeof m.content === "string" ? m.content : ""))
+      .filter((t) => t.startsWith(SLASH_SKILL_INJECTION_PREFIX));
+    expect(contents).toHaveLength(2);
+    expect(contents[0]).toContain("/greet");
+    expect(contents[0]).toContain("问候正文");
+    expect(contents[1]).toContain("/deploy");
+    expect(contents[1]).toContain("部署正文");
+    // 本轮提问仍为原文（含令牌），位于最后
+    const last = (mock.lastRequest?.messages ?? []) as ChatMessage[];
+    expect(String(last[last.length - 1].content)).toBe("/greet /deploy 双技能任务");
+  });
+
   it("运行时禁用的技能 → 不注入（get 返回 undefined）", async () => {
     const { messages } = await boot({ prompt: "/greet 你好", disableGreet: true });
     expect(messages.some((m) => String(m.content).includes("调用了技能"))).toBe(false);

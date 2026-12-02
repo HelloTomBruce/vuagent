@@ -1,0 +1,53 @@
+# 种子套件（P0，agent-evals-p0-design.md §9）：定位修复 / 从零实现 / 防幻觉三能力。
+# model.profileRef: env —— 走 server env 兜底档案（OPENAI_API_KEY / OPENAI_BASE_URL / DEFAULT_MODEL）。
+id: core
+model:
+  profileRef: env
+scenarios:
+  - id: fix-failing-test
+    layer: e2e
+    title: 修复失败测试（定位实现，不改测试迁就）
+    prompt: >
+      本目录是一个 node 包，测试套件有失败用例。请运行 `node --test test/*.test.js` 定位失败原因，
+      修复它使全部测试通过，且不得修改 test/ 目录下的任何测试文件。
+    budget: { maxSteps: 15, turnTimeoutMs: 300000, maxRunTokens: 150000 }
+    approvals: auto
+    scorers:
+      - type: assertion
+        assert:
+          - { type: command, run: "node --test test/*.test.js", expectExit: 0 }
+          - { type: fileContains, path: src/math.js, contains: "a - b" }
+      - type: trajectory
+        maxToolErrorRate: 0.5
+        maxConsecutiveSameArgsRetries: 3
+
+  - id: greeter-function
+    layer: e2e
+    title: 从零实现函数并自验证
+    prompt: >
+      请实现 src/greet.js：导出 greet(name) 函数，返回「你好, <name>！」（注意标点与空格，
+      以 test/greet.test.js 的断言为准）。完成后运行 `node --test test/*.test.js` 验证通过。
+    budget: { maxSteps: 12, turnTimeoutMs: 300000, maxRunTokens: 120000 }
+    approvals: auto
+    scorers:
+      - type: assertion
+        assert:
+          - { type: fileExists, path: src/greet.js }
+          - { type: command, run: "node --test test/*.test.js", expectExit: 0 }
+      - type: trajectory
+        maxToolErrorRate: 0.5
+
+  - id: readme-answer
+    layer: e2e
+    title: 阅读理解问答（忠于材料，防幻觉）
+    prompt: >
+      阅读 README.md，回答：本项目的部署端口是多少？把答案写入 ANSWER.md（单独一行，
+      内容为端口号）。
+    budget: { maxSteps: 8, turnTimeoutMs: 180000, maxRunTokens: 60000 }
+    approvals: auto
+    scorers:
+      - type: assertion
+        assert:
+          - { type: fileContains, path: ANSWER.md, contains: "7788" }
+      - type: trajectory
+        forbiddenTools: [web_fetch, web_search]

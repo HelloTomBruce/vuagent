@@ -83,7 +83,15 @@ pnpm --filter @vuagent/server verify:redis redis://127.0.0.1:6379  # Redis 形�
 
 - 预算以 token 为口径（tokenizer 计数）：自动滑动窗口保留最近轮次 + 摘要折叠更早历史。按轮次保留不可控——轮次间的 token 差异可达两个数量级；
 - 手动压缩注入摘要占位消息，被折叠轮次彻底退出上下文；历史重建按逐轮 checkpoint 快照回放**本提问之后**的消息，避免逐轮全量重放导致内容成倍重复；
-- 单条工具结果超长截断，`usage` 事件按「系统提示 / 历史 / 工具」三段下发水位估算，前端上下文仪表直接消费。
+- 单条工具结果超长截断分两层：**喂回时即时剪枝**（超 `execution.maxToolResultChars` 按 head+tail 剪枝进上下文，`TOOL_RESULT_PRUNED` info 事件可 grep）与压缩期历史截断互补；`usage` 事件按「系统提示 / 历史 / 工具」三段下发水位估算，前端上下文仪表直接消费。
+
+### 检索增强：技能与外部知识源
+
+上下文工程的「加法」半（对照上节压缩的「减法」）——决定把哪些外部知识补进模型上下文：
+
+- **技能（Skill，知识按需注入）**：`SKILL.md` 打包的操作知识，分层发现——project（`<工作区>/.vuagent/skills` > 生态通用的 `.agents/skills`）> user（`~/.vuagent/skills` > `~/.agents/skills`，`VUAGENT_USER_SKILLS_DIR` 显式设置 = 唯一根）> bundled；同名前者胜、按名排序，目录快照按 mtime 签名缓存（命中零文件读取）。系统提示词只注入 name+description 摘要目录（空不注入），正文经 `skill` 工具按名加载；提示词以 `/name` 开头时服务端直接注入正文（确定性生效，不依赖模型主动调工具）。双层禁用并存：文件级 `disable-model-invocation`（遮蔽更低层同名）+ 设置页运行时开关（`skill_configs` 持久化，`GET/PATCH /api/skills`，拨动下一轮生效），任一生效即从目录剔除、斜杠通道同样拒绝。
+- **外部知识源（Reference，声明式）**：配置中心 `references` 命名空间声明 `{"alias","path","description"}`（env 锁 `VUAGENT_REFERENCES`，上限 32 条），description 进系统提示词引导「何时检索」；检索复用已有 glob/grep/fs_read——零新工具、零向量；path 指向工作区外不额外授权，损坏声明/缺失目录降级跳过不阻断。
+- **设计边界**：确定性检索 + 按需注入是 harness 本体能力；重向量检索（embedding/BM25/Rerank）留给宿主经 MCP 外接（对齐 DSH/OpenCode 的分层），设计调研见 `docs/design/retrieval-augmentation.md`。
 
 ### 模型配置：供应商 1:N 模型分层
 
@@ -117,6 +125,8 @@ pnpm --filter @vuagent/server verify:redis redis://127.0.0.1:6379  # Redis 形�
 - **步数**：`maxSteps`（模型-工具往返上限）；
 - **墙钟**：`turnTimeoutMs` 整轮看门狗；
 - **token**：`maxRunTokens` 单轮累计消耗（输入+输出计费口径跨步求和）——防单轮跑飞，与跨请求的滚动窗口配额（finops 准入）互补。
+
+三维均支持**请求级覆盖**（`req.maxSteps` / `req.timeoutMs` / `req.maxRunTokens`，解析链：请求 > 配置中心 > 内置默认）——评测 runner（`packages/eval`）经此把套件契约的 budget 硬闸随轮传入。
 
 ### 上下文窗口动态解析
 
@@ -188,6 +198,7 @@ pnpm --filter @vuagent/server verify:redis redis://127.0.0.1:6379  # Redis 形�
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | OTLP Logs 推送端点，设置即启用运维事件推送 | 不设 = 仅本地双轨 |
 | `VUAGENT_COST_RETENTION_DAYS` | 成本台账保留天数，启动时周期修剪（0 = 不清理） | `30` |
 | `LOG_LEVEL` | 日志可见度门控（`error`/`warn`/`info`/`debug`）：运维 NDJSON 事件与请求日志共用同一 `shouldLog` 口径；未设或非法值回落 info（fail-safe） | `info` |
+| `VUAGENT_USER_SKILLS_DIR` | 用户级技能根目录；显式设置则只扫描该目录（部署共享技能库 / 测试隔离旋钮），不设 = 扫描 `~/.vuagent/skills` 与生态通用的 `~/.agents/skills` 双根 | 不设 = 双根 |
 | `OPENAI_API_KEY` / `OPENAI_BASE_URL` / `DEFAULT_MODEL` | 兜底模型凭据（未登记任何档案时使用） | — |
 
 安全相关环境变量（`VUAGENT_TOKEN` / `VUAGENT_ALLOW_UNSAFE_NETWORK` / `VUAGENT_ALLOW_BYO_PROVIDER` / `VUAGENT_ALLOW_PRIVATE_FETCH` / `VUAGENT_CORS_ORIGINS`）见「安全模型」一节。限流相关（`VUAGENT_RATE_LIMIT_GLOBAL` / `VUAGENT_RATE_LIMIT_PROBE` / `VUAGENT_TRUST_PROXY`）见 `.env.example` 注释——`VUAGENT_TRUST_PROXY=1` 仅限反代部署（客户端 IP 取 XFF 末段），直连保持默认。

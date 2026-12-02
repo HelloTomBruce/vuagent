@@ -72,6 +72,7 @@ export default defineConfig({
             { text: "执行枢纽与断线重连", link: "/server/execution-hub" },
             { text: "权限模型与 HITL 协程挂起", link: "/server/permissions-and-hitl" },
             { text: "Token 预算与上下文治理", link: "/server/context-management" },
+            { text: "Agent 行为评测闭环", link: "/server/evals" },
             { text: "部署与生产运维", link: "/server/deployment" },
           ],
         },

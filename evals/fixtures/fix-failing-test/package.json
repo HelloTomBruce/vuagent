@@ -1,0 +1,7 @@
+{
+  "name": "math-utils",
+  "private": true,
+  "scripts": {
+    "test": "node --test test/"
+  }
+}
