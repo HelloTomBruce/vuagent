@@ -8,9 +8,9 @@ import {
 } from "../src/index.js";
 
 describe("系统工具入参 Schema（TASK-055 契约收口）", () => {
-  it("注册表覆盖 8 个系统工具（含 finish_task 显式终态声明）", () => {
+  it("注册表覆盖 9 个系统工具（含 finish_task 显式终态声明与 skill 知识按需加载）", () => {
     expect(Object.keys(VuagentSystemToolSchemas).sort()).toEqual(
-      ["bash_run", "finish_task", "fs_edit", "fs_read", "fs_write", "glob", "grep", "web_fetch"].sort()
+      ["bash_run", "finish_task", "fs_edit", "fs_read", "fs_write", "glob", "grep", "skill", "web_fetch"].sort()
     );
   });
 
