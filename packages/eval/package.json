@@ -1,0 +1,23 @@
+{
+  "name": "@vuagent/eval",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Vuagent Agent 行为评测闭环（TASK-100~103）：真实模型任务套件 + 确定性评分 + 报告；定位是回归门禁而非选型跑分（docs/design/agent-evals-plan.md）",
+  "type": "module",
+  "scripts": {
+    "eval": "tsx scripts/eval.mts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@sinclair/typebox": "^0.34.48",
+    "@vuagent/server": "workspace:*",
+    "yaml": "^2.6.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.9",
+    "tsx": "^4.19.3",
+    "typescript": "~5.9.2",
+    "vitest": "^3.2.4"
+  }
+}
