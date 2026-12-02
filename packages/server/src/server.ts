@@ -240,6 +240,12 @@ export interface ServerOptions {
    */
   skillRegistry?: SkillRegistry;
   /**
+   * ActionHub 注入位（TASK-101 评测自动批准 / 宿主自定义）：缺省自建（含挂起
+   * 持久化装配）。评测 runner 注入自动批准实现（挂起即批准、note 留痕）——
+   * 不经配置覆盖侵蚀 deny-wins 权限语义，只在显式注入该实现的进程内生效。
+   */
+  actionHub?: ActionHub;
+  /**
    * console 静态托管（0.7.0 CLI 形态）：传入即挂载「/assets/* 长缓存静态 +
    * SPA fallback 回 index.html」；缺省不托管（仅 /api/*，库形态行为不变）。
    * 安全边界：外层绑定闸门（resolveBindPlan）已保证对外绑定必须配 VUAGENT_TOKEN，
@@ -527,13 +533,14 @@ export function createHarnessServer(options: ServerOptions = {}) {
   // TASK-097：加载持久化禁用名单（重启保持；registry 实例共享给 AgentLoop，
   // PATCH 路由更新内存态后下一轮对话即生效）。createHarnessServer 为同步签名，
   // boot 加载 fire-and-forget：加载完成前的短暂窗口全启用（fail-open，与
-  // mcpHost 懒连接同口径），首次 PATCH 后以仓储为准自纠
+  // mcpHost 懒连接同口径）。评审 C3：PATCH 路由 await 此 promise——初载未完成前
+  // 的 PATCH 不再可能被随后 resolve 的旧名单覆盖。
   const skillConfigRepo = new SkillConfigRepository(driver);
-  void skillConfigRepo
+  const skillRuntimeReady = skillConfigRepo
     .disabledNames()
     .then((names) => skillRegistry.setDisabledNames(names))
     .catch(() => {
-      // fail-open：名单加载失败不阻断启动
+      // fail-open：名单加载失败不阻断启动；PATCH 时以仓储为准自纠
     });
   toolRegistry.register(createSkillTool(skillRegistry));
   // 显式终态协议工具：注册进 registry（执行链可见性由 finishTaskMode 推导的
@@ -605,7 +612,7 @@ export function createHarnessServer(options: ServerOptions = {}) {
     : driver instanceof SQLiteStorageDriver
       ? createSqliteActionPersist(driver.database)
       : undefined;
-  const actionHub = new ActionHub(actionPersist);
+  const actionHub = options.actionHub ?? new ActionHub(actionPersist);
   // Phase 3（L3 patch 运行时）：协作组件增量编辑的内存暂存——patch 不唤醒协程、
   // 不落账、不进模型上下文（设计文档 §3/§8），只在终态（submit/cancel/超时/
   // 孤儿落账）以合并值进入摘要与落账信封。超时裁决路径经 ActionHub 终态钩子
@@ -882,6 +889,7 @@ export function createHarnessServer(options: ServerOptions = {}) {
       return c.json({ error: "body.enabled 需要 boolean" }, 400);
     }
     // 文件级禁用优先于运行时开关：禁用的技能不可被设置页启用（400 明示而非静默）
+    await skillRuntimeReady; // 评审 C3：初载完成后再变更，杜绝旧名单覆盖新决策
     const catalog = await skillRegistry.catalog(rootPath);
     const entry = catalog.find((e) => e.name === name);
     if (entry?.fileDisabled && enabled) {
