@@ -537,6 +537,12 @@ const mentionOptions = computed(() => {
   return list.slice(0, 50);
 });
 
+/** 评审 N4：过滤收窄时 clamp 高亮下标（0..len-1），Enter 永不落在 undefined 上 */
+const mentionActiveSafe = computed(() => {
+  const n = mentionOptions.value.length;
+  return n === 0 ? 0 : Math.min(mentionActiveIdx.value, n - 1);
+});
+
 /** 可见 composer 元素作为外部锚点（hero / chat 两场景同一时刻仅一个可见） */
 /** 提及浮层锚点：打开时测量可见 composer（两场景共享一个浮层实例） */
 const mentionAnchor = computed<HTMLElement | null>(() =>
@@ -615,9 +621,10 @@ function onMentionKeydown(e: KeyboardEvent) {
     e.preventDefault();
     e.stopImmediatePropagation();
     const dir = e.key === "ArrowDown" ? 1 : -1;
-    mentionActiveIdx.value = n > 0 ? (mentionActiveIdx.value + dir + n) % n : 0;
+    const base = mentionActiveSafe.value;
+    mentionActiveIdx.value = n > 0 ? (base + dir + n) % n : 0;
   } else if (e.key === "Enter" || e.key === "Tab") {
-    const path = mentionOptions.value[mentionActiveIdx.value];
+    const path = mentionOptions.value[mentionActiveSafe.value];
     if (path) {
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -638,6 +645,11 @@ function onMentionKeydown(e: KeyboardEvent) {
 const skillOpen = ref(false);
 const skillQuery = ref("");
 const skillActiveIdx = ref(0);
+
+const skillActiveSafe = computed(() => {
+  const n = skillOptions.value.length;
+  return n === 0 ? 0 : Math.min(skillActiveIdx.value, n - 1);
+});
 
 const skillOptions = computed(() => {
   // 只列可用技能：设置里停用（含文件级禁用，enabled 恒 false）的不出现在 "/" 列表——
@@ -687,9 +699,10 @@ function onSkillKeydown(e: KeyboardEvent) {
     e.preventDefault();
     e.stopImmediatePropagation();
     const dir = e.key === "ArrowDown" ? 1 : -1;
-    skillActiveIdx.value = n > 0 ? (skillActiveIdx.value + dir + n) % n : 0;
+    const base = skillActiveSafe.value;
+    skillActiveIdx.value = n > 0 ? (base + dir + n) % n : 0;
   } else if (e.key === "Enter" || e.key === "Tab") {
-    const name = skillOptions.value[skillActiveIdx.value]?.name;
+    const name = skillOptions.value[skillActiveSafe.value]?.name;
     if (name) {
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -1166,10 +1179,10 @@ function quickFillPrompt(text: string) {
               v-for="(fp, i) in mentionOptions"
               :key="fp"
               class="va-console__mention-item"
-              :class="{ 'va-console__mention-item--active': i === mentionActiveIdx }"
+              :class="{ 'va-console__mention-item--active': i === mentionActiveSafe }"
               type="button"
               role="option"
-              :aria-selected="i === mentionActiveIdx"
+              :aria-selected="i === mentionActiveSafe"
               @mouseenter="mentionActiveIdx = i"
               @click="onMentionPick(fp)"
             >
@@ -1197,10 +1210,10 @@ function quickFillPrompt(text: string) {
               v-for="(sk, i) in skillOptions"
               :key="sk.name"
               class="va-console__mention-item"
-              :class="{ 'va-console__mention-item--active': i === skillActiveIdx }"
+              :class="{ 'va-console__mention-item--active': i === skillActiveSafe }"
               type="button"
               role="option"
-              :aria-selected="i === skillActiveIdx"
+              :aria-selected="i === skillActiveSafe"
               @mouseenter="skillActiveIdx = i"
               @click="onSkillPick(sk.name)"
             >
