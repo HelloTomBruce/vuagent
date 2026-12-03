@@ -1,6 +1,15 @@
 <script setup lang="ts">
 import { nextTick, ref } from "vue";
-import { ChevronDown } from "lucide-vue-next";
+import type { Component } from "vue";
+import {
+  ChevronDown,
+  File,
+  FileArchive,
+  FileCode,
+  FileJson,
+  FileText,
+  Image,
+} from "lucide-vue-next";
 import type { FileNode, FileTreeEvents, FileTreeProps } from "./types";
 import { FILE_STATUS_LABEL } from "./types";
 import { countStatus } from "./tree";
@@ -18,6 +27,71 @@ const STATUS_TITLE: Record<string, string> = {
   deleted: "删除",
   untracked: "未跟踪",
 };
+
+/* ---------- 文件类型图标：扩展名映射，颜色经 data-cat 走令牌（不发明新色相） ---------- */
+
+/** cat 取值：code(info) / config(warning) / doc(muted) / media(success) / archive·other(muted) */
+const ICON_BY_EXT: Record<string, { icon: Component; cat: string }> = {
+  ts: { icon: FileCode, cat: "code" },
+  tsx: { icon: FileCode, cat: "code" },
+  js: { icon: FileCode, cat: "code" },
+  jsx: { icon: FileCode, cat: "code" },
+  mjs: { icon: FileCode, cat: "code" },
+  cjs: { icon: FileCode, cat: "code" },
+  vue: { icon: FileCode, cat: "code" },
+  svelte: { icon: FileCode, cat: "code" },
+  py: { icon: FileCode, cat: "code" },
+  go: { icon: FileCode, cat: "code" },
+  rs: { icon: FileCode, cat: "code" },
+  rb: { icon: FileCode, cat: "code" },
+  php: { icon: FileCode, cat: "code" },
+  java: { icon: FileCode, cat: "code" },
+  kt: { icon: FileCode, cat: "code" },
+  swift: { icon: FileCode, cat: "code" },
+  c: { icon: FileCode, cat: "code" },
+  h: { icon: FileCode, cat: "code" },
+  cpp: { icon: FileCode, cat: "code" },
+  cs: { icon: FileCode, cat: "code" },
+  sh: { icon: FileCode, cat: "code" },
+  bash: { icon: FileCode, cat: "code" },
+  zsh: { icon: FileCode, cat: "code" },
+  json: { icon: FileJson, cat: "config" },
+  jsonc: { icon: FileJson, cat: "config" },
+  yaml: { icon: FileJson, cat: "config" },
+  yml: { icon: FileJson, cat: "config" },
+  toml: { icon: FileJson, cat: "config" },
+  ini: { icon: FileJson, cat: "config" },
+  env: { icon: FileJson, cat: "config" },
+  xml: { icon: FileJson, cat: "config" },
+  lock: { icon: FileJson, cat: "config" },
+  md: { icon: FileText, cat: "doc" },
+  mdx: { icon: FileText, cat: "doc" },
+  txt: { icon: FileText, cat: "doc" },
+  rst: { icon: FileText, cat: "doc" },
+  pdf: { icon: FileText, cat: "doc" },
+  png: { icon: Image, cat: "media" },
+  jpg: { icon: Image, cat: "media" },
+  jpeg: { icon: Image, cat: "media" },
+  gif: { icon: Image, cat: "media" },
+  webp: { icon: Image, cat: "media" },
+  svg: { icon: Image, cat: "media" },
+  ico: { icon: Image, cat: "media" },
+  avif: { icon: Image, cat: "media" },
+  zip: { icon: FileArchive, cat: "archive" },
+  tar: { icon: FileArchive, cat: "archive" },
+  gz: { icon: FileArchive, cat: "archive" },
+  tgz: { icon: FileArchive, cat: "archive" },
+  rar: { icon: FileArchive, cat: "archive" },
+  "7z": { icon: FileArchive, cat: "archive" },
+};
+
+const ICON_DEFAULT = { icon: File, cat: "other" } as const;
+
+function fileIconOf(name: string): { icon: Component; cat: string } {
+  const dot = name.lastIndexOf(".");
+  if (dot <= 0) return ICON_DEFAULT; // 无扩展名 / 点开头（.gitignore 等）走默认
+  return ICON_BY_EXT[name.slice(dot + 1).toLowerCase()] ?? ICON_DEFAULT;
+}
 
 const { toggleDir, currentSelected, select, rows, moveFocus, isActive } = useFileTree(props);
 
@@ -129,7 +203,9 @@ function moveFocusTo(path: string) {
         <span v-if="row.isDir" class="va-ftree__caret" aria-hidden="true" :data-open="row.expanded || undefined">
           <ChevronDown :size="12" />
         </span>
-        <span v-else class="va-ftree__dot" aria-hidden="true" />
+        <span v-else class="va-ftree__ficon" :data-cat="fileIconOf(row.node.path.split('/').pop() || '').cat" aria-hidden="true">
+          <component :is="fileIconOf(row.node.path.split('/').pop() || '').icon" :size="14" />
+        </span>
         <span class="va-ftree__name">{{ row.node.path.split("/").pop() }}</span>
         <span class="va-ftree__spacer" />
         <span v-if="row.isDir && countStatus(row.node)" class="va-ftree__count" aria-label="含变更文件">{{ countStatus(row.node) }}</span>

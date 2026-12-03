@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useTemplateRef } from "vue";
+import { Calendar } from "lucide-vue-next";
 import type { DateRangePickerEvents, DateRangePickerProps } from "./types";
 import { useDateRange } from "./useDateRange";
 
@@ -43,7 +44,8 @@ const todayTs = new Date(today.getFullYear(), today.getMonth(), today.getDate())
       aria-haspopup="dialog"
       @click="open = !open"
     >
-      <span aria-hidden="true">▤</span> {{ summary }}
+      <Calendar :size="14" aria-hidden="true" />
+      <span>{{ summary }}</span>
     </button>
 
     <div v-if="open" class="va-drp__panel" role="dialog" aria-label="选择日期范围">

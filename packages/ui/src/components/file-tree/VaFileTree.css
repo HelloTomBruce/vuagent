@@ -47,7 +47,7 @@
 }
 
 .va-ftree__caret {
-  width: 12px;
+  width: 14px;
   flex: none;
   display: inline-flex;
   align-items: center;
@@ -59,22 +59,25 @@
 .va-ftree__caret:not([data-open]) { transform: rotate(-90deg); }
 .va-ftree__row:hover .va-ftree__caret { color: var(--va-ink-2, #43413c); }
 
-.va-ftree__dot {
-  width: 12px;
+/* 文件类型图标槽：与 caret 槽同宽（14px），文件/目录名起始列严格对齐；
+   颜色按扩展名分类走令牌（code=info / config=warning / doc·archive·other=muted /
+   media=success），随行 hover 统一提亮 */
+.va-ftree__ficon {
+  width: 14px;
   flex: none;
-  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--va-muted, #6f6d66);
+  transition: color var(--va-dur-1, 120ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1));
 }
-.va-ftree__dot::before {
-  content: "";
-  position: absolute;
-  left: 4px;
-  top: 50%;
-  width: 4px;
-  height: 4px;
-  border-radius: 1px;
-  transform: translateY(-50%);
-  background: var(--va-edge-strong, rgba(26, 25, 23, 0.22));
-}
+.va-ftree__ficon[data-cat="code"] { color: var(--va-info, #2563eb); }
+.va-ftree__ficon[data-cat="config"] { color: var(--va-warning, #b45309); }
+.va-ftree__ficon[data-cat="media"] { color: var(--va-success, #1a7f4b); }
+.va-ftree__ficon[data-cat="doc"],
+.va-ftree__ficon[data-cat="archive"],
+.va-ftree__ficon[data-cat="other"] { color: var(--va-muted, #6f6d66); }
+.va-ftree__row:hover .va-ftree__ficon { color: var(--va-ink-2, #43413c); }
 
 .va-ftree__name {
   overflow: hidden;
