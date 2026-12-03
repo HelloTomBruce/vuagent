@@ -40,6 +40,8 @@ describe("defaultInteractionSettings", () => {
       showApprovals: true,
       showFileTree: true,
       showUsage: true,
+      showGit: true,
+      showTerminal: true,
     });
   });
 });
@@ -79,6 +81,8 @@ describe("loadInteractionSettings", () => {
       showApprovals: true,
       showFileTree: true,
       showUsage: true, // 缺字段回退默认
+      showGit: true, // 缺字段回退默认
+      showTerminal: true, // 缺字段回退默认
     });
   });
 
@@ -94,6 +98,8 @@ describe("loadInteractionSettings", () => {
       showApprovals: true,
       showFileTree: true,
       showUsage: true, // 未提供的新字段回退默认
+      showGit: true,
+      showTerminal: true,
     });
     expect("unknownFutureFlag" in merged).toBe(false);
   });
@@ -107,7 +113,7 @@ describe("saveInteractionSettings", () => {
   it("持久化 JSON 含 version 字段", () => {
     const storage = createMemoryStorage();
     saveInteractionSettings(
-      { autoCollapseThought: false, autoCollapseToolCards: true, showApprovals: false, showFileTree: true, showUsage: true },
+      { autoCollapseThought: false, autoCollapseToolCards: true, showApprovals: false, showFileTree: true, showUsage: true, showGit: false, showTerminal: true },
       storage
     );
     const raw = storage.data.get(INTERACTION_SETTINGS_STORAGE_KEY);
@@ -120,12 +126,14 @@ describe("saveInteractionSettings", () => {
       showApprovals: false,
       showFileTree: true,
       showUsage: true,
+      showGit: false,
+      showTerminal: true,
     });
   });
 
   it("持久化往返：save 后 load 得到相同设置", () => {
     const storage = createMemoryStorage();
-    const value = { autoCollapseThought: false, autoCollapseToolCards: false, showApprovals: true, showFileTree: false, showUsage: false };
+    const value = { autoCollapseThought: false, autoCollapseToolCards: false, showApprovals: true, showFileTree: false, showUsage: false, showGit: true, showTerminal: false };
     saveInteractionSettings(value, storage);
     expect(loadInteractionSettings(storage)).toEqual(value);
   });
@@ -154,6 +162,8 @@ describe("createInteractionSettingsStore", () => {
       showApprovals: true,
       showFileTree: true,
       showUsage: true,
+      showGit: true,
+      showTerminal: true,
     });
   });
 

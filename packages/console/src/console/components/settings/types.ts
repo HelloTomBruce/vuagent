@@ -69,6 +69,16 @@ export const INTERACTION_SETTING_ITEMS: InteractionSettingItem[] = [
     title: "侧边栏显示成本用量入口",
     description: "滚动窗口/自定义区间的 token 与费用、按模型分解与配额水位（TASK-075）；关闭后左侧栏 footer 不再展示用量入口",
   },
+  {
+    key: "showGit",
+    title: "右侧边栏显示 Git 状态 tab",
+    description: "当前工作区的分支与变更文件（只读 git status，复用文件树状态徽标）；关闭后右侧边栏不再展示该 tab",
+  },
+  {
+    key: "showTerminal",
+    title: "右侧边栏显示终端 tab",
+    description: "当前工作区根目录的交互终端（node-pty）；关闭后右侧边栏不再展示该 tab",
+  },
 ];
 
 /* ==========================================================================

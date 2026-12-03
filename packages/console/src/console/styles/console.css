@@ -1151,6 +1151,16 @@
   overflow: hidden;
 }
 
+/* 展开态：侧栏吃掉中间区域（chat 隐藏），宽度交由 flex 分配 */
+.va-console__right-sidebar--expanded {
+  width: auto;
+  min-width: 0;
+  flex: 1;
+}
+.va-console__chat-layout:has(.va-console__right-sidebar--expanded) .va-console__chat-view {
+  display: none;
+}
+
 .va-console__rtabs {
   display: flex;
   align-items: center;
@@ -1246,12 +1256,15 @@
   border-bottom-color: var(--va-accent, #c2410c);
 }
 
-/* 收起按钮经 VaTooltip 包装，flex 子项是 va-tip__trigger —— 靠右的 auto margin 落在包裹层 */
+/* 收起/展开按钮经 VaTooltip 包装，flex 子项是 va-tip__trigger ——
+   剩余空间由 .va-console__rtab-spacer 吸收（两个按钮并排靠右） */
+.va-console__rtab-spacer {
+  flex: 1;
+}
 .va-console__rtabs > .va-tip__trigger {
-  margin-left: auto;
+  margin-left: 0;
 }
 .va-console__rtab-collapse {
-  margin-left: auto;
   border: none;
   background: none;
   padding: 4px;
@@ -1271,6 +1284,17 @@
   min-height: 0;
   overflow-y: auto;
   padding: 10px 12px;
+}
+
+/* 终端 tab：xterm 自管滚动（内部 viewport），外层容器不滚动、面板吃满剩余高度 */
+.va-console__rtab-body:has(.va-term) {
+  overflow-y: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.va-console__rtab-body .va-term {
+  flex: 1;
+  min-height: 0;
 }
 
 .va-console__rtab-empty {

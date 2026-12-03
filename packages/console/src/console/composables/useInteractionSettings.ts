@@ -21,6 +21,8 @@ export const INTERACTION_SETTINGS_VERSION = 1;
  * - showApprovals：右侧边栏显示审批收件箱
  * - showFileTree：右侧边栏显示当前工作区文件目录树
  * - showUsage：侧边栏显示成本用量入口（TASK-075；自右栏 tab 迁至左栏 footer）
+ * - showGit：右侧边栏显示 Git 状态 tab（当前工作区分支与变更文件）
+ * - showTerminal：右侧边栏显示终端 tab（node-pty 交互 shell）
  */
 export interface InteractionSettings {
   autoCollapseThought: boolean;
@@ -28,6 +30,8 @@ export interface InteractionSettings {
   showApprovals: boolean;
   showFileTree: boolean;
   showUsage: boolean;
+  showGit: boolean;
+  showTerminal: boolean;
 }
 
 /** 持久化 JSON 的顶层结构 */
@@ -51,6 +55,8 @@ export function defaultInteractionSettings(): InteractionSettings {
     showApprovals: true,
     showFileTree: true,
     showUsage: true,
+    showGit: true,
+    showTerminal: true,
   };
 }
 

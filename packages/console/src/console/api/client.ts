@@ -146,6 +146,106 @@ export function fetchWorkspaceFiles(id: string): Promise<{ tree: WorkspaceFileNo
   );
 }
 
+/* ---------------- Git 状态（右栏 Git tab） ---------------- */
+
+/** 与服务端 GitFileStatus 同构（对齐 VaFileTree 的 FileStatus） */
+export type GitFileStatus = "modified" | "added" | "deleted" | "untracked";
+
+export interface GitStatusEntry {
+  path: string;
+  status: GitFileStatus;
+}
+
+export interface WorkspaceGitStatus {
+  root: string;
+  supported: boolean;
+  reason?: string;
+  branch?: string;
+  ahead?: number;
+  behind?: number;
+  entries?: GitStatusEntry[];
+  truncated?: boolean;
+}
+
+/** 工作区 git 状态（只读；非仓库 / git 缺失时 supported=false） */
+export function fetchWorkspaceGitStatus(id: string): Promise<WorkspaceGitStatus | null> {
+  return httpGet<WorkspaceGitStatus>(`/api/workspaces/${id}/git-status`);
+}
+
+export interface GitFileDiff {
+  root: string;
+  path: string;
+  supported: boolean;
+  reason?: string;
+  oldText: string;
+  newText: string;
+  binary?: boolean;
+}
+
+/** 单文件新旧版本（HEAD vs 工作区；非法路径 supported=false，二进制 binary=true） */
+export function fetchGitFileDiff(id: string, path: string): Promise<GitFileDiff | null> {
+  return httpGet<GitFileDiff>(`/api/workspaces/${id}/git-file-diff?path=${encodeURIComponent(path)}`);
+}
+
+/* ---------------- 工作区终端（node-pty + SSE，右栏终端 tab） ---------------- */
+
+/** 在工作区根目录创建 PTY 终端；上限满时返回 409（result.ok=false, status=409） */
+export async function createWorkspaceTerminal(
+  id: string,
+  cols = 80,
+  rows = 24,
+): Promise<{ ok: boolean; status: number; id?: string; error?: string }> {
+  try {
+    const res = await fetch(`/api/workspaces/${id}/terminal`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ cols, rows }),
+    });
+    const body = (await res.json().catch(() => ({}))) as { id?: string; error?: string };
+    return { ok: res.ok, status: res.status, id: body.id, error: body.error };
+  } catch {
+    return { ok: false, status: 0, error: "网络错误" };
+  }
+}
+
+/** 终端输出 SSE 地址（EventSource 用，base64 数据帧 + event:exit） */
+export function terminalOutputUrl(terminalId: string): string {
+  return `/api/terminals/${terminalId}/output`;
+}
+
+/** 向终端写入（用户键入） */
+export async function writeTerminalInput(terminalId: string, data: string): Promise<boolean> {
+  try {
+    const res = await fetch(`/api/terminals/${terminalId}/input`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ data }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+/** 调整终端尺寸（xterm fit 后调用） */
+export async function resizeTerminal(terminalId: string, cols: number, rows: number): Promise<boolean> {
+  try {
+    const res = await fetch(`/api/terminals/${terminalId}/resize`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ cols, rows }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+/** 关闭终端（tab 切走 / 组件卸载时调用；404 = 已不存在，视为成功） */
+export async function closeTerminal(terminalId: string): Promise<void> {
+  await fetch(`/api/terminals/${terminalId}`, { method: "DELETE" }).catch(() => {});
+}
+
 export function deleteWorkspaceById(id: string): Promise<{ success: boolean } | null> {
   return httpSend<{ success: boolean }>(`/api/workspaces/${id}`, "DELETE");
 }
