@@ -5,17 +5,32 @@ import { VaTurnRail, type TurnRailItem } from "@vuagent/ui";
 /**
  * 真实形态的迷你会话：滚动容器 + 带 data-turn-id 锚点的轮次行 + 右侧浮动的跳转轨。
  * 点击轨上的标记 → 容器平滑滚动到对应轮次；滚动时轨自动高亮当前轮并填充进度。
+ * 轮次多到超出轨的高度上限（默认 min(52vh, 320px)）：轨内可滚动、上下缘出渐隐提示，
+ * 当前轮滚出视野时轨自动跟随回来。
  */
 const container = ref<HTMLElement | null>(null);
 
-const items: TurnRailItem[] = [
-  { id: "t1", label: "把发布冒烟拆成独立工作流", role: "user" },
-  { id: "t2", label: "已拆分：Publish 只对上传负责，冒烟由 Smoke 工作流验证", role: "assistant", status: "done" },
-  { id: "t3", label: "组件展示按分类重排", role: "user" },
-  { id: "t4", label: "重排完成，86 组件 + 17 hooks 全覆盖", role: "assistant", status: "done" },
-  { id: "t5", label: "Dock 分屏布局修一下", role: "user" },
-  { id: "t6", label: "已修：分屏 grid 显式列定位", role: "assistant", status: "streaming" },
+const SCRIPT: Array<[string, string]> = [
+  ["把发布冒烟拆成独立工作流", "已拆分：Publish 只对上传负责，冒烟由 Smoke 工作流验证"],
+  ["组件展示按分类重排", "重排完成，86 组件 + 17 hooks 全覆盖"],
+  ["Dock 分屏布局修一下", "已修：分屏 grid 显式列定位"],
+  ["给按钮补按压反馈", "已加 :active 缩放，reduced-motion 下自动关闭"],
+  ["暗色主题对比度巡检", "巡检完成：3 处边线色升到 edge-strong"],
+  ["token 门禁偶尔误报", "定位到 fallback 空白归一化，已补测试"],
+  ["加一个没有 dead zone 的虚拟列表", "VaVirtualList 落地，wheel 链路打通"],
+  ["文档站搜索索引重建", "已切到构建期预生成，首屏不再拉全量"],
+  ["跑一遍全量发布冒烟", "门禁全绿：typecheck / test / build / registry"],
 ];
+
+const items: TurnRailItem[] = SCRIPT.flatMap(([ask, answer], i): TurnRailItem[] => [
+  { id: `t${i * 2 + 1}`, label: ask, role: "user" },
+  {
+    id: `t${i * 2 + 2}`,
+    label: answer,
+    role: "assistant",
+    status: i === SCRIPT.length - 1 ? "streaming" : "done",
+  },
+]);
 </script>
 
 <template>

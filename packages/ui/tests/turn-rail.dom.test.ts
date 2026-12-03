@@ -83,6 +83,16 @@ describe("VaTurnRail", () => {
     expect(force.find("nav").exists()).toBe(true);
   });
 
+  it("maxHeight：传入时写入列表内联样式，缺省不覆盖 CSS 默认上限", () => {
+    const capped = mount(VaTurnRail, {
+      props: { items: items("第一轮", "第二轮"), maxHeight: "200px" },
+    });
+    expect(capped.find(".va-turn-rail__list").attributes("style")).toContain("max-height: 200px");
+
+    const plain = mount(VaTurnRail, { props: { items: items("第一轮", "第二轮") } });
+    expect(plain.find(".va-turn-rail__list").attributes("style") ?? "").not.toContain("max-height");
+  });
+
   it("每轮一枚标记，aria-label 用轮次文案、缺文案回退「第 N 轮」", () => {
     const wrapper = mount(VaTurnRail, {
       props: { items: [{ id: "t1", label: "检查 Pod 状态" }, { id: "t2" }] },

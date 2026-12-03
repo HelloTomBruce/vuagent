@@ -462,6 +462,7 @@ L2 结构化行采集卡（ui_data_table，0.9.0）：可增删行表格，四�
 | `anchorAttr` | `string` | "data-turn-id" | 容器内锚点属性名，取值须等于 item.id |
 | `offset` | `number` | 16 | 跳转后锚点距容器顶部留白（px） |
 | `minItems` | `number` | 1 | 轮次数 ≤ 该值自动隐藏（0 = 始终显示） |
+| `maxHeight` | `string` | min(52vh, 320px) | 标记列表最大高度；超出后轨内滚动 + 溢出渐隐 + 当前轮自动跟随 |
 | `preview / floating` | `boolean` | true | 悬停预览卡 / 悬浮定位（父级 position: relative） |
 | `v-model:active-id` | `string` | - | 受控当前轮次 id；不传则由滚动位置自算 |
 | `@select / @update:activeId` | `-` | - | 选中轮次(id, index) / 当前轮次变化(id) |

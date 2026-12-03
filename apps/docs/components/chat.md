@@ -993,6 +993,7 @@ const railItems = computed<TurnRailItem[]>(() =>
 
 要点：
 
+- **高度上限与轨内滚动**：轮次很多时列表封顶 `maxHeight`（默认 `min(52vh, 320px)`）并在轨内滚动；上下缘有渐隐遮罩提示「还有轮次」，当前轮滚出视野时轨自动跟随回来（手动滚轨后 1.2s 内不抢控制权）。
 - **受控当前轮**：传 `v-model:active-id` 可把高亮交给外部状态（例如与轨迹视图联动）；不传则由滚动位置自算。
 - **键盘可达**：轨内 ↑/↓/Home/End 移动即跳转，`:focus-visible` 有焦点环，`aria-current` 标当前轮。
 - **状态表达**：`items[].status` 支持 `streaming`（脉冲）/ `error`（危险色）；`role: "assistant"` 渲染空心点，提问/回复节奏一眼可辨。

@@ -307,6 +307,7 @@ export const components = [
       { name: "anchorAttr", type: "string", default: `"data-turn-id"`, desc: "容器内锚点属性名，取值须等于 item.id" },
       { name: "offset", type: "number", default: "16", desc: "跳转后锚点距容器顶部留白（px）" },
       { name: "minItems", type: "number", default: "1", desc: "轮次数 ≤ 该值自动隐藏（0 = 始终显示）" },
+      { name: "maxHeight", type: "string", default: "min(52vh, 320px)", desc: "标记列表最大高度；超出后轨内滚动 + 溢出渐隐 + 当前轮自动跟随" },
       { name: "preview / floating", type: "boolean", default: "true", desc: "悬停预览卡 / 悬浮定位（父级 position: relative）" },
       { name: "v-model:active-id", type: "string", default: "-", desc: "受控当前轮次 id；不传则由滚动位置自算" },
       { name: "@select / @update:activeId", type: "-", default: "-", desc: "选中轮次(id, index) / 当前轮次变化(id)" },

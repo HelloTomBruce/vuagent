@@ -1,19 +1,38 @@
 /**
  * VaTurnRail —— 右侧轮次快速跳转轨
- * 结构：nav（定位根 + 预览层）> 进度轨 + ol 标记列表
+ * 结构：nav（胶囊容器 + 预览层）> 进度轨 + ol 标记列表
  * 令牌纪律：--va-* 一律带与 tokens.css 同值的 fallback（单文件拷贝托管时生效）；
- * 时长/缓动走 --va-dur-* / --va-ease，禁止裸字面量（tokens:check 门禁）。
+ * 时长/缓动走 --va-dur-* / --va-ease*，禁止裸字面量（tokens:check 门禁）。
  */
 .va-turn-rail {
-  --va-turn-rail-pip: 7px;
-  --va-turn-rail-pip-active: 3px;
-  --va-turn-rail-hit: 16px;
+  --va-turn-rail-pip: 8px;
+  --va-turn-rail-pip-active: 4px;
+  --va-turn-rail-hit: 20px;
+  /* 常态标记色：muted 往卡片色混 40%，弱化为辅助信息层级（hover/active 另有强反馈） */
+  --va-turn-rail-pip-color: color-mix(in srgb, var(--va-muted, #6f6d66) 60%, var(--va-card, #ffffff));
   position: relative;
+  /* 纵向 flex：胶囊受父级高度约束（floating 时 max-height: 100%）时，
+     列表经 flex 收缩同步变矮，不会溢出胶囊外 */
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
   padding: var(--va-s3, 8px) var(--va-s2, 4px);
   max-height: 100%;
+  /* 胶囊容器：轨道收进一枚卡片胶囊，成为完整的导航器物而非悬浮散点 */
+  background: var(--va-card, #ffffff);
+  border: 1px solid var(--va-edge, rgba(26, 25, 23, 0.12));
+  border-radius: var(--va-radius-pill, 999px);
+  box-shadow: var(--va-shadow-1, 0 1px 2px rgba(26, 25, 23, 0.06));
+  transition:
+    border-color var(--va-dur-2, 200ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    box-shadow var(--va-dur-2, 200ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+/* 悬停时胶囊轻微浮起：可交互的整体感 */
+.va-turn-rail:hover {
+  border-color: var(--va-edge-strong, rgba(26, 25, 23, 0.22));
+  box-shadow: var(--va-shadow-2, 0 4px 12px rgba(26, 25, 23, 0.08));
 }
 
 /* 悬浮形态：靠右垂直居中（父级需 position: relative），不占据流内空间 */
@@ -45,21 +64,30 @@
   position: absolute;
   inset: 0;
   transform-origin: top center;
-  background: var(--va-accent, #c2410c);
-  opacity: 0.55;
+  /* accent → info 渐变：进度感比单色填充更细腻，色相取自令牌族不发明新色 */
+  background: linear-gradient(
+    180deg,
+    var(--va-grad-accent-from, #c2410c),
+    var(--va-grad-accent-to, #2563eb)
+  );
+  opacity: 0.85;
   transition: transform var(--va-dur-2, 200ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
 .va-turn-rail__list {
   position: relative;
+  /* flex 可收缩 + min-height:0：胶囊高度受限时跟着收缩（否则溢出胶囊上下缘） */
+  flex: 0 1 auto;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--va-s3h, 6px);
+  gap: var(--va-s2, 4px);
   margin: 0;
   padding: 0;
   list-style: none;
-  max-height: 52vh;
+  /* 高度上限：轮次过多时轨内滚动（可被 maxHeight prop 覆盖） */
+  max-height: min(52vh, 320px);
   overflow-y: auto;
   overflow-x: hidden;
   scrollbar-width: none;
@@ -68,6 +96,28 @@
 .va-turn-rail__list::-webkit-scrollbar {
   width: 0;
   height: 0;
+}
+
+/* 溢出渐隐遮罩：胶囊底色向透明过渡，暗示「这一侧还有轮次」；不拦截点击 */
+.va-turn-rail__fade {
+  position: absolute;
+  left: 1px;
+  right: 1px;
+  height: 22px;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.va-turn-rail__fade--top {
+  top: 1px;
+  border-radius: var(--va-radius-pill, 999px) var(--va-radius-pill, 999px) 0 0;
+  background: linear-gradient(180deg, var(--va-card, #ffffff) 20%, transparent);
+}
+
+.va-turn-rail__fade--bottom {
+  bottom: 1px;
+  border-radius: 0 0 var(--va-radius-pill, 999px) var(--va-radius-pill, 999px);
+  background: linear-gradient(0deg, var(--va-card, #ffffff) 20%, transparent);
 }
 
 .va-turn-rail__item {
@@ -89,6 +139,12 @@
   background: transparent;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--va-dur-1, 120ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+/* 悬停光环：bg-subtle 往卡片色混一半，浅到只作「可点」暗示，不抢标记本身 */
+.va-turn-rail__dot:hover {
+  background: color-mix(in srgb, var(--va-bg-subtle, #efede7) 50%, var(--va-card, #ffffff));
 }
 
 .va-turn-rail__dot:focus-visible {
@@ -100,22 +156,26 @@
   width: var(--va-turn-rail-pip);
   height: var(--va-turn-rail-pip);
   border-radius: var(--va-radius-pill, 999px);
-  /* 用 muted 而非 edge-strong：22% 的边线色在白卡上对比度约 1.7:1，低到像装饰；
-     导航标记属可交互非文本元素，取 muted（≈4.9:1）保证可辨识 */
-  background: var(--va-muted, #6f6d66);
+  /* 常态取弱化的 pip-color（muted 混卡片色）：导航标记是辅助信息，不应与正文争注意力；
+     可辨识性由 hover 加深 + active accent 竖条补足 */
+  background: var(--va-turn-rail-pip-color);
   transition:
-    width var(--va-dur-1, 120ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1)),
-    height var(--va-dur-1, 120ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1)),
-    background-color var(--va-dur-1, 120ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1));
+    width var(--va-dur-2, 200ms) var(--va-ease-spring, cubic-bezier(0.34, 1.56, 0.64, 1)),
+    height var(--va-dur-2, 200ms) var(--va-ease-spring, cubic-bezier(0.34, 1.56, 0.64, 1)),
+    transform var(--va-dur-2, 200ms) var(--va-ease-spring, cubic-bezier(0.34, 1.56, 0.64, 1)),
+    background-color var(--va-dur-1, 120ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    box-shadow var(--va-dur-2, 200ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
 /* 助手轮次：空心点（与用户提问区分，便于一眼看出提问/回复节奏） */
 .va-turn-rail__dot--assistant .va-turn-rail__pip {
   background: transparent;
-  box-shadow: inset 0 0 0 1.5px var(--va-muted, #6f6d66);
+  box-shadow: inset 0 0 0 1.5px var(--va-turn-rail-pip-color);
 }
 
+/* 悬停：弹性放大一点，比单纯变色更有手感 */
 .va-turn-rail__dot:hover .va-turn-rail__pip {
+  transform: scale(1.25);
   background: var(--va-ink-2, #43413c);
 }
 
@@ -124,23 +184,34 @@
   box-shadow: inset 0 0 0 1.5px var(--va-ink-2, #43413c);
 }
 
-/* 当前轮：竖条高亮（比圆点更醒目且不吃垂直空间） */
+/* 按压：轻微回缩，给出「点到了」的确认感 */
+.va-turn-rail__dot:active .va-turn-rail__pip {
+  transform: scale(0.85);
+}
+
+/* 当前轮：accent 竖条 + 柔和光晕（比圆点醒目且不吃垂直空间） */
 .va-turn-rail__dot--active .va-turn-rail__pip {
   width: var(--va-turn-rail-pip-active);
   height: calc(var(--va-turn-rail-hit) - 2px);
   background: var(--va-accent, #c2410c);
-  box-shadow: none;
+  box-shadow: 0 0 0 3px var(--va-accent-soft, rgba(194, 65, 12, 0.1));
 }
 
 .va-turn-rail__dot--active .va-turn-rail__pip,
 .va-turn-rail__dot--active:hover .va-turn-rail__pip {
+  transform: none;
   background: var(--va-accent, #c2410c);
-  box-shadow: none;
+  box-shadow: 0 0 0 3px var(--va-accent-soft, rgba(194, 65, 12, 0.1));
 }
 
-/* 流式中的那一轮：呼吸脉冲提示「还在写」 */
+/* 流式中的那一轮：accent 呼吸脉冲提示「还在写」 */
 .va-turn-rail__dot--streaming .va-turn-rail__pip {
+  background: var(--va-accent, #c2410c);
   animation: va-turn-rail-pulse calc(var(--va-dur-loop, 1.8s) * 0.8) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1)) infinite;
+}
+
+.va-turn-rail__dot--streaming.va-turn-rail__dot--assistant .va-turn-rail__pip {
+  box-shadow: inset 0 0 0 1.5px var(--va-accent, #c2410c);
 }
 
 .va-turn-rail__dot--error .va-turn-rail__pip {
@@ -148,31 +219,51 @@
   box-shadow: none;
 }
 
-/* 预览卡：挂在轨根节点（不在滚动列表内），向右溢出不被裁切 */
+/* 预览卡：挂在轨根节点（不在滚动列表内），向左溢出不被裁切 */
 .va-turn-rail__preview {
   position: absolute;
   right: 100%;
-  margin-right: var(--va-s3h, 6px);
+  margin-right: var(--va-s4h, 10px);
   transform: translateY(-50%);
   z-index: var(--va-z-dropdown, 70);
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: var(--va-s3h, 6px);
   max-width: 260px;
-  padding: var(--va-s3h, 6px) var(--va-s4, 12px);
+  padding: var(--va-s3h, 6px) var(--va-s4h, 10px);
   background: var(--va-card, #ffffff);
   border: 1px solid var(--va-edge, rgba(26, 25, 23, 0.12));
-  border-radius: var(--va-radius-s, 8px);
+  border-radius: var(--va-radius-m, 10px);
   box-shadow: var(--va-shadow-2, 0 4px 12px rgba(26, 25, 23, 0.08));
   pointer-events: none;
-  animation: va-turn-rail-preview-in var(--va-dur-1, 120ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1));
+  animation: va-turn-rail-preview-in var(--va-dur-in, 180ms) var(--va-ease-out-quart, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
+/* 指向轨道的小尾巴：旋转方块，与卡片同底同边线 */
+.va-turn-rail__preview::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: -4px;
+  width: 7px;
+  height: 7px;
+  background: var(--va-card, #ffffff);
+  border-top: 1px solid var(--va-edge, rgba(26, 25, 23, 0.12));
+  border-right: 1px solid var(--va-edge, rgba(26, 25, 23, 0.12));
+  transform: translateY(-50%) rotate(45deg);
+}
+
+/* 序号 chip：accent 软底胶囊，等宽数字，和正文拉开层级 */
 .va-turn-rail__preview-index {
   flex: none;
-  font-size: var(--va-fs-xs, 11px);
+  padding: var(--va-s1, 2px) var(--va-s3h, 6px);
+  font-family: var(--va-font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-size: var(--va-fs-2xs, 10px);
+  font-weight: var(--va-fw-semibold, 600);
   line-height: var(--va-lh-normal, 1.5);
-  color: var(--va-muted, #6f6d66);
+  color: var(--va-accent, #c2410c);
+  background: var(--va-accent-soft, rgba(194, 65, 12, 0.1));
+  border-radius: var(--va-radius-pill, 999px);
   font-variant-numeric: tabular-nums;
 }
 
@@ -215,9 +306,16 @@
     animation: none;
   }
 
+  .va-turn-rail,
   .va-turn-rail__track-fill,
+  .va-turn-rail__dot,
   .va-turn-rail__pip {
     transition: none;
+  }
+
+  .va-turn-rail__dot:hover .va-turn-rail__pip,
+  .va-turn-rail__dot:active .va-turn-rail__pip {
+    transform: none;
   }
 
   .va-turn-rail__preview {

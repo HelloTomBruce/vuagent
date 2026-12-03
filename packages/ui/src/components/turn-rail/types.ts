@@ -21,6 +21,12 @@ export interface TurnRailProps {
   offset?: number;
   /** 轮次数 ≤ 该值时自动隐藏（0 = 始终显示），默认 1 */
   minItems?: number;
+  /**
+   * 标记列表的最大高度（CSS 长度，如 "280px"）；轮次过多时轨内上下滚动，
+   * 默认 min(52vh, 320px)。超出后上下缘出渐隐遮罩提示可滚，且当前轮滚出
+   * 视窗时轨自动跟随回视野（手动滚轨后短暂冷却，不抢控制权）
+   */
+  maxHeight?: string;
   /** 悬停/聚焦预览卡，默认开启 */
   preview?: boolean;
   /** 悬浮定位（absolute 靠右垂直居中，父级需 position: relative），默认开启 */

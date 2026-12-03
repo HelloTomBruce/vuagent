@@ -14,7 +14,7 @@
  * 定位方式：组件不猜 DOM 结构，锚点由消费方在轮次行上挂属性（默认 data-turn-id），
  * 与 items[].id 一一对应；找不到锚点的轮次静默跳过（只渲染标记，不可跳）。
  */
-import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { TurnRailEvents, TurnRailProps, TurnRailItem } from "./types";
 
 const props = withDefaults(defineProps<TurnRailProps>(), {
@@ -23,6 +23,7 @@ const props = withDefaults(defineProps<TurnRailProps>(), {
   anchorAttr: "data-turn-id",
   offset: 16,
   minItems: 1,
+  maxHeight: "",
   preview: true,
   floating: true,
   activeId: "",
@@ -238,7 +239,118 @@ watch(previewId, async () => {
 
 function onListScroll() {
   if (previewId.value) syncPreviewTop();
+  syncScrollState();
+  lastListScrollAt = Date.now();
 }
+
+/* ---------------- 轨内溢出：高度上限 + 滚动提示 + 当前轮跟随 ---------------- */
+
+const listRef = ref<HTMLElement | null>(null);
+
+/** 列表内联样式：仅在显式传 maxHeight 时覆盖 CSS 默认值（min(52vh, 320px)） */
+const listStyle = computed(() => (props.maxHeight ? { maxHeight: props.maxHeight } : undefined));
+
+/** 上/下缘是否还有未入视野的轮次（驱动渐隐遮罩） */
+const canScrollUp = ref(false);
+const canScrollDown = ref(false);
+
+function syncScrollState() {
+  const el = listRef.value;
+  if (!el) {
+    canScrollUp.value = false;
+    canScrollDown.value = false;
+    return;
+  }
+  canScrollUp.value = el.scrollTop > 1;
+  canScrollDown.value = el.scrollTop + el.clientHeight < el.scrollHeight - 1;
+}
+
+/**
+ * 列表尺寸观察：挂载瞬间 CSS 可能尚未应用（clientHeight == scrollHeight，误判为不可滚），
+ * ResizeObserver 首次回调即校正；后续字体加载 / 胶囊高度变化也能自动重算。
+ */
+let listObserver: ResizeObserver | null = null;
+
+function observeList() {
+  listObserver?.disconnect();
+  listObserver = null;
+  const el = listRef.value;
+  if (typeof ResizeObserver === "undefined" || !el) return;
+  listObserver = new ResizeObserver(() => syncScrollState());
+  listObserver.observe(el);
+}
+
+onMounted(() => {
+  observeList();
+  syncScrollState();
+});
+
+/**
+ * 手动滚轨后的冷却窗口：窗口内 scroll-spy 不把轨拽回当前轮，
+ * 用户正在轨内翻找时视图不被抢走；冷却结束由 trailing 定时器补一次跟随。
+ */
+const FOLLOW_COOLDOWN_MS = 1200;
+let lastListScrollAt = 0;
+let followTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** 把当前轮标记滚回轨的视窗内（已在视野内则不打扰） */
+function followActive() {
+  const el = listRef.value;
+  const btn = buttons.value[activeIndex.value];
+  if (!el || !btn) return;
+  const elapsed = Date.now() - lastListScrollAt;
+  if (elapsed < FOLLOW_COOLDOWN_MS) {
+    // 冷却中：挂一个 trailing 跟随，避免连续滚动停下后轨仍停留在错位位置
+    if (followTimer === null) {
+      followTimer = setTimeout(() => {
+        followTimer = null;
+        followActive();
+      }, FOLLOW_COOLDOWN_MS - elapsed);
+    }
+    return;
+  }
+  const margin = 4;
+  const viewTop = el.scrollTop;
+  const viewBottom = viewTop + el.clientHeight;
+  // offsetParent 链：button → li → ol(relative)，offsetTop 相对列表成立
+  const btnTop = btn.offsetTop;
+  const btnBottom = btnTop + btn.offsetHeight;
+  if (btnTop >= viewTop + margin && btnBottom <= viewBottom - margin) return;
+  const target = btnTop < viewTop + margin ? btnTop - margin : btnBottom - el.clientHeight + margin;
+  const top = Math.max(0, target);
+  if (typeof el.scrollTo === "function") {
+    el.scrollTo({ top, behavior: prefersReducedMotion() ? "auto" : "smooth" });
+  } else {
+    el.scrollTop = top; // 老宿主 / 测试替身没有 scrollTo 时退回直赋值
+  }
+}
+
+watch(activeIndex, async () => {
+  // 等本轮渲染落地（新轮次的 button ref 就位）再量几何
+  await nextTick();
+  followActive();
+});
+
+// 轮次增删 / 高度上限变化 / 轨从隐藏变为显示后，重算渐隐遮罩（列表可能重建，一并重挂观察）；
+// 上限调小会把当前轮挤到视窗外，顺带补一次跟随
+watch(
+  () => [props.items.length, props.maxHeight, visible.value],
+  async () => {
+    await nextTick();
+    observeList();
+    syncScrollState();
+    followActive();
+  },
+);
+
+onBeforeUnmount(() => {
+  listObserver?.disconnect();
+  listObserver = null;
+  if (followTimer !== null) {
+    clearTimeout(followTimer);
+    followTimer = null;
+  }
+});
 
 /* ---------------- 对外能力 ---------------- */
 
@@ -265,7 +377,7 @@ defineExpose({
       <span class="va-turn-rail__track-fill" :style="{ transform: `scaleY(${progress})` }"></span>
     </div>
 
-    <ol class="va-turn-rail__list" @scroll.passive="onListScroll">
+    <ol ref="listRef" class="va-turn-rail__list" :style="listStyle" @scroll.passive="onListScroll">
       <li v-for="(item, index) in props.items" :key="item.id" class="va-turn-rail__item">
         <button
           :ref="(el) => setButton(el, index)"
@@ -291,6 +403,10 @@ defineExpose({
         </button>
       </li>
     </ol>
+
+    <!-- 溢出渐隐：提示轨内还有更多轮次（不拦截点击与滚动） -->
+    <span v-if="canScrollUp" class="va-turn-rail__fade va-turn-rail__fade--top" aria-hidden="true"></span>
+    <span v-if="canScrollDown" class="va-turn-rail__fade va-turn-rail__fade--bottom" aria-hidden="true"></span>
 
     <div v-if="previewItem" class="va-turn-rail__preview" role="tooltip" :style="{ top: `${previewTop}px` }">
       <span class="va-turn-rail__preview-index">#{{ previewIndex + 1 }}</span>
