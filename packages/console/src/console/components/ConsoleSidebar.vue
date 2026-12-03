@@ -1,13 +1,17 @@
 <script setup lang="ts">
 /**
  * 左侧边栏（TASK-045 dogfooding）：工作区分组/会话列表/归档分区/重命名/删除
- * 全部交给库组件 VaSessionTree；console 只保留 footer 设置入口与删除的 vaConfirm 路由
- * （confirm-mode="none"：树直接发 remove/removeWorkspace，宿主走 TASK-038 的模态确认）。
+ * 全部交给库组件 VaSessionTree；console 只保留 footer（通知/用量/设置）入口与
+ * 删除的 vaConfirm 路由（confirm-mode="none"：树直接发 remove/removeWorkspace，
+ * 宿主走 TASK-038 的模态确认）。
  */
 import { computed } from "vue";
-import { Bell, Settings } from "lucide-vue-next";
+import { Bell, Gauge, Settings } from "lucide-vue-next";
 import { VaButton, VaNotificationStack, VaPopover, VaSessionTree, VaSkeleton } from "@vuagent/ui";
 import type { NotificationItem } from "@vuagent/ui";
+import UsagePanel from "./UsagePanel.vue";
+import type { UsageState } from "../composables/useUsage";
+import { useInteractionSettings } from "../composables/useInteractionSettings";
 import type { SessionItem, WorkspaceItem } from "../types";
 
 const props = defineProps<{
@@ -23,6 +27,9 @@ const props = defineProps<{
   /** 通知铃铛（footer，设置按钮左侧）：数据与面板开关仍由 Console 持有 */
   notifications?: NotificationItem[];
   notifOpen?: boolean;
+  /** 成本用量（footer，铃铛与设置之间）：全局窗口口径，数据与面板开关由 Console 持有 */
+  usage?: UsageState;
+  usageOpen?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -36,6 +43,7 @@ const emit = defineEmits<{
   (e: "delete-session", id: string): void;
   (e: "open-settings"): void;
   (e: "update:notifOpen", open: boolean): void;
+  (e: "update:usageOpen", open: boolean): void;
   (e: "open-notification", item: NotificationItem): void;
   (e: "read-notification", id: string): void;
   (e: "all-read"): void;
@@ -43,6 +51,10 @@ const emit = defineEmits<{
 
 /** 未读数（徽标；>9 折叠为 9+） */
 const unreadCount = computed(() => (props.notifications ?? []).filter((n) => n.unread).length);
+
+/** 用量入口是否显示（交互设置；与右栏 tab 时代同一偏好键，迁移后语义不变） */
+const { settings } = useInteractionSettings();
+const showUsage = computed(() => settings.value.showUsage && !!props.usage);
 
 const activeSessions = computed(() => {
   const list = props.sessions.filter((s) => !s.archived && s.status !== "archived");
@@ -140,6 +152,23 @@ function sessionById(id: string) {
                 @read="(id: string) => emit('read-notification', id)"
                 @all-read="emit('all-read')"
               />
+            </div>
+          </VaPopover>
+          <!-- 用量（TASK-075；自右栏 tab 迁入 footer）：全局窗口口径，面板向上弹 -->
+          <VaPopover
+            v-if="showUsage"
+            :open="props.usageOpen ?? false"
+            placement="top-start"
+            :offset="8"
+            @update:open="(open: boolean) => emit('update:usageOpen', open)"
+          >
+            <template #trigger>
+              <button class="va-console__bell" type="button" aria-label="用量">
+                <Gauge :size="15" />
+              </button>
+            </template>
+            <div class="va-console__usage-panel">
+              <UsagePanel :usage="props.usage!" />
             </div>
           </VaPopover>
           <VaButton variant="ghost" size="sm" block @click="emit('open-settings')">

@@ -66,8 +66,8 @@ export const INTERACTION_SETTING_ITEMS: InteractionSettingItem[] = [
   },
   {
     key: "showUsage",
-    title: "右侧边栏显示成本用量面板",
-    description: "滚动窗口/自定义区间的 token 与费用、按模型分解与配额水位（TASK-075）；关闭后右侧边栏不再展示该分区",
+    title: "侧边栏显示成本用量入口",
+    description: "滚动窗口/自定义区间的 token 与费用、按模型分解与配额水位（TASK-075）；关闭后左侧栏 footer 不再展示用量入口",
   },
 ];
 

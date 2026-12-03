@@ -1893,6 +1893,13 @@
   overflow-y: auto;
 }
 
+/* 用量弹层（左栏 footer，铃铛旁；面板自右栏 tab 迁入，宽度对齐通知面板） */
+.va-console__usage-panel {
+  width: 320px;
+  max-height: 480px;
+  overflow-y: auto;
+}
+
 /* TASK-076 F2：运行中入队 dock（composer 上方） */
 .va-console__queuedock {
   width: 100%;

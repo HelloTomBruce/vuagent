@@ -20,7 +20,7 @@ export const INTERACTION_SETTINGS_VERSION = 1;
  *   （执行失败的卡片始终展开，不受此开关影响）
  * - showApprovals：右侧边栏显示审批收件箱
  * - showFileTree：右侧边栏显示当前工作区文件目录树
- * - showUsage：右侧边栏显示成本用量面板（TASK-075）
+ * - showUsage：侧边栏显示成本用量入口（TASK-075；自右栏 tab 迁至左栏 footer）
  */
 export interface InteractionSettings {
   autoCollapseThought: boolean;

@@ -4,12 +4,11 @@
  * - 哪些 tab 存在由交互设置控制（showApprovals / showFileTree，localStorage 持久化）；
  *   活动 tab 被关闭时自动回落到剩余的第一个 tab
  * - 文件树随 activeWorkspaceId 变化拉取（只读、深度 4 层、超限截断提示）
+ * - 用量面板已迁至左栏 footer（全局口径与会话作用域 tab 分离）
  */
 import { computed, ref, watch } from "vue";
 import { PanelRight } from "lucide-vue-next";
 import { VaDecisionInbox, VaFileTree, VaSkeleton, VaTooltip } from "@vuagent/ui";
-import UsagePanel from "./UsagePanel.vue";
-import type { UsageState } from "../composables/useUsage";
 import type { Decision } from "@vuagent/ui";
 import { fetchWorkspaceFiles, type WorkspaceFileNode } from "../api/client";
 import { useInteractionSettings } from "../composables/useInteractionSettings";
@@ -19,8 +18,6 @@ const props = defineProps<{
   decisions: Decision[];
   /** 当前工作区 id（文件树数据源；空串 = 无工作区，文件 tab 显示引导） */
   workspaceId: string;
-  /** 成本用量数据域（Console 单实例持有，与消息区迷你占比条共享） */
-  usage: UsageState;
 }>();
 
 const emit = defineEmits<{
@@ -30,14 +27,13 @@ const emit = defineEmits<{
 
 const { settings } = useInteractionSettings();
 
-type TabKey = "approvals" | "files" | "usage";
+type TabKey = "approvals" | "files";
 
 /** 存在的 tab 由交互设置决定（顺序即展示顺序） */
 const tabs = computed(() => {
   const list: { key: TabKey; label: string }[] = [];
   if (settings.value.showApprovals) list.push({ key: "approvals", label: "审批" });
   if (settings.value.showFileTree) list.push({ key: "files", label: "文件" });
-  if (settings.value.showUsage) list.push({ key: "usage", label: "用量" });
   return list;
 });
 
@@ -143,11 +139,6 @@ watch(
             aria-label="当前工作区文件目录"
           />
         </template>
-      </template>
-
-      <!-- 用量 tab（TASK-075） -->
-      <template v-else-if="activeTab === 'usage'">
-        <UsagePanel :usage="usage" />
       </template>
 
       <!-- 两个 tab 都被关闭时的兜底提示 -->

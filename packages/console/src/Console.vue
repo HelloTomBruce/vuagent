@@ -52,6 +52,7 @@ import type { SessionsApi } from "./console/composables/useSessions";
 import { useWorkspaces } from "./console/composables/useWorkspaces";
 import { useTheme, type ThemePreference } from "./console/composables/useTheme";
 import { useUsage } from "./console/composables/useUsage";
+import { useInteractionSettings } from "./console/composables/useInteractionSettings";
 import { PERMISSION_MODES } from "./console/types";
 import type { SessionItem } from "./console/types";
 
@@ -279,9 +280,12 @@ const {
   askDeleteSession,
 } = sessionsApi;
 
-// 成本用量数据域（TASK-075）：右栏用量 tab 与消息区迷你占比条共享单实例
+// 成本用量数据域（TASK-075）：左栏 footer 用量弹层与消息区迷你占比条共享单实例
 // TASK-056：会话级成本展示；sessionsApi 已声明（见上），惰性求值
 const usage = useUsage({ getSessionId: () => sessionsApi?.activeSessionId?.value ?? "" });
+
+/** 交互设置（命令菜单按其过滤用量入口；与左右侧栏读取同一 localStorage 偏好） */
+const { settings: interactionSettings } = useInteractionSettings();
 
 /* ==========================================================================
    全局命令面板与通知堆叠（TASK-076 F3）
@@ -313,7 +317,7 @@ const commands = computed<CommandItem[]>(() => {
     list.push({ id: `theme:${v}`, label: `主题：${label}`, group: "外观" });
   }
   list.push({ id: "open-settings", label: "打开设置", group: "操作" });
-  list.push({ id: "usage-panel", label: "展开右侧用量面板", group: "操作" });
+  if (interactionSettings.value.showUsage) list.push({ id: "usage-panel", label: "打开用量面板", group: "操作" });
   list.push({ id: "compact", label: "压缩当前会话上下文", group: "操作", disabled: isNewChat.value || isRunning.value });
   list.push({ id: "stop", label: "中止当前运行", group: "操作", danger: true, disabled: !isRunning.value });
   return list;
@@ -335,7 +339,7 @@ function onCommandSelect(item: CommandItem) {
   } else if (id === "open-settings") {
     isModelSettingsOpen.value = true;
   } else if (id === "usage-panel") {
-    isRightSidebarCollapsed.value = false;
+    usageOpen.value = true;
   } else if (id === "compact") {
     void onCompactSession();
   } else if (id === "stop") {
@@ -347,6 +351,12 @@ function onCommandSelect(item: CommandItem) {
 /** 通知堆叠：需关注事件（审批到达 / 后台任务结束）为主，toast 留给即时反馈 */
 const notifications = ref<NotificationItem[]>([]);
 const notifOpen = ref(false);
+/** 左栏 footer 用量弹层开关（全局窗口口径，自右栏 tab 迁入） */
+const usageOpen = ref(false);
+// 打开弹层即刷新：长时间 idle 后点开看到的是最新窗口汇总，而非上次挂载时的旧数
+watch(usageOpen, (open) => {
+  if (open) void usage.refresh();
+});
 
 function pushNotification(item: NotificationItem) {
   notifications.value.unshift(item);
@@ -1154,6 +1164,9 @@ function quickFillPrompt(text: string) {
       :notifications="notifications"
       :notif-open="notifOpen"
       @update:notif-open="notifOpen = $event"
+      :usage="usage"
+      :usage-open="usageOpen"
+      @update:usage-open="usageOpen = $event"
       @open-notification="onNotificationOpen"
       @read-notification="onNotifRead"
       @all-read="onNotifAllRead"
@@ -1510,7 +1523,6 @@ function quickFillPrompt(text: string) {
         v-if="!isRightSidebarCollapsed"
         :decisions="pendingDecisions"
         :workspace-id="activeWorkspaceId"
-        :usage="usage"
         @decide="onDecide"
         @collapse="isRightSidebarCollapsed = true"
       />

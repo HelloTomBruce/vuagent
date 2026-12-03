@@ -158,7 +158,7 @@ const usdQuota = computed(() => {
 </template>
 
 <style>
-/* TASK-075 用量面板（右栏 tab 宽度约束下的紧凑布局） */
+/* TASK-075 用量面板（左栏 footer 弹层宽度约束下的紧凑布局） */
 .va-usage {
   display: flex;
   flex-direction: column;
