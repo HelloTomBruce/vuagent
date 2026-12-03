@@ -11,6 +11,7 @@ import path from "node:path";
 /** 目录名忽略清单（依赖/构建产物/系统文件） */
 const IGNORED_DIRS = new Set([
   "node_modules",
+  ".pnpm-store",
   ".git",
   ".svn",
   ".hg",

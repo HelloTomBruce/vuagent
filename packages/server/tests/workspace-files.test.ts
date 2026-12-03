@@ -3,11 +3,14 @@
  * - 目录树结构（目录在前、按名排序、相对路径 POSIX 分隔）
  * - 忽略 node_modules 等目录
  * - 未知工作区 404
+ * - 目录忽略清单回归（buildFileTree 单元级，含 .pnpm-store）
  */
 import fs from "node:fs/promises";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { describe, expect, it, afterEach } from "vitest";
+import { describe, expect, it, afterEach, beforeEach } from "vitest";
 import { createHarnessServer } from "../src/server.js";
+import { buildFileTree, type WorkspaceFileNode } from "../src/core/workspace-files.js";
 
 const tmpDirs: string[] = [];
 
@@ -94,5 +97,58 @@ describe("GET /api/workspaces/:id/files", () => {
     expect(res.status).toBe(200);
     const json = await res.json();
     expect(json.tree).toEqual([]);
+  });
+});
+
+/* ==========================================================================
+   目录忽略清单回归（单元级）：过滤发生在服务端数据源，VaFileTree 是纯展示
+   组件——清单锁在这里，防止清单项被无意删除后海量依赖/store 文件占满
+   maxNodes 上限、把正常源码挤出截断边界。
+   ========================================================================== */
+
+describe("buildFileTree 目录忽略清单", () => {
+  let root: string;
+
+  beforeEach(() => {
+    root = mkdtempSync(path.join("/tmp", "vuagent-ws-files-"));
+    tmpDirs.push(root);
+    // node_modules（npm/pnpm 依赖）
+    mkdirSync(path.join(root, "node_modules/.pnpm/pkg@1"), { recursive: true });
+    writeFileSync(path.join(root, "node_modules/.pnpm/pkg@1/int.js"), "x");
+    // .pnpm-store（pnpm content-addressable store 落在工作区内时以万计文件）
+    mkdirSync(path.join(root, ".pnpm-store/v3/files/ab"), { recursive: true });
+    writeFileSync(path.join(root, ".pnpm-store/v3/files/ab/cd"), "x");
+    // .git（版本控制元数据）
+    mkdirSync(path.join(root, ".git/objects"), { recursive: true });
+    // 正常源码
+    mkdirSync(path.join(root, "src/deep"), { recursive: true });
+    writeFileSync(path.join(root, "src/index.ts"), "export {}");
+    writeFileSync(path.join(root, "src/deep/util.ts"), "export {}");
+  });
+
+  /** 展平整棵树（含嵌套 children）取全部路径 */
+  function flatten(nodes: WorkspaceFileNode[]): string[] {
+    return nodes.flatMap((n) => [n.path, ...flatten(n.children ?? [])]);
+  }
+
+  it("过滤 node_modules / .pnpm-store / .git，保留正常源码", async () => {
+    const { tree, truncated } = await buildFileTree(root, { maxDepth: 4, maxNodes: 2000 });
+
+    const paths = flatten(tree);
+    expect(paths).toContain("src");
+    expect(paths).toContain("src/index.ts");
+    expect(paths).toContain("src/deep/util.ts");
+    expect(paths.some((p) => p.includes("node_modules"))).toBe(false);
+    expect(paths.some((p) => p.includes(".pnpm-store"))).toBe(false);
+    expect(paths.some((p) => p.startsWith(".git"))).toBe(false);
+    expect(truncated).toBe(false);
+  });
+
+  it("名字含点但非忽略清单的目录不过滤（如 .github）", async () => {
+    mkdirSync(path.join(root, ".github/workflows"), { recursive: true });
+    writeFileSync(path.join(root, ".github/workflows/ci.yml"), "on: push");
+
+    const { tree } = await buildFileTree(root, { maxDepth: 4, maxNodes: 2000 });
+    expect(flatten(tree)).toContain(".github/workflows/ci.yml");
   });
 });
