@@ -1,5 +1,63 @@
 # @vuagent/server
 
+## 0.11.0
+
+### Minor Changes
+
+- 998f4ec: 模型自管上下文：`context_status` / `context_archive` / `context_recall` 三件套
+  
+  - 新增三个系统工具（protocol TypeBox 收口，系统工具 9 → 12）：
+    - `context_status`：上下文占用读数（`requestTokens` 为模型实际收到的请求口径、
+      `totalTokens` 为含自动滑窗已裁内容的完整历史）+ 轮次块列表 + 归档库存；
+    - `context_archive`：模型选块区间 + 自写摘要 + kebab-case 标签，服务端 V1–V7 硬校验
+      （连续前缀扩展、末尾保护、锚定完整性、省量阈值、原文体积上限、写库先于投影）
+      → 落库 `session.archives` → in-flight 原地投影为 stub；归档原文永久保留；
+    - `context_recall`：按 tag 精确 / keyword 模糊检索，`full=true` 分页取回原文。
+  - 新增 `execution` 配置：`contextManagementMode`（hybrid 默认 / model / harness）、
+    `contextHybridCompactRatio`（hybrid 滑窗水位，默认 0.95）、`contextPressureWarnRatio`、
+    `contextPressureWarnCooldownSteps`、`contextArchiveMinFreedTokens`、
+    `contextArchiveKeepRecentTurns`、`contextArchiveMaxOriginalBytes`。
+  - 投影契约：`session.archives` 记录是事实源，checkpoint 快照仅作加速缓存——
+    写库成功后即使下一步 checkpoint 前 abort，重启恢复仍按记录重算投影；
+    历史重建两条回放路径（单快照 / 逐轮）均支持。
+  - 校准三件套：系统提示词「上下文自管」教学块（与工具可见性同源推导）、
+    压力警告注入（marker 持久化 + 回放透传 + 冷却/每轮封顶）、status 读数。
+  - `archiveRange` 串行队列：同一步并行工具调用不会用过期下标 splice 造成数据丢失。
+  - 运维事件：`CONTEXT_ARCHIVED` / `CONTEXT_RECALL` / `CONTEXT_ARCHIVE_REJECTED`。
+  - 仪表：归档 stub 计入 history 段，label 标注归档摘要占用。
+  - 一并暴露 `harnessConfigRepo`（评测按臂 patch execution 命名空间所需）。
+- 3201bd7: 工作区 Git 状态与交互终端（控制台右栏新 tab 的服务端能力）
+  
+  - `GET /api/workspaces/:id/git-status`（只读）：`git status --porcelain=v1 -b`
+    解析为分支 + ahead/behind + 变更条目（M/A/D/?? 映射，T/R/C 近似归 modified），
+    条目上限 500；git 缺失 / 非仓库 / 超时优雅降级 `supported:false`；
+    固定 argv 无注入面，`core.quotepath=false` 保证非 ASCII 路径原样输出。
+  - `GET /api/workspaces/:id/git-file-diff?path=`（只读）：单文件 HEAD vs 工作区
+    双版本文本（untracked 旧版空 / deleted 新版空），相对路径越界/NUL 校验，
+    512KB 上限 + NUL 嗅探标记 `binary:true`；供 Git tab 点击变更文件的 diff 弹窗。
+  - 工作区终端（node-pty + SSE）：
+    - `POST /api/workspaces/:id/terminal`（shell/argv 固定，cwd 锁定 rootPath，
+      最小环境集不透传进程环境，全局上限 4 个 → 409）；
+    - `GET /api/terminals/:id/output`（SSE：环形缓冲回放先行 + 实况 base64 数据帧
+      + `event:exit` 带退出码 + 15s 心跳）；
+    - `POST /api/terminals/:id/input`（≤8192 字符校验）、
+      `POST /api/terminals/:id/resize`（2..500/2..200 钳制）、
+      `DELETE /api/terminals/:id`；宿主 `close()` 统一回收子进程树。
+  - 依赖：`node-pty` pin **1.2.0-beta.12**——1.1.0（latest）tarball 的 darwin
+    `spawn-helper` 缺执行位且在 macOS 26/27 上崩溃（上游 #850/#919，修复仅发了
+    beta 通道）；beta.12 tarball 已验证含正确权限的 helper。
+
+### Patch Changes
+
+- 9af683f: 工作区文件树忽略目录补 `.pnpm-store`
+  
+  pnpm 在工作区内落 content-addressable store（`workspace-file:.pnpm-store`）时，
+  文件树接口此前只过滤 `node_modules`，store 的海量内容寻址文件会占满
+  `DEFAULT_MAX_NODES`（2000）上限并把正常源码挤出截断边界。现与 `node_modules`
+  同级加入 `IGNORED_DIRS`。
+- Updated dependencies [998f4ec]
+  - @vuagent/protocol@0.11.0
+
 ## 0.10.0
 
 ### Minor Changes

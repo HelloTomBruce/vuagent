@@ -1,5 +1,61 @@
 # @vuagent/ui
 
+## 0.11.0
+
+### Minor Changes
+
+- f14403e: `VaTurnRail` 视觉打磨 + 多轮次高度上限（新增 `maxHeight` prop）
+  
+  多轮次能力：
+  
+  - 新增 `maxHeight`（默认 `min(52vh, 320px)`）：轮次过多时列表封顶、轨内上下滚动；
+  - 上下缘渐隐遮罩提示「这一侧还有轮次」（不拦截点击）；
+  - 当前轮滚出视野时轨自动跟随回来；手动滚轨后 1.2s 冷却内不抢控制权，
+    冷却结束由 trailing 定时器补一次跟随；
+  - 胶囊受父级高度约束时列表经 flex 同步收缩，标记不再溢出胶囊外；
+  - 挂载期用 ResizeObserver 校正可滚状态（CSS 未应用时的首帧误判）。
+  
+  视觉打磨（无 API 变更）：
+  
+  - 整条轨收进卡片胶囊容器（描边 + 阴影 + hover 浮起）；
+  - 进度轨填充改为 accent → info 渐变；
+  - 标记点常态色弱化为 muted 混卡片色，hover 光环底 + 弹性放大（`--va-ease-spring`），
+    按压回缩反馈，命中区域扩大至 20px；
+  - 当前轮 accent 竖条外增加 `--va-accent-soft` 柔和光晕；streaming 呼吸点改用 accent 色；
+  - 预览卡：序号改为 accent 软底胶囊 chip（等宽数字）、圆角升至 `--va-radius-m`、
+    新增指向轨道的尾巴、入场对齐浮层协议；
+  - `prefers-reduced-motion` 下新增的 transform 交互一并降级。
+
+### Patch Changes
+
+- 9d90a85: `VaCodeDiff` 修复头部「全部展开 / 折叠上下文」开关无效
+  
+  两处问题：
+  
+  1. `context` 只从 `defaultExpandAll` **prop**（初始化值）派生，运行时切换
+     `expandAll` ref 不影响渲染——按钮文案翻转了但 diff 纹丝不动。
+     修复：context 纳入 `expandAll` 响应（折叠态 ↔ ∞ 实时生效）。
+  2. 开关按钮有 `v-if="hasCollapsed"`，而「全部展开」后折叠段归零 →
+     按钮自己消失，「折叠上下文」无从点击。修复：`hasCollapsed` 语义改为
+     「开关相关」（有折叠段 **或** 处于全展开态），全展开态下按钮保持可见。
+  
+  回归测试：code-diff-expand.dom.test.ts（默认折叠、头部开关往返、
+  单折叠段独立展开、defaultExpandAll 初始态，4 用例）。
+- f627013: `VaDateRangePicker` 触发按钮图标替换：裸文本字形 `▤` → lucide `Calendar`
+  
+  `▤` 字形墨迹在字身框内偏沉、基线不居中，与文案（等宽字体日期区间）视觉错位，
+  且语义上不像日历。换成库内既有的 lucide `Calendar`（`size=14`），按钮本就是
+  inline-flex + gap，图标与文案严格居中对齐。
+- f627013: `VaFileTree` 文件节点图标：统一圆点 → 按扩展名分类的类型图标
+  
+  - lucide 图标映射：代码类（ts/js/vue/py/go/…）`FileCode`、配置数据类
+    （json/yaml/toml/env/lock…）`FileJson`、文档类（md/txt/pdf…）`FileText`、
+    图片类 `Image`、压缩包 `FileArchive`、默认 `File`；
+  - 图标颜色走既有令牌不发明新色相：code=info / config=warning / media=success /
+    其余 muted，暗色主题自动跟随；
+  - 图标槽与目录 caret 槽统一为 14px，文件/目录名起始列严格对齐；
+  - 移除原 `.va-ftree__dot`（4px 方点）样式。
+
 ## 0.10.0
 
 ### Minor Changes

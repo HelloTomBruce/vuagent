@@ -1,5 +1,15 @@
 # @vuagent/cli
 
+## 0.11.0
+
+### Patch Changes
+
+- Updated dependencies [9af683f]
+- Updated dependencies [998f4ec]
+- Updated dependencies [3201bd7]
+  - @vuagent/server@0.11.0
+  - @vuagent/console@0.11.0
+
 ## 0.10.0
 
 ### Patch Changes
