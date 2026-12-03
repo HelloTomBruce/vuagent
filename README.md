@@ -68,7 +68,7 @@ AI agent 产品缺的不是又一个聊天壳，而是完整的**运行时操作
 | 分类 | 一句话 | 代表组件 |
 |---|---|---|
 | [Agent-Ops](https://hellotombruce.github.io/vuagent/components/trajectory) | 轨迹 / 计划 / 审批 / 表单 / 上下文 / 收件箱 / 代码变更 | VaTrajectory · VaAgentPlan · VaApprovalCard · VaForm · VaContextWindow · VaCodeDiff · VaTerminalLog |
-| [Chat](https://hellotombruce.github.io/vuagent/components/agent-chat) | 对话页骨架 / 输入 / 会话管理 / 流式回答 | VaAgentChat · VaComposer · VaSessionTree · VaStreamAnswer |
+| [Chat](https://hellotombruce.github.io/vuagent/components/agent-chat) | 对话页骨架 / 输入 / 会话管理 / 流式回答 / 轮次跳转轨 | VaAgentChat · VaComposer · VaSessionTree · VaStreamAnswer · VaTurnRail |
 | [基础](https://hellotombruce.github.io/vuagent/components/button) | 按钮 / 分段控件 / 全局通知 / 骨架 / 命令面板 | VaButton · VaSegmentedControl · VaToaster · VaCommandMenu |
 | [动效](https://hellotombruce.github.io/vuagent/components/text-reveal) | 入场 / 背景 / 3D 倾斜 / 模糊过渡 | VaTextReveal · VaGridBackground · VaTiltCard |
 | [表单](https://hellotombruce.github.io/vuagent/components/stepper-form) | 分步表单 / 引导清单 / 日期范围 / 集成配置 | VaStepperForm · VaSetupGuide · VaDateRangePicker |

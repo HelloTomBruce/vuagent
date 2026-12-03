@@ -157,6 +157,17 @@ pnpm --filter @vuagent/server verify:redis redis://127.0.0.1:6379  # Redis 形�
 
 进程重启时的恢复策略是**诚实标记**：扫描遗留的 running 轮次，标记为 `error/process_restart`——不做「假装可续跑」，崩溃前已完成的 checkpoint 与内容原样保留可查。
 
+### 工作区探测：文件树 / Git 状态 / 交互终端
+
+控制台右栏「文件 / Git / 终端」三个 tab 的服务端能力，全部**只读或有界**，失败一律优雅降级：
+
+- **文件树**（`GET /api/workspaces/:id/files`）：`buildFileTree` 只读遍历（深度 4 / 节点 2000 双上限，超限截断标记），忽略依赖与构建产物目录（`node_modules` / `.pnpm-store` / `.git` 等）；
+- **Git 状态**（`GET /api/workspaces/:id/git-status`）：`git status --porcelain=v1 -b` 解析为分支 + ahead/behind + 变更条目（M/A/D/?? 映射，条目上限 500）；固定 argv 无注入面，`core.quotepath=false` 保证非 ASCII 路径原样输出；git 缺失 / 非仓库 / 超时降级 `supported:false`。工作区是仓库子目录时经 `git rev-parse --show-prefix` 剥离前缀，只展示区内变更；
+- **单文件 diff**（`GET /api/workspaces/:id/git-file-diff?path=`）：HEAD vs 工作区双版本文本（untracked 旧版空 / deleted 新版空），供右栏 Git tab 的 diff 弹窗。路径归一化校验（拒绝绝对路径 / `..` / NUL / 反斜杠）+ `fs.realpath` 符号链接逃逸拒绝；512KB 单侧上限 + NUL 嗅探标记 `binary:true`；
+- **交互终端**（node-pty + SSE，见「安全模型 → 终端 PTY」）：创建 `POST /api/workspaces/:id/terminal` → 输出 `GET /api/terminals/:id/output`（SSE：环形缓冲回放先行 + base64 数据帧 + `event:exit` 带退出码 + 15s 心跳）→ 输入 `POST /api/terminals/:id/input` → 尺寸 `POST /api/terminals/:id/resize`（钳制 2..500 × 2..200）→ 关闭 `DELETE /api/terminals/:id`。SSE 断连不杀终端（刷新可回放），显式关闭 / 宿主停机才回收。
+
+依赖说明：终端能力依赖 `node-pty`（原生模块），当前 pin **1.2.0-beta.12**——1.1.0（latest）tarball 的 darwin `spawn-helper` 缺执行位且在 macOS 26/27 上崩溃（上游 [microsoft/node-pty#850](https://github.com/microsoft/node-pty/issues/850) / [#919](https://github.com/microsoft/node-pty/issues/919)，修复仅发布于 beta 通道）；上游出稳定修复版后可解除 pin。
+
 ### 沙箱演示分支
 
 无模型凭据时的演示轮次（固定脚本渲染计划/差异/终端卡片）与 ReAct 主流程完全隔离，演示内容不进入主循环，主流程保持纯净。
@@ -181,6 +192,7 @@ pnpm --filter @vuagent/server verify:redis redis://127.0.0.1:6379  # Redis 形�
 | apiKey 脱敏 | 模型与供应商配置的一切响应不含明文密钥，只回显掩码（末 4 位）；明文仅存服务端；PATCH 掩码值或空值视为「保持原密钥」 |
 | providerConfig 边界 | 默认拒绝前端自带供应商配置（任意 baseUrl 转发 = SSRF + 凭据外带面），仅允许切换服务端已登记的模型档案；显式开启 BYO 模式后风险自担 |
 | 私网访问 | web_fetch 默认拒绝私网 / 本机地址（SSRF 防护，含 IPv4-mapped IPv6 形态与重定向逐跳复检），env 显式放行且锁定配置项 |
+| 终端 PTY | 工作区交互终端（右栏终端 tab）：shell 与 argv **固定**（不接受客户端传参），cwd 锁定工作区 rootPath；环境变量取最小集（PATH/HOME/USER/SHELL/TERM 等，不透传完整进程环境）；全局终端数上限 4（超出 409），输入帧 ≤8192 字符；宿主关闭时统一回收子进程树。与 bash 工具同属本地执行面，同样受绑定闸门 + Origin 白名单约束 |
 
 风险声明：开启远端访问等于把本机执行权暴露给令牌持有者；生产部署需要 TLS + 完整多租户隔离（另行规划）。
 

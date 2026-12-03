@@ -131,7 +131,8 @@ Agent-Ops 旗舰组件各自内聚一段业务逻辑：执行轨迹按 lane（�
 | 组件 | 约定 | 不遵守的后果 |
 |---|---|---|
 | `VaGridBackground` | 宿主给组件一个有高度的容器（本体无高度，网格线是 `absolute inset:0`） | 网格完全不可见 |
-| `VaTurnRail`（floating） | 父级容器 `position: relative`；轮次行挂 `data-turn-id` 并把滚动容器经 `:container` 传入 | 轨飘到别的定位祖先上；标记点了没反应 |
+| `VaTurnRail`（floating） | 父级容器 `position: relative`；轮次行挂 `data-turn-id` 并把滚动容器经 `:container` 传入；轮次很多时轨内自动滚动（`maxHeight` 可调，默认 `min(52vh, 320px)`） | 轨飘到别的定位祖先上；标记点了没反应 |
+| `VaCodeDiff`（unified） | 「全部展开」是运行时开关（与 `defaultExpandAll` 初始态独立）；上下文折叠只作用于 unified 布局，side 并排布局恒全量 | 误以为 prop 能控制开关态 |
 | `VaTiltCard` | `glare` 是 Boolean prop 且**缺省 false**，要高光必须显式传 | 倾斜有效但高光永不出现 |
 | `VaSpotlightCard` | 光斑是白色径向光，浅色卡片上对比度≈0；深色卡 + `--va-spot-size/--va-spot-color` 钩子最清晰 | 「没效果」 |
 | `VaScrimEdge` | 缺省色 `--va-scrim` 是深色遮罩——深底浅字才看得见；四向各自独立挂 | 亮底上「没效果」 |
