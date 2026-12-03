@@ -7,7 +7,7 @@
  * - 启停配置提交与乐观更新回滚由父级编排，修改即时生效并由服务端持久化
  */
 import { ref, computed } from "vue";
-import { Wrench, Layers, Briefcase, ShieldAlert } from "lucide-vue-next";
+import { Wrench, Layers, Briefcase, ShieldAlert, Plug } from "lucide-vue-next";
 import { toolRiskMetaOf } from "./types";
 import type { ToolItem } from "../../api/client";
 import { getCardComponent } from "@vuagent/ui";
@@ -25,15 +25,22 @@ const emit = defineEmits<{
   (e: "toggle", tool: ToolItem): void;
 }>();
 
-/** 分类过滤：all=全部，builtin=内置系统工具，custom=业务动作工具，scene=场景组件工具 */
-const currentFilter = ref<"all" | "builtin" | "custom" | "scene">("all");
+/** 分类过滤：all=全部，builtin=内置系统工具，mcp=MCP工具，custom=业务动作工具，scene=场景组件工具 */
+const currentFilter = ref<"all" | "builtin" | "mcp" | "custom" | "scene">("all");
 
 /** 内置系统工具列表 */
 const builtinTools = computed(() => props.tools.filter((t) => t.source === "builtin" || !t.source));
+/** MCP 外部工具列表 */
+const mcpTools = computed(() => props.tools.filter((t) => t.source === "mcp"));
 /** 业务动作工具列表 (非 UI 扩展工具) */
 const customTools = computed(() => props.tools.filter((t) => t.source === "custom"));
 /** 场景 UI 组件列表 (Generative UI) */
 const sceneTools = computed(() => props.tools.filter((t) => t.source === "ui_component"));
+
+function mcpServerOf(toolName: string): string {
+  const m = /^mcp__(.+?)__/.exec(toolName);
+  return m ? m[1] : "mcp";
+}
 
 /** 判定前端是否已通过 registerCardComponent 注册该场景组件 */
 function isFrontendBound(toolName: string): boolean {
@@ -74,6 +81,16 @@ function isFrontendBound(toolName: string): boolean {
         >
           <Wrench :size="12" style="vertical-align: -1px; margin-right: 3px" />
           系统基础 ({{ builtinTools.length }})
+        </button>
+        <button
+          v-if="mcpTools.length > 0"
+          type="button"
+          class="va-settings__tool-tab-btn"
+          :class="{ 'va-settings__tool-tab-btn--active': currentFilter === 'mcp' }"
+          @click="currentFilter = 'mcp'"
+        >
+          <Plug :size="12" style="vertical-align: -1px; margin-right: 3px; color: #059669" />
+          MCP 工具 ({{ mcpTools.length }})
         </button>
         <button
           v-if="customTools.length > 0"
@@ -139,7 +156,61 @@ function isFrontendBound(toolName: string): boolean {
         </div>
       </div>
 
-      <!-- 分组 ②：自定义业务动作工具 (Custom Action Tools) —— 无 UI 契约的函数与动作工具 -->
+      <!-- 分组 ②：MCP 外部工具 -->
+      <div
+        v-if="(currentFilter === 'all' || currentFilter === 'mcp') && mcpTools.length > 0"
+        class="va-settings__group-block"
+        style="margin-top: 14px;"
+      >
+        <div>
+          <div class="va-settings__section-title">
+            <Plug :size="14" style="vertical-align: -2px; margin-right: 4px; color: #059669" />
+            MCP 外部工具 (Model Context Protocol)
+          </div>
+          <p class="va-console__modal-sub" style="margin-top: 2px">
+            由已连接的 MCP Server 动态注册的外部工具，可在此独立控制启停；增删与连接管理请前往「设置 → MCP」。
+          </p>
+        </div>
+
+        <div class="va-settings__toggle-list" style="margin-top: 8px;">
+          <div v-for="tool in mcpTools" :key="tool.name" class="va-settings__toggle-row">
+            <div class="va-settings__toggle-text">
+              <div class="va-settings__tool-headline">
+                <span class="va-settings__toggle-title" style="font-family: var(--va-font-mono, monospace);">{{ tool.name }}</span>
+                <span class="va-settings__mcp-source-badge">MCP: {{ mcpServerOf(tool.name) }}</span>
+                <span
+                  class="va-settings__tool-badge"
+                  :class="toolRiskMetaOf(tool.riskLevel).className"
+                >
+                  {{ toolRiskMetaOf(tool.riskLevel).label }}
+                </span>
+                <span
+                  v-if="tool.requiresApproval"
+                  class="va-settings__approval-badge"
+                  title="调用此工具前将强制弹出 HITL 人工审批卡"
+                >
+                  <ShieldAlert :size="10" style="vertical-align: -1px; margin-right: 2px" />
+                  人工审批
+                </span>
+              </div>
+              <span class="va-settings__toggle-desc" :title="tool.description">{{ tool.description }}</span>
+            </div>
+            <button
+              class="va-settings__switch"
+              :class="{ 'va-settings__switch--on': tool.enabled }"
+              type="button"
+              role="switch"
+              :aria-checked="tool.enabled"
+              :aria-label="`启用 ${tool.name}`"
+              @click="emit('toggle', tool)"
+            >
+              <span class="va-settings__switch-knob" />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 分组 ③：自定义业务动作工具 (Custom Action Tools) —— 无 UI 契约的函数与动作工具 -->
       <div
         v-if="(currentFilter === 'all' || currentFilter === 'custom') && customTools.length > 0"
         class="va-settings__group-block"

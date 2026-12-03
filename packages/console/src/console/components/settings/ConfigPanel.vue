@@ -22,6 +22,8 @@ const props = defineProps<{
   loading: boolean;
   /** 拉取失败提示 */
   loadError: string;
+  /** 内嵌模式：复用表驱动字段渲染，但省略外层滚动壳与命名空间标题，供复合面板（如工具页顶部策略卡）嵌入 */
+  embedded?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -136,9 +138,15 @@ function onToggle(field: ConfigField) {
 </script>
 
 <template>
-  <div class="va-settings__panel va-settings__panel--config">
-    <div class="va-settings__section">
-      <div>
+  <div
+    :class="
+      props.embedded
+        ? 'va-settings__config-embedded'
+        : 'va-settings__panel va-settings__panel--config'
+    "
+  >
+    <div :class="props.embedded ? 'va-settings__config-embedded-body' : 'va-settings__section'">
+      <div v-if="!props.embedded">
         <div class="va-settings__section-title">{{ namespace?.title ?? "" }}</div>
         <p class="va-console__modal-sub" style="margin-top: 2px">
           {{ namespace?.description ?? "" }}；修改即时生效并由服务端持久化

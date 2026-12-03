@@ -47,6 +47,15 @@ describe("ToolsPanel 工具与场景组件设置面板", () => {
       enabled: true,
       source: "custom",
     },
+    {
+      name: "mcp__github__get_issue",
+      description: "[MCP:github] 读取 GitHub Issue 详情",
+      riskLevel: "medium",
+      writesWorkspace: false,
+      requiresApproval: true,
+      enabled: true,
+      source: "mcp",
+    },
   ];
 
   it("正确区分场景 UI 组件、业务扩展工具与内置系统工具", () => {
@@ -72,6 +81,10 @@ describe("ToolsPanel 工具与场景组件设置面板", () => {
 
     expect(wrapper.text()).toContain("内置系统基础工具");
     expect(wrapper.text()).toContain("bash_run");
+
+    expect(wrapper.text()).toContain("MCP 外部工具 (Model Context Protocol)");
+    expect(wrapper.text()).toContain("mcp__github__get_issue");
+    expect(wrapper.text()).toContain("MCP: github");
   });
 
   it("当场景组件未在前端注册时，展示未绑定提示", () => {
@@ -96,7 +109,7 @@ describe("ToolsPanel 工具与场景组件设置面板", () => {
     });
 
     const switches = wrapper.findAll(".va-settings__switch");
-    expect(switches.length).toBe(4);
+    expect(switches.length).toBe(5);
 
     await switches[0].trigger("click");
     expect(wrapper.emitted("toggle")).toHaveLength(1);
@@ -113,21 +126,27 @@ describe("ToolsPanel 工具与场景组件设置面板", () => {
     });
 
     const filterBtns = wrapper.findAll(".va-settings__tool-tab-btn");
-    expect(filterBtns.length).toBe(4);
+    expect(filterBtns.length).toBe(5);
 
-    // 仅看业务动作工具
+    // 仅看 MCP 工具（索引 2）
     await filterBtns[2].trigger("click");
+    expect(wrapper.text()).toContain("mcp__github__get_issue");
+    expect(wrapper.text()).not.toContain("bash_run");
+    expect(wrapper.text()).not.toContain("db_query");
+
+    // 仅看业务动作工具（索引 3）
+    await filterBtns[3].trigger("click");
     expect(wrapper.text()).toContain("db_query");
     expect(wrapper.text()).not.toContain("bash_run");
     expect(wrapper.text()).not.toContain("ui_deploy_status");
 
-    // 仅看场景组件
-    await filterBtns[3].trigger("click");
+    // 仅看场景组件（索引 4）
+    await filterBtns[4].trigger("click");
     expect(wrapper.text()).toContain("ui_deploy_status");
     expect(wrapper.text()).not.toContain("bash_run");
     expect(wrapper.text()).not.toContain("db_query");
 
-    // 仅看内置工具
+    // 仅看内置工具（索引 1）
     await filterBtns[1].trigger("click");
     expect(wrapper.text()).toContain("bash_run");
     expect(wrapper.text()).not.toContain("ui_deploy_status");

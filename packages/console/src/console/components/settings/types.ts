@@ -11,6 +11,7 @@ export type SettingsTab =
   | "interaction"
   | "tools"
   | "skills"
+  | "mcp"
   | "execution"
   | "security"
   | "prompt";
@@ -27,9 +28,10 @@ export interface SettingsTabDescriptor {
 export const SETTINGS_TABS: SettingsTabDescriptor[] = [
   { id: "models", title: "模型与 API", description: "供应商、模型与 API Key 配置" },
   { id: "interaction", title: "交互", description: "自动折叠等交互偏好" },
-  { id: "tools", title: "工具", description: "内置工具的启用与停用" },
+  { id: "tools", title: "工具", description: "内置与扩展工具的启用与停用" },
   { id: "skills", title: "技能", description: "技能目录的启用与停用（下一轮对话生效）" },
-  { id: "execution", title: "执行", description: "步数上限、审批超时、上下文预算与成本配额" },
+  { id: "mcp", title: "MCP", description: "添加、删除与管理外部 MCP 服务" },
+  { id: "execution", title: "执行", description: "步数超时、上下文预算、工具策略与成本配额" },
   { id: "security", title: "安全", description: "默认权限模式与网络边界" },
   { id: "prompt", title: "提示词", description: "系统提示组装块与全局自定义指令" },
 ];
@@ -67,7 +69,7 @@ export const INTERACTION_SETTING_ITEMS: InteractionSettingItem[] = [
   {
     key: "showUsage",
     title: "侧边栏显示成本用量入口",
-    description: "滚动窗口/自定义区间的 token 与费用、按模型分解与配额水位（TASK-075）；关闭后左侧栏 footer 不再展示用量入口",
+    description: "滚动窗口/自定义区间的 token 与费用、按模型分解与配额水位；关闭后左侧栏 footer 不再展示用量入口",
   },
   {
     key: "showGit",

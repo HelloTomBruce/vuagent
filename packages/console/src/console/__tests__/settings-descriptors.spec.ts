@@ -4,6 +4,9 @@
  * 工具页风险徽标描述表（TOOL_RISK_META）的完备性与兜底行为
  */
 import { describe, expect, it } from "vitest";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { defaultInteractionSettings } from "../composables/useInteractionSettings";
 import {
   INTERACTION_SETTING_ITEMS,
@@ -13,12 +16,13 @@ import {
 } from "../components/settings/types";
 
 describe("SETTINGS_TABS（设置弹窗左导航描述表）", () => {
-  it("包含模型/交互/工具/技能/执行/安全/提示词七个 tab，id 唯一且顺序稳定", () => {
+  it("包含模型/交互/工具/技能/MCP/执行/安全/提示词八个 tab，id 唯一且顺序稳定", () => {
     expect(SETTINGS_TABS.map((t) => t.id)).toEqual([
       "models",
       "interaction",
       "tools",
       "skills",
+      "mcp",
       "execution",
       "security",
       "prompt",
@@ -78,5 +82,52 @@ describe("TOOL_RISK_META（工具页风险徽标描述表，TASK-020）", () => 
     expect(toolRiskMetaOf("low")).toBe(TOOL_RISK_META.low);
     expect(toolRiskMetaOf("critical")).toBe(TOOL_RISK_META.medium);
     expect(toolRiskMetaOf("")).toBe(TOOL_RISK_META.medium);
+  });
+});
+
+describe("设置弹窗 #skills 插槽滚动与边距结构", () => {
+  it("Console.vue 中 #skills 面板包裹在 .va-settings__panel > .va-settings__section 内", () => {
+    const consoleVuePath = path.resolve(
+      path.dirname(fileURLToPath(import.meta.url)),
+      "../../Console.vue"
+    );
+    const src = fs.readFileSync(consoleVuePath, "utf8");
+    const m = /<template #skills>([\s\S]*?)<\/template>/.exec(src);
+    expect(m).not.toBeNull();
+    const skillsSlot = m![1];
+    expect(skillsSlot).toContain('class="va-settings__panel');
+    expect(skillsSlot).toContain('class="va-settings__section"');
+    expect(skillsSlot).toContain("<VaSkillsPanel");
+  });
+
+  it("用户可见的 tab 与设置项文案不含内部任务编号或设计文档路径", () => {
+    const forbidden = /\bTASK-\d+\b|docs\/design\//i;
+    for (const tab of SETTINGS_TABS) {
+      expect(tab.title).not.toMatch(forbidden);
+      expect(tab.description).not.toMatch(forbidden);
+    }
+    for (const item of INTERACTION_SETTING_ITEMS) {
+      expect(item.title).not.toMatch(forbidden);
+      expect(item.description).not.toMatch(forbidden);
+    }
+    for (const meta of Object.values(TOOL_RISK_META)) {
+      expect(meta.label).not.toMatch(forbidden);
+    }
+  });
+
+  it("Console.vue 中 #execution 在单一 .va-settings__section 内挂载 execution/tools/finops 三个命名空间", () => {
+    const consoleVuePath = path.resolve(
+      path.dirname(fileURLToPath(import.meta.url)),
+      "../../Console.vue"
+    );
+    const src = fs.readFileSync(consoleVuePath, "utf8");
+    const start = src.indexOf("<template #execution>");
+    const end = src.indexOf("<template #security>", start);
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    const executionSlot = src.slice(start, end);
+    expect(executionSlot).toContain("va-settings__section");
+    expect(executionSlot).toContain("'execution', 'tools', 'finops'");
+    expect(executionSlot).toContain(':embedded="true"');
   });
 });

@@ -568,8 +568,8 @@ export interface ToolItem {
   enabled: boolean;
   /** per-tool 超时覆盖（TASK-026）；null 表示未覆盖 */
   timeoutMs?: number | null;
-  /** 工具来源：内置系统工具、业务扩展工具 或 场景 UI 组件 (Generative UI) */
-  source: "builtin" | "ui_component" | "custom";
+  /** 工具来源：内置系统工具、业务扩展工具、场景 UI 组件 或 MCP 外部服务 */
+  source: "builtin" | "ui_component" | "custom" | "mcp";
 }
 
 /** 拉取内置工具清单（含启停状态），非 2xx 返回 null */
@@ -614,6 +614,75 @@ export function patchSkillEnabled(
     `/api/skills/${encodeURIComponent(name)}`,
     "PATCH",
     { enabled }
+  );
+}
+
+/* ==========================================================================
+   MCP Server 管理（Console MCP 设置页）
+   ========================================================================== */
+
+export interface McpServerItem {
+  name: string;
+  command: string;
+  args: string[];
+  env: Record<string, string>;
+  trust: "confirm" | "trusted";
+  timeoutMs?: number;
+  enabled: boolean;
+  defer: boolean;
+  state: "connected" | "error" | "disabled" | "not-started";
+  tools: string[];
+  error?: string;
+}
+
+export interface McpListResponse {
+  supported: boolean;
+  configPath?: string;
+  servers: McpServerItem[];
+  error?: string;
+}
+
+export interface McpServerPayload {
+  name?: string;
+  command: string;
+  args?: string[];
+  env?: Record<string, string>;
+  trust?: "confirm" | "trusted";
+  timeoutMs?: number | null;
+  enabled?: boolean;
+  defer?: boolean;
+}
+
+export function listMcpServers(): Promise<McpListResponse | null> {
+  return httpGet<McpListResponse>("/api/mcp");
+}
+
+export function createMcpServer(payload: McpServerPayload & { name: string }): Promise<McpServerItem | null> {
+  return httpSend<McpServerItem>("/api/mcp/servers", "POST", payload);
+}
+
+export function updateMcpServer(
+  name: string,
+  patch: Partial<McpServerPayload>
+): Promise<McpServerItem | null> {
+  return httpSend<McpServerItem>(
+    `/api/mcp/servers/${encodeURIComponent(name)}`,
+    "PATCH",
+    patch
+  );
+}
+
+export function deleteMcpServer(name: string): Promise<{ success: boolean } | null> {
+  return httpSend<{ success: boolean }>(
+    `/api/mcp/servers/${encodeURIComponent(name)}`,
+    "DELETE"
+  );
+}
+
+export function reconnectMcpServer(name: string): Promise<McpServerItem | null> {
+  return httpSend<McpServerItem>(
+    `/api/mcp/servers/${encodeURIComponent(name)}/reconnect`,
+    "POST"
   );
 }
 

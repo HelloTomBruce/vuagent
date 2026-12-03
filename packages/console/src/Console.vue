@@ -23,6 +23,7 @@ import SettingsModal from "./console/components/settings/SettingsModal.vue";
 import ModelProfilesPanel from "./console/components/settings/ModelProfilesPanel.vue";
 import InteractionPanel from "./console/components/settings/InteractionPanel.vue";
 import ToolsPanel from "./console/components/settings/ToolsPanel.vue";
+import McpPanel from "./console/components/settings/McpPanel.vue";
 import ConfigPanel from "./console/components/settings/ConfigPanel.vue";
 import type { SettingsTab } from "./console/components/settings/types";
 import TurnList from "./console/components/TurnList.vue";
@@ -45,6 +46,7 @@ import type { AttachmentSource } from "./console/composables/attachments";
 import { useApprovals } from "./console/composables/useApprovals";
 import { useConsoleToolsConfig } from "./console/composables/useConsoleToolsConfig";
 import { useConsoleSkills } from "./console/composables/useConsoleSkills";
+import { useConsoleMcp } from "./console/composables/useConsoleMcp";
 import { useChatStream } from "./console/composables/useChatStream";
 import { useModelProfiles } from "./console/composables/useModelProfiles";
 import { useSessions } from "./console/composables/useSessions";
@@ -90,6 +92,26 @@ const {
 
 // 技能目录与启停数据域（TASK-097 技能设置页）
 const { skills, skillsLoading, skillsError, fetchSkills, onToggleSkill } = useConsoleSkills();
+
+// MCP Server 动态管理数据域（变更后联动刷新工具清单）
+const {
+  mcpSupported,
+  mcpConfigPath,
+  mcpServers,
+  mcpLoading,
+  mcpSaving,
+  mcpError,
+  mcpBusyMap,
+  fetchMcpServers,
+  addMcpServer,
+  editMcpServer,
+  importMcpServers,
+  toggleMcpServer,
+  reconnectMcp,
+  removeMcpServer,
+} = useConsoleMcp({
+  onToolsChanged: () => fetchTools(),
+});
 
 /** 当前工作区名（技能面板的目录作用域提示；空 = 仅全局层） */
 const activeWorkspaceName = computed(() => ws.currentWorkspace.value?.name || "");
@@ -264,8 +286,15 @@ function openSettings(tab: SettingsTab = "models") {
   settingsTab.value = tab;
   // 技能 tab：目录跟随工作区，打开时重拉（工作区可能在弹窗外切换过）
   if (tab === "skills") void fetchSkills(activeWorkspaceId.value || undefined);
+  if (tab === "mcp") void fetchMcpServers();
   openModelSettings();
 }
+
+watch(settingsTab, (tab) => {
+  if (!isModelSettingsOpen.value) return;
+  if (tab === "skills") void fetchSkills(activeWorkspaceId.value || undefined);
+  if (tab === "mcp") void fetchMcpServers();
+});
 
 const {
   sessions,
@@ -936,6 +965,7 @@ onMounted(async () => {
   await fetchSessions();
   await fetchModelProfiles();
   void fetchTools();
+  void fetchMcpServers();
   // 技能目录（TASK-097）：跟随当前工作区拉取（project 层随工作区不同）
   void fetchSkills(activeWorkspaceId.value || undefined);
 
@@ -1604,30 +1634,65 @@ function quickFillPrompt(text: string) {
         />
       </template>
       <template #skills>
-        <VaSkillsPanel
-          :skills="skills"
-          :loading="skillsLoading"
-          :load-error="skillsError"
-          :workspace-name="activeWorkspaceName"
-          @toggle="onToggleSkill"
+        <div class="va-settings__panel va-settings__panel--skills">
+          <div class="va-settings__section">
+            <VaSkillsPanel
+              :skills="skills"
+              :loading="skillsLoading"
+              :load-error="skillsError"
+              :workspace-name="activeWorkspaceName"
+              @toggle="onToggleSkill"
+            />
+          </div>
+        </div>
+      </template>
+      <template #mcp>
+        <McpPanel
+          :supported="mcpSupported"
+          :config-path="mcpConfigPath"
+          :servers="mcpServers"
+          :loading="mcpLoading"
+          :saving="mcpSaving"
+          :load-error="mcpError"
+          :busy-map="mcpBusyMap"
+          @refresh="fetchMcpServers"
+          @add="(payload, done) => void addMcpServer(payload).then(done)"
+          @edit="(name, patch, done) => void editMcpServer(name, patch).then(done)"
+          @import="(items, done) => void importMcpServers(items).then(done)"
+          @toggle="toggleMcpServer"
+          @reconnect="reconnectMcp"
+          @remove="removeMcpServer"
         />
       </template>
       <template #execution>
-        <ConfigPanel
-          :namespace="configNs('execution')"
-          :loading="configLoading"
-          :load-error="configError"
-          @patch="(key, value) => onConfigPatch('execution', key, value)"
-          @reset="onConfigReset('execution')"
-        />
-        <!-- 成本配额（TASK-075）：finops 命名空间此前无 UI 入口，挂到执行 tab（与 429 准入同源） -->
-        <ConfigPanel
-          :namespace="configNs('finops')"
-          :loading="configLoading"
-          :load-error="configError"
-          @patch="(key, value) => onConfigPatch('finops', key, value)"
-          @reset="onConfigReset('finops')"
-        />
+        <div class="va-settings__panel va-settings__panel--config">
+          <div class="va-settings__section va-settings__section--grouped">
+            <p v-if="configError" class="va-settings__tools-error">{{ configError }}</p>
+            <p v-else-if="configLoading" class="va-settings__tools-loading">正在加载配置…</p>
+            <template v-else>
+              <div
+                v-for="nsId in ['execution', 'tools', 'finops'] as const"
+                :key="nsId"
+                class="va-settings__config-block"
+              >
+                <div class="va-settings__config-block-head">
+                  <div class="va-settings__section-title">{{ configNs(nsId)?.title ?? "" }}</div>
+                  <p class="va-console__modal-sub" style="margin-top: 2px">
+                    {{ configNs(nsId)?.description ?? "" }}；修改即时生效并由服务端持久化
+                  </p>
+                </div>
+                <ConfigPanel
+                  :namespace="configNs(nsId)"
+                  :loading="false"
+                  :load-error="''"
+                  :embedded="true"
+                  @patch="(key, value) => onConfigPatch(nsId, key, value)"
+                  @reset="onConfigReset(nsId)"
+                />
+              </div>
+            </template>
+          </div>
+        </div>
       </template>
       <template #security>
         <ConfigPanel

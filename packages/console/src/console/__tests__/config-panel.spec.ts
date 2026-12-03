@@ -251,4 +251,22 @@ describe("ConfigPanel（schema 驱动渲染）", () => {
     });
     expect(allDefault.find(".va-settings__config-reset").exists()).toBe(false);
   });
+
+  it("embedded 模式省略外层 .va-settings__section 滚动壳与命名空间标题，直接输出字段与 reset", async () => {
+    const wrapper = mount(ConfigPanel, {
+      props: {
+        namespace: fakeNamespace({ isDefault: false }),
+        loading: false,
+        loadError: "",
+        embedded: true,
+      },
+    });
+    expect(wrapper.find(".va-settings__config-embedded").exists()).toBe(true);
+    expect(wrapper.find(".va-settings__section").exists()).toBe(false);
+    expect(wrapper.find(".va-settings__section-title").exists()).toBe(false);
+    expect(wrapper.findAll(".va-settings__toggle-row").length).toBeGreaterThan(0);
+
+    await wrapper.find(".va-settings__config-reset").trigger("click");
+    expect(wrapper.emitted("reset")).toHaveLength(1);
+  });
 });

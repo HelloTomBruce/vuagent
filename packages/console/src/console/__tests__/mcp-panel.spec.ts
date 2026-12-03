@@ -1,0 +1,145 @@
+// @vitest-environment happy-dom
+import { describe, it, expect } from "vitest";
+import { mount } from "@vue/test-utils";
+import McpPanel from "../components/settings/McpPanel.vue";
+import type { McpServerItem } from "../api/client";
+
+describe("McpPanel MCP 服务管理面板", () => {
+  const sampleServers: McpServerItem[] = [
+    {
+      name: "filesystem",
+      command: "npx",
+      args: ["-y", "@modelcontextprotocol/server-filesystem", "/tmp"],
+      env: { ROOT_TOKEN: "abc-123" },
+      trust: "confirm",
+      enabled: true,
+      defer: true,
+      state: "connected",
+      tools: ["mcp__filesystem__read_file", "mcp__filesystem__list_directory"],
+    },
+    {
+      name: "broken",
+      command: "missing-bin",
+      args: [],
+      env: {},
+      trust: "trusted",
+      enabled: true,
+      defer: false,
+      state: "error",
+      tools: [],
+      error: "ENOENT missing-bin",
+    },
+  ];
+
+  function mountPanel(overrides: Partial<InstanceType<typeof McpPanel>["$props"]> = {}) {
+    return mount(McpPanel, {
+      props: {
+        supported: true,
+        configPath: "/tmp/.vuagent/config/mcp.json",
+        servers: sampleServers,
+        loading: false,
+        saving: false,
+        loadError: "",
+        busyMap: {},
+        ...overrides,
+      },
+    });
+  }
+
+  it("渲染 server 列表、状态徽标、错误摘要与可展开工具清单", async () => {
+    const wrapper = mountPanel();
+    expect(wrapper.text()).toContain("filesystem");
+    expect(wrapper.text()).toContain("已连接 · 2 个工具");
+    expect(wrapper.text()).toContain("ROOT_TOKEN");
+    expect(wrapper.text()).toContain("broken");
+    expect(wrapper.text()).toContain("连接失败");
+    expect(wrapper.text()).toContain("ENOENT missing-bin");
+
+    // 展开工具清单
+    await wrapper.find(".va-settings__mcp-tools-toggle").trigger("click");
+    expect(wrapper.text()).toContain("mcp__filesystem__read_file");
+  });
+
+  it("点击添加表单提交 emit add 载荷，编辑表单回显明文 env 并 emit edit", async () => {
+    const wrapper = mountPanel();
+
+    // 打开添加表单
+    await wrapper.find(".va-settings__mcp-toolbar .va-settings__mcp-btn--primary").trigger("click");
+    const inputs = wrapper.findAll(".va-settings__mcp-form input.va-console__input");
+    await inputs[0].setValue("github");
+    await inputs[1].setValue("npx");
+    await wrapper.find(".va-settings__mcp-textarea").setValue("-y\n@modelcontextprotocol/server-github");
+    const actionBtns = wrapper.findAll(".va-settings__mcp-form-actions button");
+    await actionBtns[1].trigger("click");
+
+    const addEmitted = wrapper.emitted("add");
+    expect(addEmitted).toHaveLength(1);
+    expect(addEmitted![0][0]).toMatchObject({
+      name: "github",
+      command: "npx",
+      args: ["-y", "@modelcontextprotocol/server-github"],
+      trust: "confirm",
+      enabled: true,
+      defer: true,
+    });
+
+    // 模拟 done(true) 关闭表单后打开编辑表单，验证明文 env 回显
+    (addEmitted![0][1] as (ok: boolean) => void)(true);
+    await wrapper.vm.$nextTick();
+
+    await wrapper.find('button[aria-label="编辑 filesystem"]').trigger("click");
+    const envInputs = wrapper.findAll(".va-settings__mcp-env-row input");
+    expect((envInputs[0].element as HTMLInputElement).value).toBe("ROOT_TOKEN");
+    expect((envInputs[1].element as HTMLInputElement).value).toBe("abc-123");
+    await envInputs[1].setValue("xyz-999");
+
+    const editBtns = wrapper.findAll(".va-settings__mcp-form-actions button");
+    await editBtns[1].trigger("click");
+    const editEmitted = wrapper.emitted("edit");
+    expect(editEmitted).toHaveLength(1);
+    expect(editEmitted![0][0]).toBe("filesystem");
+    expect(editEmitted![0][1]).toMatchObject({
+      env: { ROOT_TOKEN: "xyz-999" },
+    });
+  });
+
+  it("支持导入 mcpServers JSON 与派发启停/重连/删除事件", async () => {
+    const wrapper = mountPanel({ servers: [sampleServers[0]] });
+
+    await wrapper.find('button[aria-label="启用 filesystem"]').trigger("click");
+    expect(wrapper.emitted("toggle")).toHaveLength(1);
+
+    await wrapper.find('button[aria-label="重连 filesystem"]').trigger("click");
+    expect(wrapper.emitted("reconnect")).toHaveLength(1);
+
+    await wrapper.find('button[aria-label="删除 filesystem"]').trigger("click");
+    expect(wrapper.emitted("remove")).toHaveLength(1);
+
+    // 打开导入 JSON
+    const toolbarBtns = wrapper.findAll(".va-settings__mcp-toolbar button");
+    await toolbarBtns[1].trigger("click");
+    await wrapper
+      .find(".va-settings__mcp-textarea")
+      .setValue(
+        JSON.stringify({
+          mcpServers: {
+            sqlite: { command: "uvx", args: ["mcp-server-sqlite"], trust: "trusted" },
+          },
+        })
+      );
+    const importActions = wrapper.findAll(".va-settings__mcp-form-actions button");
+    await importActions[1].trigger("click");
+    const imported = wrapper.emitted("import");
+    expect(imported).toHaveLength(1);
+    expect(imported![0][0]).toEqual([
+      {
+        name: "sqlite",
+        command: "uvx",
+        args: ["mcp-server-sqlite"],
+        trust: "trusted",
+        enabled: true,
+        defer: true,
+      },
+    ]);
+  });
+});
