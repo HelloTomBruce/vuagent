@@ -21,6 +21,8 @@ import { createOtlpSink } from "./core/otlp-sink.js";
 import { createOtlpTraceSink } from "./core/otlp-trace-sink.js";
 import { createAdmissionPipeline } from "./core/admission.js";
 import { buildFileTree } from "./core/workspace-files.js";
+import { readGitStatus, readGitFileDiff } from "./core/git-status.js";
+import { TerminalHub, type TerminalHubLike, TerminalLimitError } from "./core/terminal-hub.js";
 import type { ModelProfileEntity, SessionEntity } from "./storage/interfaces.js";
 import { isProviderKind, toCheckpointMeta } from "./storage/interfaces.js";
 import type { ModelCapabilities, ProviderEntity, ProviderKind } from "./storage/interfaces.js";
@@ -236,6 +238,8 @@ export interface ServerOptions {
   mcpConfigPath?: string;
   /** 开放场景 UI 组件定义（由 UIComponentRegistry 管理并注册为模型工具与前端卡片契约） */
   customUIComponents?: UIComponentDefinition[];
+  /** 终端池实现覆盖（测试注入内存假实现，无需真实 pty；缺省 new TerminalHub()） */
+  terminalHub?: TerminalHubLike;
   /** 自定义 UI 注册中心（可选显式注入） */
   uiRegistry?: UIComponentRegistry;
   /**
@@ -491,6 +495,8 @@ export function createHarnessServer(options: ServerOptions = {}) {
   let pickerInFlight = false;
 
   const workspaceRepo = new WorkspaceRepository(driver);
+  // 控制台右栏「终端」tab 的 PTY 会话池（宿主 close() 时统一回收子进程）
+  const terminalHub = options.terminalHub ?? new TerminalHub();
   const sessionRepo = new SessionRepository(driver);
   // W2 拆行存储：checkpoint 独立集合（append-only 快照），读路径无论写模式都可用
   const checkpointsRepo = new CheckpointRepository(driver);
@@ -1772,6 +1778,132 @@ export function createHarnessServer(options: ServerOptions = {}) {
     }
   });
 
+  // 工作区 git 状态（只读）：porcelain 解析 + 优雅降级，供控制台右栏 Git tab
+  app.get("/api/workspaces/:id/git-status", async (c) => {
+    const ws = await workspaceRepo.get(c.req.param("id"));
+    if (!ws) return c.json({ error: "workspace not found" }, 404);
+    const result = await readGitStatus(ws.rootPath);
+    return c.json({ root: ws.rootPath, ...result });
+  });
+
+  // 单文件新旧版本（HEAD vs 工作区，只读）：Git tab 点击变更文件的 diff 弹窗数据源。
+  // path 为仓库内相对路径（服务端做越界/NUL 校验），二进制或超限时 binary=true
+  app.get("/api/workspaces/:id/git-file-diff", async (c) => {
+    const ws = await workspaceRepo.get(c.req.param("id"));
+    if (!ws) return c.json({ error: "workspace not found" }, 404);
+    const relPath = c.req.query("path") ?? "";
+    const result = await readGitFileDiff(ws.rootPath, relPath);
+    return c.json({ root: ws.rootPath, path: relPath, ...result });
+  });
+
+  /* ---------------- 工作区终端（node-pty + SSE，右栏终端 tab） ---------------- */
+
+  // 在工作区根目录创建 PTY 终端（shell/argv 固定，cwd 锁定 rootPath）
+  app.post("/api/workspaces/:id/terminal", async (c) => {
+    const ws = await workspaceRepo.get(c.req.param("id"));
+    if (!ws) return c.json({ error: "workspace not found" }, 404);
+    const body = await c.req.json<{ cols?: number; rows?: number }>().catch(() => ({}) as { cols?: number; rows?: number });
+    try {
+      const id = terminalHub.create(ws.id, ws.rootPath, body.cols, body.rows);
+      return c.json({ id, workspaceId: ws.id }, 201);
+    } catch (e) {
+      // 上限（409 语义）/ 启动失败（500 信封）
+      // 上限 → 409（类型化错误，不做 message 字符串匹配）；其余 → 500 信封
+      if (e instanceof TerminalLimitError) {
+        return c.json({ error: e.message, code: e.code }, 409);
+      }
+      const message = e instanceof Error ? e.message : "终端启动失败";
+      return c.json({ error: message, code: "TERMINAL_SPAWN_FAILED" }, 500);
+    }
+  });
+
+  // 终端输出流（SSE）：先回放环形缓冲，再实况推送；数据帧为 UTF-8 的 base64
+  // （SSE 是文本协议，base64 保证任意字节安全）；pty 退出时下发 event:exit
+  app.get("/api/terminals/:id/output", (c) => {
+    const id = c.req.param("id");
+    if (!terminalHub.snapshot(id)) return c.json({ error: "terminal not found" }, 404);
+
+    const encoder = new TextEncoder();
+    let heartbeat: ReturnType<typeof setInterval> | null = null;
+    let unsubscribe: (() => void) | null = null;
+
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        const send = (text: string) => {
+          try {
+            controller.enqueue(encoder.encode(text));
+          } catch {
+            /* 流已关：静默 */
+          }
+        };
+        const dataFrame = (chunk: string) =>
+          send(`data: ${Buffer.from(chunk, "utf8").toString("base64")}\n\n`);
+
+        // 订阅实况 → 回放缓冲 → 补退出态：同步完成，实况与回放无交错窗口
+        const sub = terminalHub.subscribe(id, (chunk: string) => {
+          if (chunk === "") {
+            const code = terminalHub.snapshot(id)?.exitCode ?? null;
+            send(`event: exit\ndata: ${JSON.stringify({ exitCode: code })}\n\n`);
+          } else {
+            dataFrame(chunk);
+          }
+        });
+        unsubscribe = sub?.unsubscribe ?? null;
+        if (sub) dataFrame(sub.replay);
+        if (sub?.exited) send(`event: exit\ndata: ${JSON.stringify({ exitCode: sub.exitCode ?? null })}\n\n`);
+
+        heartbeat = setInterval(() => send(": keepalive\n\n"), 15000);
+        c.req.raw.signal.addEventListener("abort", () => {
+          if (heartbeat) clearInterval(heartbeat);
+          unsubscribe?.();
+          try {
+            controller.close();
+          } catch {
+            /* 已关：静默 */
+          }
+        });
+      },
+      cancel() {
+        if (heartbeat) clearInterval(heartbeat);
+        unsubscribe?.();
+      },
+    });
+
+    return new Response(stream, {
+      headers: {
+        "content-type": "text/event-stream",
+        "cache-control": "no-cache",
+        connection: "keep-alive",
+      },
+    });
+  });
+
+  // 向终端写入（用户键入；xterm onData 逐段转发）
+  app.post("/api/terminals/:id/input", async (c) => {
+    const body = await c.req.json<{ data?: string }>().catch(() => null);
+    if (!body || typeof body.data !== "string" || body.data.length > 8192) {
+      return c.json({ error: "data 必须为 ≤8192 字符的字符串" }, 400);
+    }
+    const ok = terminalHub.write(c.req.param("id"), body.data);
+    return c.json({ ok }, ok ? 200 : 404);
+  });
+
+  // 调整终端尺寸（xterm fit 后调用）
+  app.post("/api/terminals/:id/resize", async (c) => {
+    const body = await c.req.json<{ cols?: number; rows?: number }>().catch(() => null);
+    if (!body || typeof body.cols !== "number" || typeof body.rows !== "number") {
+      return c.json({ error: "cols/rows 必须为数字" }, 400);
+    }
+    const ok = terminalHub.resize(c.req.param("id"), body.cols, body.rows);
+    return c.json({ ok }, ok ? 200 : 404);
+  });
+
+  // 关闭终端（tab 关闭 / 前端卸载）
+  app.delete("/api/terminals/:id", (c) => {
+    const ok = terminalHub.dispose(c.req.param("id"));
+    return c.json({ ok }, ok ? 200 : 404);
+  });
+
   /**
    * 调起操作系统原生文件夹选择器 → 直接创建工作区。
    *
@@ -2668,6 +2800,7 @@ export function createHarnessServer(options: ServerOptions = {}) {
      *  关停路径 fail-open——单个 server 关闭失败不阻断其余。 */
     close: async () => {
       await agentLoop.flushInFlightPersistence();
+      terminalHub.killAll(); // node-pty 子进程树随停机回收（fail-open）
       if (mcpHost) await mcpHost.shutdown().catch(() => {});
       const closable = driver as unknown as { close?: () => void };
       closable.close?.();
