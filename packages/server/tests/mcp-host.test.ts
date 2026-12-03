@@ -10,8 +10,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { ToolRegistry } from "../src/core/tool-registry.js";
-import { McpHostService, loadMcpConfigFile } from "../src/core/mcp-host.js";
+import { McpConfigError, McpHostService, loadMcpConfigFile } from "../src/core/mcp-host.js";
 import type { McpServerConfig } from "../src/core/mcp-host.js";
+import { createHarnessServer } from "../src/server.js";
 
 /** InMemory client 端的形状（mcp-host 只要求 start/close） */
 type FakeTransport = { start(): Promise<void>; close(): Promise<void> };
@@ -94,8 +95,8 @@ describe("McpHostService（InMemory transport）", () => {
     expect(tool?.requiresApproval).toBe(true); // trust 缺省 confirm
     expect(tool?.description).toContain("[MCP:demo]");
 
-    const res = (await tool!.execute({ toolCallId: "t1", args: {} } as never)) as { text?: string };
-    expect(res.text).toBe("mock-result:ping");
+    const res = await tool!.execute({ toolCallId: "t1", args: {} } as never);
+    expect(res).toBe("mock-result:ping");
 
     const defs = registry.toModelToolDefinitions();
     expect(defs.some((d) => d.function.name === "mcp__demo__ping")).toBe(true);
@@ -151,6 +152,51 @@ describe("McpHostService（InMemory transport）", () => {
     await host.shutdown();
   });
 
+  it("listChanged：同名工具 description/schema 变更时刷新覆盖注册", async () => {
+    const registry = new ToolRegistry();
+    const { clientTransport, server, v1Handle } = await makeLiveServer();
+    const host = new McpHostService({
+      configPath: writeConfig({ live: { command: "noop" } }),
+      register: (tool, regOpts) => registry.register(tool, regOpts),
+      unregister: (name) => registry.remove(name),
+      clientVersion: "test",
+      createTransport: () => clientTransport,
+    });
+    await host.ensureConnected();
+    expect(registry.get("mcp__live__v1")?.description).toBe("[MCP:live]");
+
+    v1Handle.update({ description: "更新后的工具描述" });
+    await server.sendToolListChanged();
+
+    for (let i = 0; i < 30 && !registry.get("mcp__live__v1")?.description.includes("更新后的工具描述"); i++) {
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    expect(registry.get("mcp__live__v1")?.description).toContain("更新后的工具描述");
+    await host.shutdown();
+  });
+
+  it("waitUntilReady：未完成连接时有界等待，超时不阻塞", async () => {
+    const registry = new ToolRegistry();
+    let releaseConnect!: () => void;
+    const host = createHostWithInMemory(writeConfig({ slow: { command: "noop" } }), registry, () => ({
+      start: () =>
+        new Promise<void>((resolve) => {
+          releaseConnect = resolve;
+        }),
+      close: async () => {},
+    }));
+    void host.ensureConnected();
+
+    const start = Date.now();
+    await host.waitUntilReady(60);
+    const elapsed = Date.now() - start;
+    expect(elapsed).toBeGreaterThanOrEqual(40);
+    expect(elapsed).toBeLessThan(1000);
+
+    releaseConnect?.();
+    await host.shutdown();
+  });
+
   it("单 server 失败不阻断其他 server（失败者状态 error，成功者正常注册）", async () => {
     const registry = new ToolRegistry();
     const goodTransport = await makeMockServer([{ name: "ok" }]);
@@ -194,6 +240,179 @@ describe("McpHostService（InMemory transport）", () => {
     await host.shutdown();
     expect(registry.get("mcp__s__x")).toBeUndefined();
     expect(registry.toModelToolDefinitions()).toHaveLength(0);
+  });
+
+  it("CRUD：addServer / listServers(明文env) / updateServer / reconnectServer / deleteServer", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-crud-"));
+    const configPath = path.join(dir, "config", "mcp.json"); // 初始文件不存在
+    const registry = new ToolRegistry();
+    const transport1 = await makeMockServer([{ name: "ping", description: "初版工具" }]);
+    const transport2 = await makeMockServer([{ name: "ping", description: "重连新版工具" }]);
+    let connectCount = 0;
+    const host = new McpHostService({
+      configPath,
+      register: (tool, regOpts) => registry.register(tool, regOpts),
+      unregister: (name) => registry.remove(name),
+      clientVersion: "test",
+      createTransport: () => {
+        connectCount += 1;
+        return connectCount === 1 ? transport1 : transport2;
+      },
+    });
+
+    // 无效名称（含 __）拒绝
+    await expect(
+      host.addServer({ name: "bad__name", command: "node" })
+    ).rejects.toBeInstanceOf(McpConfigError);
+
+    // 首次添加（即使 mcp.json 不存在也自动建目录写盘，立即连接并保留明文 env）
+    const created = await host.addServer({
+      name: "alpha",
+      command: "echo",
+      args: ["1"],
+      env: { API_TOKEN: "sec-123" },
+      trust: "trusted",
+    });
+    expect(created.name).toBe("alpha");
+    expect(created.state).toBe("connected");
+    expect(created.tools).toEqual(["mcp__alpha__ping"]);
+    expect(created.env).toEqual({ API_TOKEN: "sec-123" });
+    expect(registry.get("mcp__alpha__ping")?.description).toContain("初版工具");
+    expect(fs.existsSync(configPath)).toBe(true);
+
+    // 重复添加抛 CONFLICT
+    await expect(
+      host.addServer({ name: "alpha", command: "echo" })
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+
+    // reconnectServer 重连后刷新新版工具描述
+    const reconnected = await host.reconnectServer("alpha");
+    expect(reconnected.state).toBe("connected");
+    expect(registry.get("mcp__alpha__ping")?.description).toContain("重连新版工具");
+
+    // 更新配置（停用）→ 下架工具且保留新 env
+    const disabled = await host.updateServer("alpha", {
+      enabled: false,
+      env: { API_TOKEN: "sec-456" },
+    });
+    expect(disabled.enabled).toBe(false);
+    expect(disabled.state).toBe("disabled");
+    expect(disabled.env).toEqual({ API_TOKEN: "sec-456" });
+    expect(registry.get("mcp__alpha__ping")).toBeUndefined();
+    expect(host.listServers()).toHaveLength(1);
+
+    // 删除后 mcp.json 同步移除
+    await host.deleteServer("alpha");
+    expect(host.listServers()).toHaveLength(0);
+    expect(loadMcpConfigFile(configPath)).toEqual([]);
+  });
+
+  it("热添加后调用 waitUntilReady/ensureConnected 不会对已连接 server 重复建连或泄漏子进程", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-no-dup-"));
+    const configPath = path.join(dir, "mcp.json");
+    const registry = new ToolRegistry();
+    const t1 = await makeMockServer([{ name: "ping", description: "p1" }]);
+    let spawnCount = 0;
+    const host = new McpHostService({
+      configPath,
+      register: (tool, regOpts) => registry.register(tool, regOpts),
+      unregister: (name) => registry.remove(name),
+      clientVersion: "test",
+      createTransport: () => {
+        spawnCount += 1;
+        return t1;
+      },
+    });
+
+    await host.addServer({ name: "alpha", command: "node", trust: "trusted" });
+    expect(spawnCount).toBe(1);
+
+    await host.waitUntilReady(500);
+    await host.ensureConnected();
+    expect(spawnCount).toBe(1);
+    expect(host.listServers()[0]?.state).toBe("connected");
+    await host.shutdown();
+  });
+});
+
+describe("HTTP /api/mcp* 与 /api/tools source=mcp", () => {
+  it("未传 mcpConfigPath 时 GET /api/mcp 返回 supported=false，写接口返回 400", async () => {
+    const { app } = createHarnessServer({ dbPath: ":memory:" });
+    const res = await app.request("/api/mcp");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ supported: false, servers: [] });
+
+    const postRes = await app.request("/api/mcp/servers", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "demo", command: "echo" }),
+    });
+    expect(postRes.status).toBe(400);
+  });
+
+  it("传入 mcpConfigPath 时支持增/改/删且在 GET /api/tools 将 mcp__* 标为 source=mcp", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-http-"));
+    const configPath = path.join(dir, "mcp.json");
+    const { app, toolRegistry } = createHarnessServer({
+      dbPath: ":memory:",
+      mcpConfigPath: configPath,
+    });
+
+    // 注册一个 mcp__* 工具验证 GET /api/tools 归类
+    toolRegistry.register({
+      name: "mcp__demo__echo",
+      description: "[MCP:demo] echo",
+      parameters: { type: "object", properties: {} },
+      execute: async () => ({ text: "ok" }),
+    });
+    const toolsRes = await app.request("/api/tools");
+    expect(toolsRes.status).toBe(200);
+    const tools = (await toolsRes.json()) as Array<{ name: string; source: string }>;
+    expect(tools.find((t) => t.name === "mcp__demo__echo")?.source).toBe("mcp");
+
+    // 初始 GET /api/mcp 为空且 supported=true
+    const get1 = await app.request("/api/mcp");
+    expect(get1.status).toBe(200);
+    expect(await get1.json()).toMatchObject({ supported: true, configPath, servers: [] });
+
+    // POST 添加（禁用态免子进程启动，验证配置写入 + 明文 env 回显 + 409 冲突 + PATCH + DELETE）
+    const postRes = await app.request("/api/mcp/servers", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "github",
+        command: "npx",
+        args: ["-y", "@modelcontextprotocol/server-github"],
+        env: { GITHUB_PERSONAL_ACCESS_TOKEN: "ghp_test" },
+        enabled: false,
+      }),
+    });
+    expect(postRes.status).toBe(201);
+    const created = (await postRes.json()) as { name: string; env: Record<string, string>; state: string };
+    expect(created.name).toBe("github");
+    expect(created.env).toEqual({ GITHUB_PERSONAL_ACCESS_TOKEN: "ghp_test" });
+    expect(created.state).toBe("disabled");
+
+    const dupRes = await app.request("/api/mcp/servers", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "github", command: "npx" }),
+    });
+    expect(dupRes.status).toBe(409);
+
+    const patchRes = await app.request("/api/mcp/servers/github", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ trust: "trusted", defer: false }),
+    });
+    expect(patchRes.status).toBe(200);
+    expect(await patchRes.json()).toMatchObject({ trust: "trusted", defer: false });
+
+    const delRes = await app.request("/api/mcp/servers/github", { method: "DELETE" });
+    expect(delRes.status).toBe(200);
+
+    const get2 = (await (await app.request("/api/mcp")).json()) as { servers: unknown[] };
+    expect(get2.servers).toEqual([]);
   });
 });
 

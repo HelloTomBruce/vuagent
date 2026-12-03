@@ -42,6 +42,8 @@ export function createContextStatusTool(): HarnessTool {
     riskLevel: "low",
     requiresApproval: false,
     writesWorkspace: false,
+    category: "control",
+    deferrable: false,
     execute: async (ctx) => {
       const handle = requireHandle(ctx, "context_status");
       return {
@@ -74,6 +76,8 @@ export function createContextArchiveTool(): HarnessTool {
     riskLevel: "low",
     requiresApproval: false,
     writesWorkspace: false,
+    category: "control",
+    deferrable: false,
     execute: async (ctx) => {
       const handle = requireHandle(ctx, "context_archive");
       const args = ctx.args as {
@@ -111,6 +115,8 @@ export function createContextRecallTool(): HarnessTool {
     riskLevel: "low",
     requiresApproval: false,
     writesWorkspace: false,
+    category: "control",
+    deferrable: false,
     execute: async (ctx) => {
       const handle = requireHandle(ctx, "context_recall");
       const args = (ctx.args ?? {}) as {

@@ -242,6 +242,34 @@ export const VuagentContextToolNames = [
 export type VuagentContextToolName = (typeof VuagentContextToolNames)[number];
 
 // ==========================================
+// 13. tool_search（延迟加载工具按需激活）
+// ==========================================
+export const TOOL_SEARCH_TOOL_NAME = "tool_search";
+
+export const ToolSearchParamsSchema = Type.Object(
+  {
+    query: Type.Optional(
+      Type.String({ description: "按工具名或功能描述关键词模糊匹配并激活（与 names 可选其一或合用）" })
+    ),
+    names: Type.Optional(
+      Type.Array(Type.String(), {
+        description: "按精确工具名列表激活（来自系统提示词中的「可按需加载工具」目录）",
+      })
+    ),
+    limit: Type.Optional(
+      Type.Number({
+        minimum: 1,
+        maximum: 20,
+        description: "最多激活返回的工具数量上限（缺省 10，上限 20）",
+      })
+    ),
+  },
+  { $id: "tool_search" }
+);
+
+export type ToolSearchParams = Static<typeof ToolSearchParamsSchema>;
+
+// ==========================================
 // 系统工具 Schema 汇总表
 // ==========================================
 export const VuagentSystemToolSchemas = {
@@ -257,6 +285,7 @@ export const VuagentSystemToolSchemas = {
   context_status: ContextStatusParamsSchema,
   context_archive: ContextArchiveParamsSchema,
   context_recall: ContextRecallParamsSchema,
+  tool_search: ToolSearchParamsSchema,
 } as const;
 
 export type VuagentSystemToolName = keyof typeof VuagentSystemToolSchemas;

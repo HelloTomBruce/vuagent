@@ -19,6 +19,32 @@ export type {
 export type ToolRiskLevel = "low" | "medium" | "high";
 
 /**
+ * 工具所属域分类，用于场景 Profile 过滤与延迟加载分组
+ */
+export type ToolCategory = "system" | "web" | "control" | "ui" | "mcp" | "custom";
+
+/**
+ * 延迟加载工具摘要（用于系统提示词简洁目录与 tool_search）
+ */
+export interface DeferredToolSummary {
+  name: string;
+  description: string;
+  category?: ToolCategory;
+}
+
+/**
+ * 轮内延迟加载激活句柄（由 agent-loop 按轮构造，tool_search 消费）
+ */
+export interface ToolActivationHandle {
+  listDeferred(): DeferredToolSummary[];
+  activate(input: { query?: string; names?: string[]; limit?: number }): {
+    activated: Array<{ name: string; description: string }>;
+    alreadyActive: string[];
+    notFound: string[];
+  };
+}
+
+/**
  * 工具上下文
  */
 export interface ToolExecutionContext<T = Record<string, unknown>> {
@@ -33,6 +59,11 @@ export interface ToolExecutionContext<T = Record<string, unknown>> {
    * context.* 工具据此操作 in-flight 上下文，其余工具为 undefined（轮外 fail-closed）。
    */
   contextHandle?: ContextHandle;
+  /**
+   * 当前轮次的延迟工具激活句柄（启用 deferredLoading 时由 agent-loop 构造透传）；
+   * tool_search 工具据此按需激活未暴露完整 schema 的延迟工具。
+   */
+  toolActivationHandle?: ToolActivationHandle;
 }
 
 /**
@@ -50,6 +81,10 @@ export interface HarnessTool<T = Record<string, unknown>> {
    * 取代按工具名字符串黑名单的脆弱实现 —— 带写副作用的工具必须显式声明 true。
    */
   writesWorkspace?: boolean;
+  /** 工具所属域分类（缺省按 custom 处理） */
+  category?: ToolCategory;
+  /** 是否支持在 deferredLoading 模式下延迟加载（缺省 false） */
+  deferrable?: boolean;
   /**
    * 交互能力声明（TASK-088 协议 / TASK-089 server 透传，可选）：
    * 声明后该工具的挂起回传按信封契约（parseUIActionPayload）解析，
@@ -101,6 +136,10 @@ export interface AgentTurnRequest {
    * 仅用于 TurnEntity 落库与前端历史占位渲染，不参与请求构造。
    */
   attachments?: Array<{ name: string; kind: "image" | "file"; size: number }>;
+  /** 请求级工具白名单（仅允许列表内工具；与全局禁用、只读隐藏取交集） */
+  allowedTools?: string[];
+  /** 请求级工具黑名单（与全局禁用集取并集） */
+  disabledTools?: string[];
   /**
    * TASK-101 实验原型（VUAGENT_EXPERIMENT_RESUME=1 门控，不进默认路径）：
    * 从指定 checkpoint 快照重建历史起点续跑（resumed 归因）。语义与边界见

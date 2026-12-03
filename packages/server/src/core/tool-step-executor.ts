@@ -1,4 +1,4 @@
-import type { HarnessStreamEvent, ToolExecutionContext } from "./types.js";
+import type { HarnessStreamEvent, ToolActivationHandle, ToolExecutionContext } from "./types.js";
 import type { ToolConfigRepository } from "../storage/repositories/tool-config.repository.js";
 import type { SessionRepository } from "../storage/repositories/session.repository.js";
 import type { ToolRegistry } from "./tool-registry.js";
@@ -60,6 +60,8 @@ export interface ToolStepExecutorDeps {
   ops: OpsReporter;
   /** 当前轮的上下文操作句柄（模型自管上下文，TASK-104）；缺省 = context.* 工具轮外 fail-closed */
   contextHandle?: ContextHandle;
+  /** 当前轮的延迟工具激活句柄（启用 deferredLoading 时由 agent-loop 注入） */
+  toolActivationHandle?: ToolActivationHandle;
 }
 
 export interface ToolCallRecord {
@@ -94,6 +96,8 @@ export interface ToolStepInput {
   parallelTools?: boolean;
   /** TASK-094：单条工具结果进上下文的最大字符数（execution.maxToolResultChars）；<=0 禁用剪枝 */
   maxToolResultChars?: number;
+  /** 轮次级附加禁用工具名集合（来自 allowedTools / disabledTools） */
+  turnDisabledNames?: Set<string>;
 }
 
 /** 调用链卡片（TASK-006 持久化卡片的运行时形态） */
@@ -270,6 +274,7 @@ export async function* executeToolCallStep(
       call,
       toolDef,
       toolCfg,
+      turnDisabledNames: input.turnDisabledNames,
       workspacePermission: workspace.permission,
       mode,
       parsedArgs,
@@ -618,6 +623,7 @@ async function runSandboxExec(
     actionHub: deps.actionHub,
     abortSignal: input.runSignal,
     contextHandle: deps.contextHandle,
+    toolActivationHandle: deps.toolActivationHandle,
   };
 
   const execRes = await deps.toolRegistry.execute(

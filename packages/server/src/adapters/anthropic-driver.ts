@@ -53,25 +53,42 @@ export type AnthropicSystemParam =
   | string
   | Array<{ type: "text"; text: string; cache_control?: AnthropicCacheControl }>;
 
+/** Anthropic 工具定义形态：支持在最后一个工具末尾挂 cache_control 断点 */
+export interface AnthropicToolParam {
+  name: string;
+  description: string;
+  input_schema: Record<string, unknown>;
+  cache_control?: AnthropicCacheControl;
+}
+
 /**
- * TASK-099：在映射后的 Anthropic 请求件上布置 prompt caching 断点（auto 策略）。
+ * TASK-099 + 工具缓存扩展：在映射后的 Anthropic 请求件上布置 prompt caching 断点（auto 策略）。
  *
- * 断点位置：
- * 1. system 尾元素——字符串提升为单块数组后挂标记（Anthropic 断点只能挂内容块）；
- * 2. 倒数第 1 条消息的末位内容块；
- * 3. 倒数第 2 条消息的末位内容块。
+ * Anthropic 前缀缓存顺序为 tools → system → messages，断点优先级按前缀从前到后：
+ * 1. tools 尾元素（若传入非空 tools，锁住整段工具定义前缀）；
+ * 2. system 尾元素——字符串提升为单块数组后挂标记（Anthropic 断点只能挂内容块）；
+ * 3. 倒数第 1 条消息的末位内容块；
+ * 4. 倒数第 2 条消息的末位内容块。
  *
- * messages 就地突变（mapOpenAIMessagesToAnthropic 每次产全新对象，无共享别名）；
- * 返回 system 参数（空串原样返回，调用方跳过赋值）。超 4 断点硬闸截停
- * （默认 3 个，闸门仅为策略演进兜底）；已在块上重复标记跳过（单消息窗口去重）。
+ * 1 + 1 + 2 = 4，严格落在 ANTHROPIC_CACHE_BREAKPOINT_LIMIT（4）上限内。
+ * tools / messages 就地突变（调用方每次产全新对象，无共享别名）；
+ * 返回 system 参数（空串原样返回，调用方跳过赋值）。
  */
 export function applyPromptCaching(
   system: string,
-  messages: AnthropicMessage[]
+  messages: AnthropicMessage[],
+  tools?: AnthropicToolParam[]
 ): AnthropicSystemParam {
   let remaining = ANTHROPIC_CACHE_BREAKPOINT_LIMIT;
+  if (tools && tools.length > 0 && remaining > 0) {
+    const lastTool = tools[tools.length - 1];
+    if (lastTool && !lastTool.cache_control) {
+      lastTool.cache_control = { type: "ephemeral" };
+      remaining -= 1;
+    }
+  }
   let systemOut: AnthropicSystemParam = system;
-  if (system) {
+  if (system && remaining > 0) {
     systemOut = [{ type: "text", text: system, cache_control: { type: "ephemeral" } }];
     remaining -= 1;
   }
@@ -331,22 +348,27 @@ export class AnthropicDriver implements IModelDriver {
       if (_samplingTopP !== undefined) payload.top_p = _samplingTopP;
       if (_samplingTopK !== undefined) payload.top_k = _samplingTopK;
     }
+    const mappedTools: AnthropicToolParam[] | undefined =
+      req.tools && req.tools.length > 0
+        ? req.tools.map((t) => ({
+            name: t.function.name,
+            description: t.function.description,
+            input_schema: t.function.parameters,
+          }))
+        : undefined;
+
     if (cachingMode === "auto") {
-      // auto：system 尾 + 消息倒数窗口设断点；system 为空时消息尾部断点照常布置
-      const systemOut = applyPromptCaching(system, messages);
+      // auto：tools 尾 + system 尾 + 消息倒数窗口设断点（总数 ≤ 4）
+      const systemOut = applyPromptCaching(system, messages, mappedTools);
       if (systemOut) payload.system = systemOut;
     } else if (system) {
       // off：完全不变（请求形态与旧版逐字节一致）
       payload.system = system;
     }
 
-    if (req.tools && req.tools.length > 0) {
+    if (mappedTools) {
       // OpenAI function 风格 → Anthropic 工具定义：parameters 平移为 input_schema
-      payload.tools = req.tools.map((t) => ({
-        name: t.function.name,
-        description: t.function.description,
-        input_schema: t.function.parameters,
-      }));
+      payload.tools = mappedTools;
     }
 
     let res: Response;

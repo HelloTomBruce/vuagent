@@ -248,11 +248,13 @@ describe("AnthropicDriver 请求体映射", () => {
     });
 
     const body = JSON.parse(String(fetchImpl.captured.init?.body)) as Record<string, unknown>;
+    // TASK-099 + 工具缓存断点：默认 promptCaching=auto 时 tools 尾元素挂 cache_control
     expect(body.tools).toEqual([
       {
         name: "get_weather",
         description: "查询城市天气",
         input_schema: { type: "object", properties: { city: { type: "string" } } },
+        cache_control: { type: "ephemeral" },
       },
     ]);
   });

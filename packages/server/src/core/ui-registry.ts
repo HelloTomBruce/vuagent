@@ -49,6 +49,8 @@ export class UIComponentRegistry {
       riskLevel: "low",
       requiresApproval: false,
       writesWorkspace: false,
+      category: "ui",
+      deferrable: def.interaction ? false : true,
       // TASK-089：interaction 透传进 HarnessTool 扩展字段——执行器据此识别
       // 声明组件并走信封摘要双层结果；未声明组件（无此键）行为逐字节不变。
       ...(def.interaction ? { interaction: def.interaction } : {}),

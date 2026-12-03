@@ -303,4 +303,47 @@ describe("applyPromptCaching 纯函数边界", () => {
     expect(systemOut).toBe("");
     expect(breakpointCount(systemOut, messages as never)).toBe(1);
   });
+
+  it("tools 尾部断点：auto 模式下 1(tools)+1(system)+2(messages)=4，off 模式下零断点", async () => {
+    const tools = [
+      {
+        type: "function" as const,
+        function: { name: "t1", description: "d1", parameters: { type: "object", properties: {} } },
+      },
+      {
+        type: "function" as const,
+        function: { name: "t2", description: "d2", parameters: { type: "object", properties: {} } },
+      },
+    ];
+    const fetchAuto = anthropicSseFetch();
+    const driverAuto = new AnthropicDriver("k", "http://x", {
+      fetchImpl: fetchAuto,
+      resilience: false,
+    });
+    await collect(driverAuto, { messages: TWO_TURN_MESSAGES as never, tools });
+    const bodyAuto = bodyOf(fetchAuto.captured) as BodyShape & {
+      tools?: Array<Record<string, unknown>>;
+    };
+    expect(bodyAuto.tools).toHaveLength(2);
+    expect(bodyAuto.tools?.[0]).not.toHaveProperty("cache_control");
+    expect(bodyAuto.tools?.[1]).toHaveProperty("cache_control", { type: "ephemeral" });
+    const totalAutoBreakpoints = (
+      JSON.stringify({
+        tools: bodyAuto.tools,
+        system: bodyAuto.system,
+        messages: bodyAuto.messages,
+      }).match(/"cache_control"/g) ?? []
+    ).length;
+    expect(totalAutoBreakpoints).toBe(4);
+    expect(totalAutoBreakpoints).toBeLessThanOrEqual(ANTHROPIC_CACHE_BREAKPOINT_LIMIT);
+
+    const fetchOff = anthropicSseFetch();
+    const driverOff = new AnthropicDriver("k", "http://x", {
+      fetchImpl: fetchOff,
+      resilience: false,
+      promptCaching: "off",
+    });
+    await collect(driverOff, { messages: TWO_TURN_MESSAGES as never, tools });
+    expect(String(fetchOff.captured.init?.body)).not.toContain("cache_control");
+  });
 });

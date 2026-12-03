@@ -165,11 +165,17 @@ import {
   createContextRecallTool,
   createContextStatusTool,
 } from "./tools/system/context-tools.js";
+import { createToolSearchTool } from "./tools/system/tool-search-tool.js";
 import { createWebFetchTool } from "./tools/web/web-tools.js";
 import { createWebSearchTool, resolveSearchConfig } from "./tools/web/search-tools.js";
 import { SkillRegistry } from "./core/skill-registry.js";
 import { createSkillTool } from "./tools/system/skill-tool.js";
-import { McpHostService } from "./core/mcp-host.js";
+import {
+  McpConfigError,
+  McpHostService,
+  type McpServerInput,
+  type McpServerPatch,
+} from "./core/mcp-host.js";
 import { AllBuiltinTools } from "./tools/ui/protocol-tools.js";
 import { recoverInterruptedTurns } from "./core/recovery.js";
 import {
@@ -563,6 +569,7 @@ export function createHarnessServer(options: ServerOptions = {}) {
   toolRegistry.register(createContextStatusTool());
   toolRegistry.register(createContextArchiveTool());
   toolRegistry.register(createContextRecallTool());
+  toolRegistry.register(createToolSearchTool());
   // TASK-026：私网放行改走配置中心 security.allowPrivateFetch（env 显式设置时
   // 由 resolver 的 envLock 锁定为 env 值），运行中改档逐次执行即时生效
   toolRegistry.register(
@@ -579,20 +586,22 @@ export function createHarnessServer(options: ServerOptions = {}) {
     toolRegistry.register(createWebSearchTool(searchConfig.provider));
   }
 
-  // MCP server 接入（0.9.0 W1）：文件存在才构造；连接懒启动（fire-and-forget，
-  // 连上即 register 进 registry，definitions 每次 toModelToolDefinitions 现取——
-  // 工具稍后出现但不阻塞服务启动）。库形态不传 mcpConfigPath = 不启用 MCP。
+  // MCP server 接入（0.9.0 W1 + Console 动态管理）：
+  // 传入 mcpConfigPath 即构造 McpHostService（文件尚不存在时不报错，允许设置页首次添加时建文件）；
+  // 文件存在时连接懒启动（fire-and-forget）。库形态不传 mcpConfigPath = 不启用 MCP。
   let mcpHost: McpHostService | null = null;
-  if (options.mcpConfigPath && fs.existsSync(options.mcpConfigPath)) {
+  if (options.mcpConfigPath?.trim()) {
     mcpHost = new McpHostService({
-      configPath: options.mcpConfigPath,
-      register: (tool) => toolRegistry.register(tool),
+      configPath: options.mcpConfigPath.trim(),
+      register: (tool, regOpts) => toolRegistry.register(tool, regOpts),
       unregister: (name) => toolRegistry.remove(name),
       clientVersion: "0.9.0",
     });
-    void mcpHost.ensureConnected().catch(() => {
-      // 全体连接失败的兜底：各 server 错误已在 status 里，启动不打断
-    });
+    if (fs.existsSync(options.mcpConfigPath.trim())) {
+      void mcpHost.ensureConnected().catch(() => {
+        // 全体连接失败的兜底：各 server 错误已在 status 里，启动不打断
+      });
+    }
   }
   for (const t of AllBuiltinTools) {
     toolRegistry.register(t);
@@ -662,6 +671,7 @@ export function createHarnessServer(options: ServerOptions = {}) {
     compactor,
     configResolver,
     eventSink,
+    mcpReadyWaiter: mcpHost ? (ms) => mcpHost!.waitUntilReady(ms) : undefined,
     // TASK-052 成本记账：turn 收尾按计价表折算 USD 后落账（fail-open）
     costRecorder: async (entry) => {
       const pricing = pricingTable.priceFor(entry.model);
@@ -803,10 +813,13 @@ export function createHarnessServer(options: ServerOptions = {}) {
         const derivedApproval = t.requiresApproval === true || t.riskLevel === "high";
         const isUI = uiRegistry.get(t.name) !== undefined;
         const isCustom = customToolNames.has(t.name);
-        const source: "builtin" | "ui_component" | "custom" = isUI
+        const isMcp = t.name.startsWith("mcp__") && !isUI && !isCustom;
+        const source: "builtin" | "ui_component" | "custom" | "mcp" = isUI
           ? "ui_component"
           : isCustom
           ? "custom"
+          : isMcp
+          ? "mcp"
           : "builtin";
         return {
           name: t.name,
@@ -918,6 +931,95 @@ export function createHarnessServer(options: ServerOptions = {}) {
     await skillConfigRepo.setEnabled(name, enabled);
     skillRegistry.setDisabledNames(await skillConfigRepo.disabledNames());
     return c.json({ name, enabled });
+  });
+
+  // MCP Server 动态管理（Console MCP 设置页）：列表 / 添加 / 编辑启停 / 删除 / 重连
+  const mcpUnsupported = (c: Parameters<typeof serverError>[0]) =>
+    c.json({ error: "当前服务未启用 MCP 配置路径（未传入 mcpConfigPath）" }, 400);
+
+  const handleMcpErr = (c: Parameters<typeof serverError>[0], err: unknown) => {
+    if (err instanceof McpConfigError) {
+      const status = err.code === "NOT_FOUND" ? 404 : err.code === "CONFLICT" ? 409 : 400;
+      return c.json({ error: err.message, code: err.code }, status);
+    }
+    return serverError(c, "MCP_OPERATION_FAILED", err);
+  };
+
+  app.get("/api/mcp", (c) => {
+    if (!mcpHost) {
+      return c.json({ supported: false, servers: [] });
+    }
+    try {
+      return c.json({
+        supported: true,
+        configPath: options.mcpConfigPath?.trim(),
+        servers: mcpHost.listServers(),
+      });
+    } catch (err) {
+      return c.json({
+        supported: true,
+        configPath: options.mcpConfigPath?.trim(),
+        servers: [],
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  });
+
+  app.post("/api/mcp/servers", async (c) => {
+    if (!mcpHost) return mcpUnsupported(c);
+    const body = await c.req.json().catch(() => null);
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return c.json({ error: "body 必须是 MCP Server 配置对象" }, 400);
+    }
+    try {
+      const created = await mcpHost.addServer(body as McpServerInput);
+      return c.json(created, 201);
+    } catch (err) {
+      return handleMcpErr(c, err);
+    }
+  });
+
+  app.patch("/api/mcp/servers/:name", async (c) => {
+    if (!mcpHost) return mcpUnsupported(c);
+    const name = c.req.param("name");
+    const body = await c.req.json().catch(() => null);
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return c.json({ error: "body 必须是 MCP Server 更新对象" }, 400);
+    }
+    const allowedKeys = new Set(["command", "args", "env", "trust", "timeoutMs", "enabled", "defer"]);
+    for (const key of Object.keys(body as Record<string, unknown>)) {
+      if (!allowedKeys.has(key)) {
+        return c.json({ error: `未知字段 [${key}]` }, 400);
+      }
+    }
+    try {
+      const updated = await mcpHost.updateServer(name, body as McpServerPatch);
+      return c.json(updated);
+    } catch (err) {
+      return handleMcpErr(c, err);
+    }
+  });
+
+  app.delete("/api/mcp/servers/:name", async (c) => {
+    if (!mcpHost) return mcpUnsupported(c);
+    const name = c.req.param("name");
+    try {
+      await mcpHost.deleteServer(name);
+      return c.json({ success: true });
+    } catch (err) {
+      return handleMcpErr(c, err);
+    }
+  });
+
+  app.post("/api/mcp/servers/:name/reconnect", async (c) => {
+    if (!mcpHost) return mcpUnsupported(c);
+    const name = c.req.param("name");
+    try {
+      const view = await mcpHost.reconnectServer(name);
+      return c.json(view);
+    } catch (err) {
+      return handleMcpErr(c, err);
+    }
   });
 
   // 配置中心（TASK-024）：CONFIG_SCHEMA 驱动的分层配置。
@@ -1148,6 +1250,13 @@ export function createHarnessServer(options: ServerOptions = {}) {
     // （错误文案引导停止后重发）；body.preempt:true 顶替语义 = 中止旧轮
     // （new_task 成因）→ 等待抽干落库（上限 10s）→ 开新轮；超时仍 409。
     // claim 在 SSE Response 创建之前完成，使拒绝以正确 HTTP 状态呈现。
+    const pickToolNames = (raw: unknown): string[] | undefined =>
+      Array.isArray(raw)
+        ? raw.map((item) => String(item).trim()).filter(Boolean)
+        : undefined;
+    const allowedTools = pickToolNames(body.allowedTools);
+    const disabledTools = pickToolNames(body.disabledTools);
+
     let claim: Awaited<ReturnType<typeof executionHub.claimTurn>>;
     try {
       claim = await executionHub.claimTurn(
@@ -1160,6 +1269,8 @@ export function createHarnessServer(options: ServerOptions = {}) {
           modelOverride,
           maxSteps: body.maxSteps,
           timeoutMs: body.timeoutMs,
+          allowedTools,
+          disabledTools,
           // 能力运行时 P1：推理档位（字符串档名；合法性由 agent-loop 按能力声明裁决）
           reasoningEffort:
             typeof body.reasoningEffort === "string" ? body.reasoningEffort.trim() || undefined : undefined,

@@ -142,5 +142,32 @@ describe("ToolRegistry (Tooling & Sandbox)", () => {
     const [def] = registry.toModelToolDefinitions();
     const params = def.function.parameters as any;
     expect(params.properties.tree.items.properties.children.items.$ref).toBeUndefined();
+    expect(params.properties.tree.items.properties.children.items.properties).toEqual({});
+  });
+
+  it("should export tools in deterministic ASCII order and append activated tools at the tail", () => {
+    const registry = new ToolRegistry();
+    for (const name of ["z_tool", "a_tool", "m_tool", "b_tool"]) {
+      registry.register({
+        name,
+        description: name,
+        parameters: Type.Object({}),
+        execute: async () => ({}),
+      });
+    }
+
+    expect(registry.toModelToolDefinitions().map((d) => d.function.name)).toEqual([
+      "a_tool",
+      "b_tool",
+      "m_tool",
+      "z_tool",
+    ]);
+
+    // 动态激活的 z_tool、b_tool 按激活顺序追加在末尾，保持基础前缀顺序稳定
+    expect(
+      registry
+        .toModelToolDefinitions({ appendOrder: ["z_tool", "b_tool"] })
+        .map((d) => d.function.name)
+    ).toEqual(["a_tool", "m_tool", "z_tool", "b_tool"]);
   });
 });

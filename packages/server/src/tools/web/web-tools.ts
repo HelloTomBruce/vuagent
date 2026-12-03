@@ -109,6 +109,8 @@ export function createWebFetchTool(
     riskLevel: "medium",
     requiresApproval: false,
     writesWorkspace: false,
+    category: "web",
+    deferrable: false,
     execute: async (ctx) => {
       const rawUrl = String(ctx.args.url || "").trim();
       const allowPrivate = await resolveAllowPrivate();

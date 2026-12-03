@@ -51,17 +51,19 @@ export interface ContextBlockInfo {
 
 /** 上下文占用估算（读数 + 剩余预算，NOOA 三件套之「读数」） */
 export interface ContextEstimate {
-  /** 未投影的完整历史占用（含自动滑窗可能已裁掉的早期块） */
+  /** 未投影的完整历史占用（含自动滑窗可能已裁掉的早期块，以及当前 tools 定义占用） */
   totalTokens: number;
   /**
-   * 模型**实际收到**的请求占用（按当前预算投影一次得到，等同下一步 compact 结果）。
+   * 模型**实际收到**的请求占用（按当前预算投影一次得到 + tools 定义占用，等同下一步发往模型的请求体规模）。
    * 评审 R-4：status 原只报 totalTokens，自动滑窗裁剪后模型看到的请求更小，
    * 读数偏高会诱发无谓归档（NOOA：校准错 → 行为错）。remainingTokens 按本字段计算。
    */
   requestTokens: number;
   budgetTokens: number;
   remainingTokens: number;
-  /** 完整历史的分段估算（工具结果/历史/系统提示） */
+  /** 当前下发给模型的工具定义（tools schema）估算占用（未传入读取器或为 0 时缺省） */
+  toolDefinitionsTokens?: number;
+  /** 完整历史的分段估算（工具结果/历史/系统提示，工具定义归入 system 段） */
   parts: ContextPartEstimate[];
 }
 
@@ -184,6 +186,8 @@ export interface LiveContextHandleOptions {
   effectiveWindowTokens: number;
   /** execution.contextBudgetRatio（默认 0.85） */
   budgetRatio: number;
+  /** 读取当前步下发给模型的 tools 定义 token 开销（含 schema 体积；缺省 0） */
+  getToolDefinitionsTokens?: () => number;
   /** 所属会话（轮次锚定比对 + 归档持久化目标）；缺省空会话（轻量构造/单测） */
   session?: { id: string; turns: Array<{ prompt: string }> };
   /** 会话既有归档（跨轮/重启恢复后由 history 投影重建的 stub 与记录对齐） */
@@ -211,6 +215,7 @@ export class LiveContextHandle implements ContextHandle {
   readonly #messages: ChatMessage[];
   readonly #compactor: Pick<ContextCompactor, "estimateTokens" | "estimateParts" | "compact">;
   readonly #budgetTokens: number;
+  readonly #getToolDefinitionsTokens: () => number;
   readonly #turnPrompts: string[];
   readonly #limits: ContextArchiveLimits;
   readonly #persistArchives: (archives: ContextArchiveEntity[]) => Promise<void>;
@@ -227,6 +232,7 @@ export class LiveContextHandle implements ContextHandle {
       1,
       Math.floor(options.effectiveWindowTokens * options.budgetRatio)
     );
+    this.#getToolDefinitionsTokens = options.getToolDefinitionsTokens ?? (() => 0);
     this.#turnPrompts = options.session?.turns.map((t) => t.prompt) ?? [];
     this.#limits = { ...DEFAULT_ARCHIVE_LIMITS, ...options.limits };
     this.#persistArchives = options.persistArchives ?? (async () => {});
@@ -262,18 +268,25 @@ export class LiveContextHandle implements ContextHandle {
   }
 
   estimate(): ContextEstimate {
-    const totalTokens = this.#compactor.estimateTokens(this.#messages);
-    // 投影一次得到「模型实际收到的请求」口径（R-4）：compact 是纯投影、不改入参，
-    // 代价与 agent-loop 每步本来就要做的一次持平；context_status 属低频调用，可接受。
-    const requestTokens = this.#compactor.estimateTokens(
-      this.#compactor.compact(this.#messages, { maxTokens: this.#budgetTokens })
-    );
+    const toolDefsTokens = Math.max(0, Math.floor(this.#getToolDefinitionsTokens()));
+    const totalTokens = this.#compactor.estimateTokens(this.#messages) + toolDefsTokens;
+    // 投影一次得到「模型实际收到的请求」口径（R-4），从可用窗口扣除 tools 定义占用：
+    // compact 是纯投影、不改入参，代价与 agent-loop 每步本来就要做的一次持平；context_status 属低频调用，可接受。
+    const maxMessageBudget = Math.max(1, this.#budgetTokens - toolDefsTokens);
+    const requestTokens =
+      this.#compactor.estimateTokens(
+        this.#compactor.compact(this.#messages, { maxTokens: maxMessageBudget })
+      ) + toolDefsTokens;
     return {
       totalTokens,
       requestTokens,
       budgetTokens: this.#budgetTokens,
       remainingTokens: this.#budgetTokens - requestTokens,
-      parts: this.#compactor.estimateParts(this.#messages),
+      ...(toolDefsTokens > 0 ? { toolDefinitionsTokens: toolDefsTokens } : {}),
+      parts: this.#compactor.estimateParts(
+        this.#messages,
+        toolDefsTokens > 0 ? { toolDefinitionTokens: toolDefsTokens } : undefined
+      ),
     };
   }
 

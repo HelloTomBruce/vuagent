@@ -24,6 +24,8 @@ export interface ToolGuardContext {
   toolDef: HarnessTool | undefined;
   /** 全局工具配置（toolConfigRepo.get，可能无记录） */
   toolCfg: ToolConfigEntity | null;
+  /** 轮次级附加禁用集（来自请求级 allowedTools / disabledTools） */
+  turnDisabledNames?: Set<string>;
   workspacePermission: WorkspacePermission;
   /** 生效权限模式（轮次起点交集 ∩ 运行中会话最新档） */
   mode: EffectivePermissionMode;
@@ -47,10 +49,15 @@ export interface ToolGuardState {
   executorTimeoutMs?: number;
 }
 
-/** 守卫 1：启停仲裁——禁用即最终裁决，不进入权限链与执行 */
+/** 守卫 1：启停仲裁——禁用（全局或轮次级）即最终裁决，不进入权限链与执行 */
 const disabledGuard: Guard<ToolGuardContext, ToolGuardState> = (ctx, state): GuardVerdict => {
-  if (ctx.toolCfg && ctx.toolCfg.enabled === false) {
-    const message = `工具 [${ctx.call.name}] 已被禁用（设置 → 工具 页可重新启用）`;
+  if (
+    (ctx.toolCfg && ctx.toolCfg.enabled === false) ||
+    ctx.turnDisabledNames?.has(ctx.call.name)
+  ) {
+    const message = ctx.turnDisabledNames?.has(ctx.call.name) && !(ctx.toolCfg && ctx.toolCfg.enabled === false)
+      ? `工具 [${ctx.call.name}] 在当前轮次策略下已被禁用`
+      : `工具 [${ctx.call.name}] 已被禁用（设置 → 工具 页可重新启用）`;
     state.isError = true;
     state.errorMessage = message;
     state.executionResult = { disabled: true, reason: message };

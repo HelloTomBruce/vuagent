@@ -37,12 +37,38 @@ export function sanitizeSchemaForModel(schema: unknown): Record<string, unknown>
         record.type = "object";
       }
     }
+    // 兼容严格 JSON Schema 网关：object 节点缺少 properties（且无组合关键词或 $ref）时补齐 {}
+    if (
+      record.type === "object" &&
+      record.properties === undefined &&
+      record.$ref === undefined &&
+      record.anyOf === undefined &&
+      record.oneOf === undefined &&
+      record.allOf === undefined
+    ) {
+      record.properties = {};
+    }
     for (const key of Object.keys(record)) {
       walk(record[key]);
     }
   }
 
   walk(cloned);
+  if (
+    cloned &&
+    typeof cloned === "object" &&
+    !Array.isArray(cloned) &&
+    !(cloned as Record<string, unknown>).type &&
+    !(cloned as Record<string, unknown>).$ref &&
+    !(cloned as Record<string, unknown>).anyOf &&
+    !(cloned as Record<string, unknown>).oneOf &&
+    !(cloned as Record<string, unknown>).allOf
+  ) {
+    (cloned as Record<string, unknown>).type = "object";
+    if ((cloned as Record<string, unknown>).properties === undefined) {
+      (cloned as Record<string, unknown>).properties = {};
+    }
+  }
   return cloned;
 }
 
@@ -55,8 +81,12 @@ export class ToolRegistry {
 
   /**
    * 注册工具
+   * allowOverride=false（默认）遇到同名已注册工具时告警（MCP 增量刷新可传 true）
    */
-  register(tool: HarnessTool): this {
+  register(tool: HarnessTool, options?: { allowOverride?: boolean }): this {
+    if (this.tools.has(tool.name) && !options?.allowOverride) {
+      console.warn(`[ToolRegistry] Overwriting existing tool registration: ${tool.name}`);
+    }
     this.tools.set(tool.name, tool);
     return this;
   }
@@ -90,10 +120,13 @@ export class ToolRegistry {
    * @param hideTools 引擎侧条件隐藏的工具名集合（如 finish_task 在 finishTaskMode=off 时）；
    *      与 disabledNames 同为可见性过滤，区别在于 hideTools 是配置推导而非用户启停配置，
    *      不进入 /api/tools 的启停语义
+   * @param appendOrder 轮内动态激活工具的追加序：不在此列表中的基础工具按 name ASCII 字典序排在前面，
+   *      列表中的工具按追加顺序排在末尾，确保新激活工具不打乱既有前缀缓存顺序
    */
   toModelToolDefinitions(options?: {
     disabledNames?: Set<string>;
     hideTools?: Set<string>;
+    appendOrder?: readonly string[];
   }): Array<{
     type: "function";
     function: {
@@ -104,9 +137,24 @@ export class ToolRegistry {
   }> {
     const disabled = options?.disabledNames;
     const hidden = options?.hideTools;
+    const appendIndex = new Map<string, number>();
+    if (options?.appendOrder) {
+      options.appendOrder.forEach((name, idx) => {
+        if (!appendIndex.has(name)) appendIndex.set(name, idx);
+      });
+    }
+    const compareAscii = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
     return this.list()
       .filter((t) => !disabled || !disabled.has(t.name))
       .filter((t) => !hidden || !hidden.has(t.name))
+      .sort((a, b) => {
+        const ai = appendIndex.get(a.name);
+        const bi = appendIndex.get(b.name);
+        if (ai !== undefined && bi !== undefined) return ai - bi;
+        if (ai !== undefined) return 1;
+        if (bi !== undefined) return -1;
+        return compareAscii(a.name, b.name);
+      })
       .map((t) => ({
         type: "function",
         function: {

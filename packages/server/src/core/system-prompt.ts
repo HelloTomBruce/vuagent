@@ -223,6 +223,11 @@ export interface PromptAssemblyConfig {
    * harness（或未声明）不注入——声明与工具可见性同源，不漂移。
    */
   contextManagementMode?: "hybrid" | "model";
+  /**
+   * UI 交互结果说明块开关（默认 true）：headless/chat 等无 UI 交互工具场景下可置 false，
+   * 保持提示词声明与可见工具一致。
+   */
+  includeUiInteractionBlock?: boolean;
 }
 
 export interface BuildSystemPromptOptions {
@@ -239,6 +244,27 @@ export interface BuildSystemPromptOptions {
   skillCatalog?: SkillSummary[];
   /** 外部知识源（TASK-096）：已解析（存在性验证）的声明；空数组/缺省不注入 */
   references?: ResolvedReference[];
+  /** 延迟加载工具目录（仅 name + 简短摘要；空数组/缺省不注入） */
+  deferredTools?: Array<{ name: string; description: string }>;
+}
+
+/**
+ * 可按需加载工具目录块：仅注入极简 name + 一句话摘要，完整 JSON Schema 经 tool_search 按需加载。
+ */
+export function buildDeferredToolsBlock(
+  tools: Array<{ name: string; description: string }>
+): string {
+  if (tools.length === 0) return "";
+  const lines = tools.map((t) => {
+    const firstLine = t.description.split(/\r?\n/)[0]?.trim() ?? "";
+    const clipped = firstLine.length > 60 ? `${firstLine.slice(0, 60)}…` : firstLine;
+    return clipped ? `- \`${t.name}\`: ${clipped}` : `- \`${t.name}\``;
+  });
+  return [
+    "## 可按需加载工具（Deferred Tools）",
+    "以下工具默认未展开完整参数 Schema（节省上下文窗口）。需要其中能力时先调用 `tool_search` 激活，下一步即可直接调用：",
+    ...lines,
+  ].join("\n");
 }
 
 /** 组装完整系统提示词：身份 + 环境披露 + 权限声明 + 操作纪律 + 工作区/会话/全局自定义指令 */
@@ -264,12 +290,18 @@ export function buildSystemPrompt(opts: BuildSystemPromptOptions): string {
     parts.push(buildDisciplineBlock(disciplineStyle));
   }
 
-  // UI 交互结果说明（TASK-089）：契约性声明，恒常注入（短小、无配置项）
-  parts.push(buildUiInteractionBlock());
+  // UI 交互结果说明（TASK-089）：headless/无 UI 工具场景下可跳过，与工具可见性同源
+  if (opts.promptConfig?.includeUiInteractionBlock !== false) {
+    parts.push(buildUiInteractionBlock());
+  }
 
   // 技能目录（TASK-095）：name+description 摘要级注入，正文按需加载；空目录不注入
   const skillBlock = buildSkillCatalogBlock(opts.skillCatalog ?? []);
   if (skillBlock) parts.push(skillBlock);
+
+  // 延迟加载工具目录：启用 deferredLoading 时仅注入简洁目录，完整 Schema 经 tool_search 按需展开
+  const deferredBlock = buildDeferredToolsBlock(opts.deferredTools ?? []);
+  if (deferredBlock) parts.push(deferredBlock);
 
   // 外部知识源（TASK-096）：声明式目录引导；空/全缺失不注入
   const referenceBlock = buildReferenceBlock(opts.references ?? []);

@@ -80,6 +80,8 @@ export const GlobTool: HarnessTool = {
   riskLevel: "low",
   requiresApproval: false,
   writesWorkspace: false,
+  category: "system",
+  deferrable: false,
   execute: async (ctx) => {
     const pattern = String(ctx.args.pattern || "").trim();
     if (!pattern) throw new Error("pattern 不能为空");
@@ -123,6 +125,8 @@ export const GrepTool: HarnessTool = {
   riskLevel: "low",
   requiresApproval: false,
   writesWorkspace: false,
+  category: "system",
+  deferrable: false,
   execute: async (ctx) => {
     const pattern = String(ctx.args.pattern ?? "");
     if (!pattern) throw new Error("pattern 不能为空");

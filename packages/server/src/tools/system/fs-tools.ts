@@ -35,6 +35,8 @@ export const FsReadTool: HarnessTool = {
   riskLevel: "low",
   requiresApproval: false,
   writesWorkspace: false,
+  category: "system",
+  deferrable: false,
   execute: async (ctx) => {
     const rawPath = String(ctx.args.filePath || "");
     const safePath = resolveInWorkspace(ctx.workspace.rootPath, rawPath);
@@ -83,6 +85,8 @@ export const FsWriteTool: HarnessTool = {
   riskLevel: "medium",
   requiresApproval: false,
   writesWorkspace: true,
+  category: "system",
+  deferrable: false,
   execute: async (ctx) => {
     const rawPath = String(ctx.args.filePath || "");
     const safePath = resolveInWorkspace(ctx.workspace.rootPath, rawPath);
@@ -113,6 +117,8 @@ export const FsEditTool: HarnessTool = {
   riskLevel: "medium",
   requiresApproval: false,
   writesWorkspace: true,
+  category: "system",
+  deferrable: false,
   execute: async (ctx) => {
     const rawPath = String(ctx.args.filePath || "");
     const safePath = resolveInWorkspace(ctx.workspace.rootPath, rawPath);

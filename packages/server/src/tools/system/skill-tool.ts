@@ -23,6 +23,8 @@ export function createSkillTool(registry: SkillRegistry): HarnessTool {
     riskLevel: "low",
     requiresApproval: false,
     writesWorkspace: false,
+    category: "control",
+    deferrable: false,
     execute: async (ctx) => {
       const name = String(ctx.args.name ?? "").trim();
       if (!name) throw new Error("name 不能为空");

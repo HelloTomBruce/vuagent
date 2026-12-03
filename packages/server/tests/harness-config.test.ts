@@ -52,9 +52,14 @@ describe("CONFIG_SCHEMA 描述表", () => {
       const keys = ns.fields.map((f) => f.key);
       expect(new Set(keys).size).toBe(keys.length);
       expect(ns.title.trim()).not.toBe("");
+      const forbidden = /\bTASK-\d+\b|docs\/design\/|评审\s*[A-Z]-\d+/i;
+      expect(ns.title).not.toMatch(forbidden);
+      expect(ns.description ?? "").not.toMatch(forbidden);
       for (const f of ns.fields) {
         expect(f.title.trim()).not.toBe("");
         expect(f.description.trim()).not.toBe("");
+        expect(f.title).not.toMatch(forbidden);
+        expect(f.description).not.toMatch(forbidden);
       }
     }
   });

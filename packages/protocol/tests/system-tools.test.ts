@@ -8,7 +8,7 @@ import {
 } from "../src/index.js";
 
 describe("系统工具入参 Schema（TASK-055 契约收口）", () => {
-  it("注册表覆盖 12 个系统工具（含 finish_task、skill 与 context.* 三件套）", () => {
+  it("注册表覆盖 13 个系统工具（含 finish_task、skill、tool_search 与 context.* 三件套）", () => {
     expect(Object.keys(VuagentSystemToolSchemas).sort()).toEqual(
       [
         "bash_run",
@@ -19,6 +19,7 @@ describe("系统工具入参 Schema（TASK-055 契约收口）", () => {
         "glob",
         "grep",
         "skill",
+        "tool_search",
         "web_fetch",
         "context_status",
         "context_archive",
@@ -55,6 +56,8 @@ describe("系统工具入参 Schema（TASK-055 契约收口）", () => {
     ["context_archive", { startBlock: 0, endBlock: 2, summary: "折叠要点", tags: ["setup"] }],
     ["context_recall", { tag: "setup" }],
     ["context_recall", { keyword: "登录", full: true, offset: 0, limit: 20 }],
+    ["tool_search", { query: "deploy" }],
+    ["tool_search", { names: ["ui_deploy_status"], limit: 5 }],
   ] as const)("合法入参: %s %o 通过", (name, args) => {
     expect(Value.Check(VuagentSystemToolSchemas[name], args)).toBe(true);
   });
@@ -76,6 +79,8 @@ describe("系统工具入参 Schema（TASK-055 契约收口）", () => {
     ["context_archive", { startBlock: 0, endBlock: 2, summary: "", tags: [] }], // 空摘要 + 空 tags
     ["context_archive", { startBlock: 0, endBlock: 2, summary: "s", tags: ["Bad_Tag!"] }], // 标签非法字符
     ["context_recall", { tag: 42 }], // tag 类型错
+    ["tool_search", { limit: 0 }], // limit 低于下限 1
+    ["tool_search", { names: "not-array" }], // names 非数组
   ] as const)("非法入参: %s %o 被拒绝", (name, args) => {
     expect(Value.Check(VuagentSystemToolSchemas[name], args)).toBe(false);
   });

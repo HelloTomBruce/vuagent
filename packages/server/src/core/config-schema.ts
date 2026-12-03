@@ -104,20 +104,30 @@ export const CONFIG_SCHEMA: ConfigNamespaceSchema[] = [
       },
       {
         key: "maxToolResultChars",
-        title: "工具结果截断长度",
-        description: "单条工具执行结果注入上下文的最大字符数，超出截断",
+        title: "历史工具结果截断长度",
+        description: "上下文压缩裁剪早期历史轮次时，单条历史工具结果保留的最大字符数（默认 2000）",
         type: "number",
         default: 2_000,
         min: 200,
-        max: 30_000,
+        max: 100_000,
+      },
+      {
+        key: "liveToolResultMaxChars",
+        title: "单步工具结果即时上限",
+        description:
+          "当前步工具执行结果刚进入上下文时的即时 head+tail 剪枝上限（默认 30000，放宽上限至 100000；0 = 不剪枝；早期历史仍按「历史工具结果截断长度」收窄）",
+        type: "number",
+        default: 30_000,
+        min: 0,
+        max: 100_000,
       },
       {
         key: "contextManagementMode",
         title: "上下文管理模式",
         description:
           "hybrid = 模型可通过 context_status 等工具自主观察/归档上下文，框架滑窗兜底不变；" +
-          "model = 仅模型自管（实验口径，框架仅在溢出时兜底）；harness = 仅框架规则" +
-          "（context.* 工具对模型隐藏）。详见 docs/design/model-managed-context-implementation-plan.md",
+          "model = 仅模型自管（框架仅在溢出时兜底）；harness = 仅框架规则" +
+          "（context.* 工具对模型隐藏）",
         type: "select",
         default: "hybrid",
         options: [
@@ -131,7 +141,7 @@ export const CONFIG_SCHEMA: ConfigNamespaceSchema[] = [
         title: "混合模式压缩水位",
         description:
           "hybrid 模式下框架滑动窗口的触发水位（相对模型窗口）：抬高它可给模型更大的自主归档区间，" +
-          "避免框架滑窗先把模型想归档的早期块裁掉（评审 O-1）。harness 模式仍用「上下文预算比例」；" +
+          "避免框架滑窗先把模型想归档的早期块裁掉。harness 模式仍用「上下文预算比例」；" +
           "model 模式不跑滑窗（仅 provider 溢出时自愈）",
         type: "number",
         default: 0.95,
@@ -144,7 +154,7 @@ export const CONFIG_SCHEMA: ConfigNamespaceSchema[] = [
         title: "上下文压力警告水位",
         description:
           "相对模型窗口的占用比例，超过后向模型注入一次归档建议提示" +
-          "（仅 hybrid/model 模式生效；NOOA context anxiety 对策三件套之一）",
+          "（仅 hybrid/model 模式生效）",
         type: "number",
         default: 0.75,
         min: 0.5,
@@ -182,7 +192,7 @@ export const CONFIG_SCHEMA: ConfigNamespaceSchema[] = [
         key: "contextArchiveMaxOriginalBytes",
         title: "归档原文体积上限",
         description:
-          "单次归档原文序列化后的字节上限，超限拒绝（session 文档体积防护，TASK-083 前车之鉴）",
+          "单次归档原文序列化后的字节上限，超限拒绝（防止单条归档导致会话文档过大）",
         type: "number",
         default: 204_800,
         min: 1_024,
@@ -192,8 +202,8 @@ export const CONFIG_SCHEMA: ConfigNamespaceSchema[] = [
         key: "turnTimeoutMs",
         title: "单轮执行超时（毫秒）",
         description:
-          "整轮执行的看门狗上限：超时自动中止并保留已完成进度（TASK-048 新增能力，" +
-          "此前轮次可因模型流停滞永久挂起）。请求级 timeoutMs 可逐请求覆盖（同样受钳制）；" +
+          "整轮执行的看门狗上限：超时自动中止并保留已完成进度，避免流停滞导致轮次永久挂起。" +
+          "请求级 timeoutMs 可逐请求覆盖（同样受钳制）；" +
           "0 = 禁用看门狗（无步数上限的长时间任务配套，流停滞挂起风险自担）",
         type: "number",
         default: 600_000,
@@ -204,7 +214,7 @@ export const CONFIG_SCHEMA: ConfigNamespaceSchema[] = [
         key: "maxConcurrentTurns",
         title: "全局并发轮次上限",
         description:
-          "同时处于 running 状态的轮次数上限（TASK-052 并发准入）：0 = 不限；" +
+          "同时处于 running 状态的轮次数上限：0 = 不限；" +
           "超限时新请求 429 拒绝（运行中改档即时生效）",
         type: "number",
         default: 0,
@@ -316,8 +326,8 @@ export const CONFIG_SCHEMA: ConfigNamespaceSchema[] = [
   },
   {
     id: "tools",
-    title: "工具",
-    description: "工具执行策略；per-tool 覆盖（启停/超时/审批）在「工具」页按工具配置",
+    title: "工具策略",
+    description: "全局工具执行与延迟加载策略；单个工具启停请前往「工具」页配置",
     fields: [
       {
         key: "bashTimeoutCeilingMs",
@@ -345,6 +355,31 @@ export const CONFIG_SCHEMA: ConfigNamespaceSchema[] = [
         ],
         risk: "high",
         envLock: "VUAGENT_BASH_ENV_POLICY",
+      },
+      {
+        key: "deferredLoadingMode",
+        title: "工具延迟加载模式",
+        description:
+          "减少大量低频 UI/MCP 工具的 Schema Token 占用：" +
+          "off=关闭（默认，全量直接注入）；auto=可见工具超过阈值时按需经 tool_search 激活；" +
+          "always=始终对可延迟工具启用按需加载",
+        type: "select",
+        default: "off",
+        options: [
+          { value: "off", label: "off（关闭，全量注入）" },
+          { value: "auto", label: "auto（超阈值按需加载）" },
+          { value: "always", label: "always（始终按需加载）" },
+        ],
+      },
+      {
+        key: "deferredToolThreshold",
+        title: "延迟加载工具数阈值",
+        description:
+          "deferredLoadingMode=auto 时，过滤后可见工具总数大于该值才触发延迟加载（默认 20）",
+        type: "number",
+        default: 20,
+        min: 1,
+        max: 200,
       },
     ],
   },
@@ -381,7 +416,7 @@ export const CONFIG_SCHEMA: ConfigNamespaceSchema[] = [
     id: "references",
     title: "外部知识源",
     description:
-      "声明式知识源（TASK-096）：命名的本地目录 + 使用引导；description 进系统提示词引导模型何时检索，检索复用 glob/grep/fs_read（零新工具）",
+      "声明式知识源：命名的本地目录 + 使用引导；description 进系统提示词引导模型何时检索，检索复用 glob/grep/fs_read",
     fields: [
       {
         key: "declarations",
@@ -400,7 +435,7 @@ export const CONFIG_SCHEMA: ConfigNamespaceSchema[] = [
   {
     id: "finops",
     title: "成本配额",
-    description: "滚动窗口 Token/费用配额准入（TASK-052）；0 = 不限，缺省全关保持向后兼容",
+    description: "滚动窗口 Token/费用配额准入；0 = 不限，缺省全关保持向后兼容",
     fields: [
       {
         key: "windowTokenLimit",

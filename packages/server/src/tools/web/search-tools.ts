@@ -145,6 +145,8 @@ export function createWebSearchTool(provider: SearchProvider): HarnessTool {
     riskLevel: "low",
     requiresApproval: false,
     writesWorkspace: false,
+    category: "web",
+    deferrable: false,
     execute: async (ctx) => {
       const query = String(ctx.args?.query || "").trim();
       if (!query) {

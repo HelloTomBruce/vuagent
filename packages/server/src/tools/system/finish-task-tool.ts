@@ -19,6 +19,8 @@ export const FinishTaskTool: HarnessTool = {
   riskLevel: "low",
   requiresApproval: false,
   writesWorkspace: false,
+  category: "control",
+  deferrable: false,
   execute: async (ctx) => {
     const args = (ctx.args ?? {}) as { summary?: string; deliverables?: unknown };
     return {

@@ -43,6 +43,8 @@ export const UIApprovalCardTool: HarnessTool = {
   riskLevel: "high",
   requiresApproval: true,
   writesWorkspace: false, // 纯渲染契约工具，无工作区副作用
+  category: "ui",
+  deferrable: false,
   // TASK-089：L1 决策型交互声明（设计文档 §2）——回传按信封契约解析，
   // 批准路径的工具结果走「语义摘要 + JSON 附录」双层 content。
   interaction: { level: "L1", timeoutMeaning: "deny" },
@@ -79,6 +81,8 @@ export const UIFormTool: HarnessTool = {
   riskLevel: "low",
   requiresApproval: false,
   writesWorkspace: false, // 纯渲染契约工具，无工作区副作用
+  category: "ui",
+  deferrable: false,
   interaction: {
     level: "L2",
     timeoutMeaning: "cancel",
@@ -101,6 +105,8 @@ export const UICodeDiffTool: HarnessTool = {
   riskLevel: "low",
   requiresApproval: false,
   writesWorkspace: false,
+  category: "ui",
+  deferrable: false,
   execute: async (ctx) => {
     return {
       rendered: true,
@@ -117,6 +123,8 @@ export const UIMetricChartTool: HarnessTool = {
   riskLevel: "low",
   requiresApproval: false,
   writesWorkspace: false,
+  category: "ui",
+  deferrable: true,
   execute: async (ctx) => {
     return {
       rendered: true,
@@ -133,6 +141,8 @@ export const UIAgentPlanTool: HarnessTool = {
   riskLevel: "low",
   requiresApproval: false,
   writesWorkspace: false,
+  category: "ui",
+  deferrable: false,
   /**
    * Phase 3（L3 patch 运行时，设计文档 §2/§8）：collaborative 协作声明——
    * interaction 恒为 L3，但挂起由模型入参 collaborative 驱动（执行器识别
@@ -162,6 +172,8 @@ export const UIFileTreeTool: HarnessTool = {
   riskLevel: "low",
   requiresApproval: false,
   writesWorkspace: false,
+  category: "ui",
+  deferrable: true,
   execute: async (ctx) => {
     return {
       rendered: true,
@@ -178,6 +190,8 @@ export const UITrajectoryTool: HarnessTool = {
   riskLevel: "low",
   requiresApproval: false,
   writesWorkspace: false,
+  category: "ui",
+  deferrable: true,
   execute: async (ctx) => {
     return {
       rendered: true,
@@ -194,6 +208,8 @@ export const UITaskBoardTool: HarnessTool = {
   riskLevel: "low",
   requiresApproval: false,
   writesWorkspace: false, // 纯渲染契约工具，无工作区副作用
+  category: "ui",
+  deferrable: true,
   execute: async (ctx) => {
     return {
       rendered: true,
@@ -210,6 +226,8 @@ export const UIChangeSummaryTool: HarnessTool = {
   riskLevel: "low",
   requiresApproval: false,
   writesWorkspace: false,
+  category: "ui",
+  deferrable: true,
   execute: async (ctx) => {
     return {
       rendered: true,
@@ -226,6 +244,8 @@ export const UICommentThreadTool: HarnessTool = {
   riskLevel: "low",
   requiresApproval: false,
   writesWorkspace: false,
+  category: "ui",
+  deferrable: true,
   execute: async (ctx) => {
     return {
       rendered: true,
@@ -242,6 +262,8 @@ export const UIAiAnswerTool: HarnessTool = {
   riskLevel: "low",
   requiresApproval: false,
   writesWorkspace: false,
+  category: "ui",
+  deferrable: false,
   execute: async (ctx) => {
     return {
       rendered: true,
@@ -268,6 +290,8 @@ export const UIOptionPickerTool: HarnessTool = {
   riskLevel: "low",
   requiresApproval: false,
   writesWorkspace: false,
+  category: "ui",
+  deferrable: false,
   interaction: {
     level: "L2",
     timeoutMeaning: "cancel",
@@ -296,6 +320,8 @@ export const UIWizardTool: HarnessTool = {
   riskLevel: "low",
   requiresApproval: false,
   writesWorkspace: false,
+  category: "ui",
+  deferrable: true,
   interaction: {
     level: "L2",
     timeoutMeaning: "cancel",
@@ -322,6 +348,8 @@ export const UIDataTableTool: HarnessTool = {
   riskLevel: "low",
   requiresApproval: false,
   writesWorkspace: false,
+  category: "ui",
+  deferrable: true,
   interaction: {
     level: "L2",
     timeoutMeaning: "cancel",

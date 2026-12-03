@@ -1,4 +1,8 @@
-import type { HarnessStreamEvent, AgentTurnRequest } from "./types.js";
+import type {
+  HarnessStreamEvent,
+  AgentTurnRequest,
+  ToolActivationHandle,
+} from "./types.js";
 import type { WorkspaceRepository } from "../storage/repositories/workspace.repository.js";
 import type { SessionRepository } from "../storage/repositories/session.repository.js";
 import type { CheckpointRepository } from "../storage/repositories/checkpoint.repository.js";
@@ -48,7 +52,7 @@ import { TurnPersistence } from "./turn-persistence.js";
 import { buildHistoryMessages, SLASH_SKILL_INJECTION_PREFIX, CONTEXT_PRESSURE_PREFIX } from "./history-builder.js";
 import { executeToolCallStep } from "./tool-step-executor.js";
 import { LiveContextHandle, resolveEffectiveBudgetRatio } from "./context-handle.js";
-import { VuagentContextToolNames } from "@vuagent/protocol";
+import { VuagentContextToolNames, TOOL_SEARCH_TOOL_NAME } from "@vuagent/protocol";
 
 /** 整轮看门狗超时钳制边界（TASK-048）：请求级覆盖同样受钳 */
 const TURN_TIMEOUT_MIN_MS = 30_000;
@@ -112,6 +116,8 @@ export interface AgentLoopServices {
   costRecorder?: CostRecorder;
   /** 技能注册中心（TASK-095）：缺省不注入 skill 能力（目录块不出现） */
   skillRegistry?: SkillRegistry;
+  /** MCP 首连有界等待钩子：开轮前最多等待指定毫秒，避免冷启动首轮丢失 MCP 工具 */
+  mcpReadyWaiter?: (timeoutMs: number) => Promise<void>;
 }
 
 /**
@@ -173,8 +179,10 @@ export class AgentLoop {
     // 单轮 token 预算熔断（0 = 不限）：计费口径跨步累计，超限自动中止保留进度；
     // 请求级 maxRunTokens 覆盖优先（评测 runner 成本硬闸，对齐 maxSteps/timeoutMs 先例）
     const maxRunTokens = req.maxRunTokens ?? (execCfg.maxRunTokens as number);
-    // TASK-094：单条工具结果进上下文的最大字符数（即时剪枝 + 压缩历史截断共用口径）
+    // 历史压缩时单条工具结果截断长度（ContextCompactor 早期历史收窄口径）
     const maxToolResultChars = execCfg.maxToolResultChars as number;
+    // 当前步即时剪枝上限（独立配置项，默认 30000，上限 100000；0 = 不剪枝）
+    const liveToolResultMaxChars = execCfg.liveToolResultMaxChars as number;
     // 降级链备用档案 id（逗号分隔，按序尝试）
     const modelFallbackIdsCfg = String(execCfg.modelFallbackIds ?? "");
     // TASK-048 整轮看门狗：解析链 请求级 req.timeoutMs > 配置中心 execution.turnTimeoutMs > 内置默认；
@@ -202,11 +210,22 @@ export class AgentLoop {
       maxToolResultChars,
     });
 
-    // TASK-026：工具策略命名空间（bash 超时全局封顶）同样每轮解析一次
+    // TASK-026：工具策略命名空间（bash 超时全局封顶 + 延迟加载）同样每轮解析一次
     const toolsCfg =
       (await this.services.configResolver?.resolve("tools")) ??
       defaultNamespaceValues(TOOLS_NS);
     const bashTimeoutCeilingMs = toolsCfg.bashTimeoutCeilingMs as number;
+    const deferredModeRaw = toolsCfg.deferredLoadingMode as string;
+    const deferredLoadingMode: "off" | "auto" | "always" =
+      deferredModeRaw === "auto" || deferredModeRaw === "always" ? deferredModeRaw : "off";
+    const thresholdRaw = Number(toolsCfg.deferredToolThreshold);
+    const deferredToolThreshold =
+      Number.isFinite(thresholdRaw) && thresholdRaw >= 1 ? Math.round(thresholdRaw) : 20;
+
+    // 冷启动有界等待 MCP 连接完成，避免首轮请求因异步握手未完成而丢失 MCP 工具（超时不阻塞）
+    if (this.services.mcpReadyWaiter) {
+      await this.services.mcpReadyWaiter(1_500).catch(() => {});
+    }
 
     // TASK-027：提示词组装命名空间（全局自定义指令 + 环境块/权限块开关），
     // 每轮解析一次，运行中改配置下一轮生效（与执行/工具层同口径）
@@ -334,6 +353,148 @@ export class AgentLoop {
       return resolveReferences(decls, workspace.rootPath);
     })();
 
+    // 轮次级工具可见性快照（保前缀缓存：全局禁用集在轮次起点拍照，轮内保持 tools 列表稳定；
+    // 运行中管理员新禁用的工具由 tool-guards 的 disabledGuard 在执行期实时拦截，下一轮再从列表移除）。
+    const globalDisabledAtStart = await this.services.toolConfigRepo.disabledNames();
+    const turnExtraDisabled = new Set<string>();
+    const reqDisabledSet = new Set(
+      Array.isArray(req.disabledTools)
+        ? req.disabledTools.map((s) => String(s).trim()).filter(Boolean)
+        : []
+    );
+    const reqAllowedSet = Array.isArray(req.allowedTools)
+      ? new Set(req.allowedTools.map((s) => String(s).trim()).filter(Boolean))
+      : null;
+
+    // 引擎条件隐藏集：finish_task（off 时）、context.*（harness 模式）、以及 read-only 模式下的写工具
+    const baseHideToolNames = new Set<string>();
+    if (finishTaskMode === "off") baseHideToolNames.add(FINISH_TASK_TOOL_NAME);
+    if (contextManagementMode === "harness") {
+      for (const name of VuagentContextToolNames) baseHideToolNames.add(name);
+    }
+    const isReadOnlyTurn =
+      effectiveMode === "read-only" || workspace.permission === "read-only";
+
+    for (const t of this.services.toolRegistry.list()) {
+      if (t.name === TOOL_SEARCH_TOOL_NAME) continue;
+      if (isReadOnlyTurn && t.writesWorkspace === true) {
+        // read-only 下向模型隐藏写工具，同时保留执行期 readOnlyModeGate / workspaceReadOnlyGate 兜底
+        baseHideToolNames.add(t.name);
+      }
+      if (reqDisabledSet.has(t.name)) {
+        turnExtraDisabled.add(t.name);
+        continue;
+      }
+      if (reqAllowedSet && !reqAllowedSet.has(t.name)) {
+        // 若处于 enforced 终态模式，保留 finish_task 避免死锁
+        if (!(finishTaskMode === "enforced" && t.name === FINISH_TASK_TOOL_NAME)) {
+          turnExtraDisabled.add(t.name);
+        }
+      }
+    }
+
+    const snapshotDisabledNames = new Set<string>([
+      ...globalDisabledAtStart,
+      ...turnExtraDisabled,
+    ]);
+
+    const visibleCandidates = this.services.toolRegistry
+      .list()
+      .filter(
+        (t) =>
+          t.name !== TOOL_SEARCH_TOOL_NAME &&
+          !snapshotDisabledNames.has(t.name) &&
+          !baseHideToolNames.has(t.name)
+      );
+
+    const hasToolSearchRegistered =
+      this.services.toolRegistry.get(TOOL_SEARCH_TOOL_NAME) !== undefined &&
+      !globalDisabledAtStart.has(TOOL_SEARCH_TOOL_NAME) &&
+      !reqDisabledSet.has(TOOL_SEARCH_TOOL_NAME);
+    const deferrableCandidates = visibleCandidates
+      .filter((t) => t.deferrable === true)
+      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    const shouldDeferTools =
+      hasToolSearchRegistered &&
+      deferrableCandidates.length > 0 &&
+      (deferredLoadingMode === "always" ||
+        (deferredLoadingMode === "auto" &&
+          visibleCandidates.length > deferredToolThreshold));
+    if (!shouldDeferTools) {
+      baseHideToolNames.add(TOOL_SEARCH_TOOL_NAME);
+    }
+
+    const deferredToolByName = new Map(deferrableCandidates.map((t) => [t.name, t]));
+    const activatedDeferredSet = new Set<string>();
+    const activatedDeferredOrder: string[] = [];
+    const activeNonDeferredSet = new Set(
+      visibleCandidates.filter((t) => !deferredToolByName.has(t.name)).map((t) => t.name)
+    );
+    const toolActivationHandle: ToolActivationHandle | undefined = shouldDeferTools
+      ? {
+          listDeferred: () =>
+            deferrableCandidates
+              .filter((t) => !activatedDeferredSet.has(t.name))
+              .map((t) => ({
+                name: t.name,
+                description: t.description,
+                category: t.category,
+              })),
+          activate: ({ query, names, limit = 10 }) => {
+            const cap = Math.min(20, Math.max(1, Math.floor(limit)));
+            const activated: Array<{ name: string; description: string }> = [];
+            const alreadyActive: string[] = [];
+            const notFound: string[] = [];
+            const picked = new Set<string>();
+
+            const tryActivate = (toolName: string): void => {
+              if (picked.has(toolName)) return;
+              if (activatedDeferredSet.has(toolName) || activeNonDeferredSet.has(toolName)) {
+                picked.add(toolName);
+                alreadyActive.push(toolName);
+                return;
+              }
+              const def = deferredToolByName.get(toolName);
+              if (!def) {
+                notFound.push(toolName);
+                return;
+              }
+              if (activated.length >= cap) return;
+              picked.add(toolName);
+              activatedDeferredSet.add(toolName);
+              activatedDeferredOrder.push(toolName);
+              activated.push({ name: def.name, description: def.description });
+            };
+
+            if (Array.isArray(names)) {
+              for (const n of names) tryActivate(n);
+            }
+            const kw = query?.trim().toLowerCase();
+            if (kw && activated.length < cap) {
+              for (const def of deferrableCandidates) {
+                if (activated.length >= cap) break;
+                if (picked.has(def.name)) continue;
+                const hay = `${def.name}\n${def.description}`.toLowerCase();
+                if (!hay.includes(kw)) continue;
+                if (activatedDeferredSet.has(def.name)) {
+                  alreadyActive.push(def.name);
+                  continue;
+                }
+                picked.add(def.name);
+                activatedDeferredSet.add(def.name);
+                activatedDeferredOrder.push(def.name);
+                activated.push({ name: def.name, description: def.description });
+              }
+            }
+            return { activated, alreadyActive, notFound };
+          },
+        }
+      : undefined;
+
+    const hasVisibleUiTools = visibleCandidates.some(
+      (t) => t.category === "ui" || t.name.startsWith("ui_")
+    );
+
     messages.push({
       role: "system",
       content: buildSystemPrompt({
@@ -342,6 +503,9 @@ export class AgentLoop {
         sessionSystemContext: session.systemContext,
         skillCatalog,
         references: referencesResolved,
+        deferredTools: shouldDeferTools
+          ? deferrableCandidates.map((t) => ({ name: t.name, description: t.description }))
+          : [],
         promptConfig: {
           customInstructions: promptCfg.customInstructions as string,
           includeEnvironmentBlock: promptCfg.includeEnvironmentBlock as boolean,
@@ -350,6 +514,7 @@ export class AgentLoop {
           // 上下文自管教学块与工具可见性同源：harness 模式工具隐藏、教学块不注入
           contextManagementMode:
             contextManagementMode === "harness" ? undefined : contextManagementMode,
+          includeUiInteractionBlock: hasVisibleUiTools,
         },
       }),
     });
@@ -464,11 +629,13 @@ export class AgentLoop {
       contextBudgetRatio,
       hybridCompactRatio: contextHybridCompactRatio,
     });
+    let currentStepToolDefsTokens = 0;
     const contextHandle = new LiveContextHandle({
       messages,
       compactor: this.compactor,
       effectiveWindowTokens: effectiveContextWindow,
       budgetRatio: effectiveBudgetRatio,
+      getToolDefinitionsTokens: () => currentStepToolDefsTokens,
       session: { id: session.id, turns: session.turns },
       initialArchives: session.archives,
       limits: {
@@ -689,7 +856,27 @@ export class AgentLoop {
         }
 
         currentStep++;
-        // 模型自管上下文 · 压力警告（TASK-104）：占用超过 contextPressureWarnRatio 水位时
+
+        // 先构造本步的 toolsDefinition（保前缀缓存：基础集合用轮次起点快照 + 字典序，
+        // 轮内经 tool_search 新激活的工具追加在末尾），再据此计算工具定义 Token 开销并扣除预算
+        const stepHideToolNames = new Set(baseHideToolNames);
+        if (shouldDeferTools) {
+          for (const deferredName of deferredToolByName.keys()) {
+            if (!activatedDeferredSet.has(deferredName)) {
+              stepHideToolNames.add(deferredName);
+            }
+          }
+        }
+        const toolsDefinition = this.services.toolRegistry.toModelToolDefinitions({
+          disabledNames: snapshotDisabledNames,
+          hideTools: stepHideToolNames.size > 0 ? stepHideToolNames : undefined,
+          appendOrder:
+            activatedDeferredOrder.length > 0 ? activatedDeferredOrder : undefined,
+        });
+        currentStepToolDefsTokens =
+          this.compactor.estimateToolDefinitionsTokens(toolsDefinition);
+
+        // 模型自管上下文 · 压力警告（TASK-104）：占用（含工具定义）超过 contextPressureWarnRatio 水位时
         // 注入一次 user 提示（持久化随 checkpoint，history-builder 按 marker 原序透传）。
         // 仅 hybrid/model 模式生效（harness 下工具对模型隐藏，提示无意义）；冷却 + 每轮 ≤2 条。
         if (
@@ -699,7 +886,8 @@ export class AgentLoop {
           currentStep - lastPressureCheckStep >= contextPressureWarnCooldownSteps
         ) {
           lastPressureCheckStep = currentStep;
-          const usedTokens = this.compactor.estimateTokens(messages);
+          const usedTokens =
+            this.compactor.estimateTokens(messages) + currentStepToolDefsTokens;
           const warnBudget = Math.floor(effectiveContextWindow * contextPressureWarnRatio);
           if (usedTokens > warnBudget) {
             const windowPct = Math.min(100, Math.round((usedTokens / effectiveContextWindow) * 100));
@@ -715,31 +903,21 @@ export class AgentLoop {
             pressureWarnCount += 1;
           }
         }
-        // 裁剪阈值跟随模型真实窗口（TASK-025：比例接入配置中心 execution.contextBudgetRatio，
-        // 默认 0.85）：固定 16k 阈值会在长会话中过早清掉历史，
-        // 造成每轮占用跳水（前端仪表呈"清零重算"观感）。工具结果截断与 sanitize 不受影响。
+        // 裁剪阈值跟随模型真实窗口（扣除本步 tools 定义占用）：
         // TASK-108 model 臂语义：仅模型自管——自动滑窗不跑（压力警告仍注入），
         // 框架只在 provider 溢出时走 manualCompact 自愈（下方 catch 分支不受影响）。
+        const maxMessageBudget = Math.max(
+          1_000,
+          Math.floor(effectiveContextWindow * effectiveBudgetRatio) -
+            currentStepToolDefsTokens
+        );
         const compactedMessages =
           contextManagementMode === "model"
             ? this.compactor.sanitize(messages)
             : this.compactor.compact(messages, {
                 // hybrid 用抬高水位（O-1）：让模型先有机会归档，滑窗只做最后兜底
-                maxTokens: Math.floor(effectiveContextWindow * effectiveBudgetRatio),
+                maxTokens: maxMessageBudget,
               });
-        // TASK-019：按全局启用配置过滤模型可见的 function definitions
-        //（每步重读——运行中禁用工具，下一步模型即不可见）
-        const disabledToolNames = await this.services.toolConfigRepo.disabledNames();
-        // 可见性隐藏集：finish_task（off 时）与 context.* 整族（harness 模式，TASK-104）
-        const hideToolNames = new Set<string>();
-        if (finishTaskMode === "off") hideToolNames.add(FINISH_TASK_TOOL_NAME);
-        if (contextManagementMode === "harness") {
-          for (const name of VuagentContextToolNames) hideToolNames.add(name);
-        }
-        const toolsDefinition = this.services.toolRegistry.toModelToolDefinitions({
-          disabledNames: disabledToolNames,
-          hideTools: hideToolNames.size > 0 ? hideToolNames : undefined,
-        });
 
         let stepContent = "";
         const pendingToolCalls: Map<
@@ -822,7 +1000,12 @@ export class AgentLoop {
             // 与 promptTokens 同口径。本步助手输出（completionTokens）并入 history 段——
             // 下一步起它就是重发历史的一部分，且最后一步的输出不会再有后续 usage 覆盖，
             // 并入后分段之和 ≈ totalTokens，仪表触发器文案与面板数值保持一致。
-            const parts = this.compactor.estimateParts(compactedMessages);
+            const parts = this.compactor.estimateParts(
+              compactedMessages,
+              currentStepToolDefsTokens > 0
+                ? { toolDefinitionTokens: currentStepToolDefsTokens }
+                : undefined
+            );
             const historyPart = parts.find((p) => p.kind === "history");
             if (historyPart) {
               historyPart.tokens += chunk.usage.completionTokens;
@@ -1003,10 +1186,15 @@ export class AgentLoop {
         // 断言驳回文案喂回（isError 口径），模型继续产出实质内容。
         // 其余同步出现的工具调用照常执行，保证 tool_calls↔tool 配对完整
         const finishCall = callsArray.find((c) => c.name === FINISH_TASK_TOOL_NAME);
-        // 禁用仲裁先行：用户禁用 finish_task 后（调用侧兜底口径与通用工具一致），
+        // 禁用仲裁先行：用户禁用 finish_task（含轮中实时禁用）后，
         // 拦截语义失效——交还通用执行链按「已禁用」结构化报错回喂
+        const finishCfgNow = finishCall
+          ? await this.services.toolConfigRepo.get(FINISH_TASK_TOOL_NAME)
+          : null;
         const finishDisabled =
-          finishCall !== undefined && disabledToolNames.has(FINISH_TASK_TOOL_NAME);
+          finishCall !== undefined &&
+          (snapshotDisabledNames.has(FINISH_TASK_TOOL_NAME) ||
+            finishCfgNow?.enabled === false);
         if (finishTaskMode === "enforced" && finishCall && !finishDisabled) {
           let parsedFinish: { summary?: string; deliverables?: unknown } = {};
           try {
@@ -1032,6 +1220,7 @@ export class AgentLoop {
                 actionHub: this.services.actionHub,
                 ops,
                 contextHandle,
+                toolActivationHandle,
               },
               {
                 calls: restCalls,
@@ -1049,7 +1238,8 @@ export class AgentLoop {
                 // TASK-091：挂起窗口（可达 180s）前强制落盘缓冲进度
                 beforeSuspend: () => persistence.flushProgress(),
                 parallelTools,
-                maxToolResultChars,
+                maxToolResultChars: liveToolResultMaxChars,
+                turnDisabledNames: turnExtraDisabled,
               }
             );
           }
@@ -1107,6 +1297,7 @@ export class AgentLoop {
             actionHub: this.services.actionHub,
             ops,
             contextHandle,
+            toolActivationHandle,
           },
           {
             calls: callsArray,
@@ -1124,7 +1315,8 @@ export class AgentLoop {
             // TASK-091：挂起窗口（可达 180s）前强制落盘缓冲进度
             beforeSuspend: () => persistence.flushProgress(),
             parallelTools,
-            maxToolResultChars,
+            maxToolResultChars: liveToolResultMaxChars,
+            turnDisabledNames: turnExtraDisabled,
           }
         );
 

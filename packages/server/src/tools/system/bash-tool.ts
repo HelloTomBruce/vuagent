@@ -146,6 +146,8 @@ export function createBashRunTool(
     riskLevel: "high",
     requiresApproval: true, // 核心 HITL 演示：触发人机审批拦截
     writesWorkspace: true, // 执行任意 Shell 命令具备写副作用（TASK-012：read-only 模式据此拦截）
+    category: "system",
+    deferrable: false,
     execute: async (ctx): Promise<BashRunResult> => {
       const cmd = String(ctx.args.command || "");
       const timeout = Number(ctx.args.timeoutMs) || 30_000;

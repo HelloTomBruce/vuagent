@@ -1,6 +1,7 @@
 import { serve } from "@hono/node-server";
 import { createHarnessServer } from "./server.js";
 import { resolveBindPlan } from "./security.js";
+import { resolveDataPaths } from "./storage/paths.js";
 
 export * from "./core/types.js";
 export * from "./core/action-hub.js";
@@ -50,7 +51,8 @@ const isDirectRun =
 
 if (isDirectRun) {
   const port = Number(process.env.PORT) || 6880;
-  const dbPath = process.env.DB_PATH || ".vuagent/harness.db";
+  const paths = resolveDataPaths({ dbPath: process.env.DB_PATH || ".vuagent/harness.db" });
+  const dbPath = paths.dbPath.path;
 
   // 绑定闸门（TASK-085）：默认 127.0.0.1；对外绑定需 VUAGENT_TOKEN 或显式豁免，否则拒绝启动
   const bind = resolveBindPlan();
@@ -71,7 +73,11 @@ if (isDirectRun) {
 
   void bootstrap()
     .then((redisOptions) => {
-      const harness = createHarnessServer({ dbPath, ...redisOptions });
+      const harness = createHarnessServer({
+        dbPath,
+        mcpConfigPath: paths.mcpConfigPath.path,
+        ...redisOptions,
+      });
       if (bind.unsafeExempted) {
         console.warn(
           `[Vuagent Harness Server] ⚠️ 安全豁免生效：监听 ${bind.host} 且未配置 VUAGENT_TOKEN——` +

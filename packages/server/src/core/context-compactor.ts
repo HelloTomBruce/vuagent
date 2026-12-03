@@ -252,6 +252,8 @@ export class ContextCompactor {
   private keepTokens: number;
   private preserveRecent: number;
   private isProtectedMessage?: (msg: ChatMessage, index: number, total: number) => boolean;
+  /** 按 tools 数组引用缓存工具定义 token 估算（同一步或跨步未变化时免重复 BPE 编码） */
+  private toolDefsTokenCache = new WeakMap<object, number>();
 
   constructor(options: CompactorOptions = {}) {
     this.maxTokens = options.maxContextTokens ?? 16_000;
@@ -273,6 +275,37 @@ export class ContextCompactor {
     if (options.keepTokens !== undefined) this.keepTokens = options.keepTokens;
     if (options.preserveRecentTurns !== undefined) this.preserveRecent = options.preserveRecentTurns;
     if (options.isProtectedMessage !== undefined) this.isProtectedMessage = options.isProtectedMessage;
+  }
+
+  /**
+   * 估算下发给模型的 tools 定义（name + description + parameters JSON Schema）占用的 Token 数。
+   * 对同一数组引用走 WeakMap 缓存，避免 ReAct 每步重复对大量 Schema 做 BPE 编码。
+   */
+  estimateToolDefinitionsTokens(
+    tools?: ReadonlyArray<{
+      type: "function";
+      function: {
+        name: string;
+        description: string;
+        parameters: Record<string, unknown>;
+      };
+    }>
+  ): number {
+    if (!tools || tools.length === 0) return 0;
+    const cached = this.toolDefsTokenCache.get(tools);
+    if (cached !== undefined) return cached;
+
+    let total = 8; // tools 列表级结构开销
+    for (const tool of tools) {
+      total += 12; // 单工具包装开销
+      total += encode(tool.function.name).length;
+      if (tool.function.description) {
+        total += encode(tool.function.description).length;
+      }
+      total += encode(JSON.stringify(tool.function.parameters ?? {})).length;
+    }
+    this.toolDefsTokenCache.set(tools, total);
+    return total;
   }
 
   /**
@@ -314,17 +347,20 @@ export class ContextCompactor {
 
   /**
    * 按消息角色分段统计上下文占用，供前端 Context 仪表渲染分段格子。
-   * 逐条消息计数后按段聚合（各段之和 = estimateTokens(messages) − 2 的对话边界开销）。
+   * 逐条消息计数后按段聚合（无 tools 定义开销时各段之和 = estimateTokens(messages) − 2）。
    * 分段规则：
-   * - system：系统提示词（role:system 的 content）
-   * - tools：工具结果（role:tool 的 content）
+   * - system：系统提示词（role:system 的 content，以及可选计入的 toolDefinitionTokens）；
+   * - tools：工具结果（role:tool 的 content）；
    * - history：user/assistant 正文（assistant.tool_calls 的调用声明也计入本段，
-   *   工具结果本体在 role:tool 消息中，归 tools 段）
+   *   工具结果本体在 role:tool 消息中，归 tools 段）。
    * TASK-107：归档 stub（ARCHIVE_STUB_PREFIX 开头的 user 消息）计入 history 段
    * （不新增 kind），并在 label 中标注其占用——仪表 hover 直接可见归档摘要占比。
    * 返回时省略 tokens 为 0 的分段（如纯对话不产出 tools 段）。
    */
-  estimateParts(messages: ChatMessage[]): ContextPartEstimate[] {
+  estimateParts(
+    messages: ChatMessage[],
+    options?: { toolDefinitionTokens?: number }
+  ): ContextPartEstimate[] {
     const acc: Record<ContextPartKind, number> = { system: 0, history: 0, tools: 0 };
     let archivedStubTokens = 0;
     for (const msg of messages) {
@@ -342,12 +378,18 @@ export class ContextCompactor {
         }
       }
     }
+    const toolDefTokens = Math.max(0, Math.floor(options?.toolDefinitionTokens ?? 0));
+    acc.system += toolDefTokens;
+    const systemLabel =
+      toolDefTokens > 0
+        ? `系统提示（含工具定义 ${toolDefTokens} tokens）`
+        : "系统提示";
     const historyLabel =
       archivedStubTokens > 0
         ? `对话历史（含归档摘要 ${archivedStubTokens} tokens）`
         : "对话历史";
     const parts: ContextPartEstimate[] = [
-      { id: "system", label: "系统提示", tokens: acc.system, kind: "system" },
+      { id: "system", label: systemLabel, tokens: acc.system, kind: "system" },
       { id: "history", label: historyLabel, tokens: acc.history, kind: "history" },
       { id: "tools", label: "工具结果", tokens: acc.tools, kind: "tools" },
     ];
