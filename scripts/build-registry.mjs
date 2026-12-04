@@ -22,27 +22,54 @@ const OUT_DIR = path.join(ROOT, "packages/ui/registry");
 
 fs.mkdirSync(OUT_DIR, { recursive: true });
 
-/** 内联 SFC 的 <style src="...">，使拷出的单文件自带样式；用到 .va-act 时自动附带按钮基类，
- *  用到 motion.css 动效工具类（va-enter、va-exit、va-crossfade、va-fade-in、va-copy、va-spotlight、va-shake 家族）时
- *  自动附带共享动效基建（否则拷出后进出场/复制反馈/微振静默失效） */
+/**
+ * 内联 SFC 的 `<style src="./X.css">`，并**补齐全库共享样式**，使单文件拷贝自带全部规则。
+ *
+ * 三个共享样式族（源码里由 `packages/ui/src/index.ts` 全局注册，不属于任何组件）：
+ * - button.css：`.va-act` 基类与变体（组件模板里直接写 class 使用）
+ * - motion.css：`.va-enter-*` / `.va-copy*` / `.va-spotlight` / `.va-shake` 等动效工具类
+ * - surface.css：`.va-glass` / `.va-noise` 表面工具类
+ *
+ * 补齐方式刻意用「**追加独立 `<style>` 块**」而不是「塞进第一个块」：
+ * - 组件可能是 `<style scoped>`（无 src 块，也没有裸 `<style>`）——旧实现因此静默漏掉，
+ *   `data-table` 拷出后 `.va-act--ghost` 的「加一行」按钮就是无样式裸按钮；
+ * - 共享文件是**全局类**，放进 scoped 块会被编译成 `.va-act[data-v-x]`，语义就变了。
+ * 独立、非 scoped 的块与库内行为一致（全库唯一的全局注册点仍然是 index.ts）。
+ */
 const BUTTON_BASE = path.join(ROOT, "packages/ui/src/styles/button.css");
 const MOTION_BASE = path.join(ROOT, "packages/ui/src/styles/motion.css");
+const SURFACE_BASE = path.join(ROOT, "packages/ui/src/styles/surface.css");
 const MOTION_UTILITY_RE = /\b(va-enter-[\w-]+|va-exit-[\w-]+|va-crossfade|va-fade-in|va-copy[\w-]*|va-spotlight|va-shake)\b/;
+const SURFACE_UTILITY_RE = /\b(va-glass|va-noise)\b/;
+
+/**
+ * 该族类名是否出现在组件里（**全文件扫描**，含 CSS 与注释）。
+ *
+ * 刻意不缩小到模板：类名可能是运行期动态加的——`spotlight-card` 经 `useSpotlight`
+ * 组合式函数在 JS 里拼 `va-spotlight`，模板里一个字都没有。扫全文件会「多带几 KB」，
+ * 扫模板会「静默漏掉」，后者是 0.12.1 这类事故的唯一可接受方向的反面。
+ */
+function usesSharedFamily(sfcContent, re) {
+  return re.test(sfcContent);
+}
 
 function inlineCss(sfcContent, dir) {
+  // ① 内联组件自己的 CSS（允许 scoped / module 等属性，属性原样保留）
   let out = sfcContent.replace(
-    /<style src="\.\/([^"]+?)\.css"><\/style>/g,
-    (_, cssName) => `<style>\n${fs.readFileSync(path.join(dir, `${cssName}.css`), "utf8").trim()}\n</style>`,
+    /<style([^>]*?)\ssrc="\.\/([^"]+?)\.css"([^>]*)><\/style>/g,
+    (_m, pre, cssName, post) =>
+      `<style${pre}${post}>\n${fs.readFileSync(path.join(dir, `${cssName}.css`), "utf8").trim()}\n</style>`,
   );
-  // 组件模板使用了按钮基类 → 把基类追加进内联样式（源码中基类来自全局 button.css）
-  if (/class="[^"]*\bva-act\b/.test(out)) {
-    const base = fs.readFileSync(BUTTON_BASE, "utf8").trim();
-    out = out.replace(/<style>\n([\s\S]*?)\n<\/style>/, (_, css) => `<style>\n${css}\n\n/* 按钮基类（自动附带） */\n${base}\n</style>`);
-  }
-  // 组件使用了动效工具类 → 追加 motion.css（同 button 基类口径；全文件附带保持单一来源）
-  if (MOTION_UTILITY_RE.test(out)) {
-    const motion = fs.readFileSync(MOTION_BASE, "utf8").trim();
-    out = out.replace(/<style>\n([\s\S]*?)\n<\/style>/, (_, css) => `<style>\n${css}\n\n/* 动效工具类（自动附带，源码中来自全局 motion.css） */\n${motion}\n</style>`);
+
+  // ② 追加共享样式族（独立 unscoped 块，见上方注释的取舍）
+  const shared = [];
+  if (usesSharedFamily(out, /\bva-act\b/)) shared.push(["按钮基类（自动附带，源码中来自全局 button.css）", BUTTON_BASE]);
+  if (usesSharedFamily(out, MOTION_UTILITY_RE)) shared.push(["动效工具类（自动附带，源码中来自全局 motion.css）", MOTION_BASE]);
+  if (usesSharedFamily(out, SURFACE_UTILITY_RE)) shared.push(["表面工具类（自动附带，源码中来自全局 surface.css）", SURFACE_BASE]);
+  for (const [label, file] of shared) {
+    const css = fs.readFileSync(file, "utf8").trim();
+    if (out.includes(css)) continue; // 组件自己已内联过（幂等）
+    out += `\n\n<style>\n/* ${label} */\n${css}\n</style>`;
   }
   return out;
 }

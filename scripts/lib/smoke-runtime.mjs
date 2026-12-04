@@ -21,6 +21,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { findMissingMarkers } from "./console-css-markers.mjs";
 
 export class SmokeAssertionError extends Error {}
 
@@ -129,12 +130,12 @@ export async function runSmokeRuntime({ bin, home, log }) {
     if (!cssHref) throw new SmokeAssertionError("入口 HTML 里没有 CSS 链接（样式未参与构建？）");
     const css = await fetchText(`http://127.0.0.1:${port}${cssHref}`);
     if (css.status !== 200) throw new SmokeAssertionError(`CSS 取不到：${cssHref} → ${css.status}`);
-    const missing = [];
-    if (!css.text.includes("--va-bg:")) missing.push("设计令牌 --va-bg（tokens.css 未引入）");
-    if (!css.text.includes(".va-console")) missing.push("console 组件样式");
+    // 标记表与 CI 门禁（scripts/check-console-css.mjs）共用：0.12.0 的「按钮没样式」
+    // 正是只查令牌、不查共享类漏掉的，所以这里必须逐条比对真实规则
+    const missing = findMissingMarkers(css.text);
     if (!/height:\s*100%/.test(css.text)) missing.push("满高布局（shell.css 未引入）");
     if (missing.length) throw new SmokeAssertionError(`样式不自足 → 缺 ${missing.join("、")}`);
-    log(`✓ 样式自足（${cssHref}，含令牌与组件样式）`);
+    log(`✓ 样式自足（${cssHref}，令牌 / shell / 按钮 / 动效 / 表面类全命中）`);
 
     // 5) 单实例锁：同数据目录第二个实例必须拒绝
     const second = spawnSync(bin, ["--port", "0", "--no-open"], {

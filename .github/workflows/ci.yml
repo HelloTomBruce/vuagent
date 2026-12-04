@@ -34,6 +34,11 @@ jobs:
       - name: Build
         run: pnpm build
 
+      # 0.12.0 事故门禁：包声明 sideEffects 未覆盖入口文件时，裸 CSS import 会被消费方
+      # 构建消除——产物能跑但按钮无样式，只有比对产物里的真实规则才看得出来
+      - name: Console CSS self-containment gate
+        run: pnpm check:console-css
+
       - name: Generate registry & llms.txt
         run: |
           pnpm registry
