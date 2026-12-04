@@ -159,6 +159,63 @@ describe("applyStreamEvent", () => {
     expect(turn.cards![0].data.reason).toBe("没问题");
   });
 
+  // L3 协作挂起（ui_agent_plan collaborative:true）：registry 声明 L3 ——
+  // 不得误渲染成高风险审批卡（评审缺口：旧判定只认 L2）
+  it("L3 协作挂起走表单卡（interactionLevel=L3）而非审批卡", () => {
+    const turn = makeTurn();
+    const { sink } = makeSink();
+    applyStreamEvent(
+      turn,
+      {
+        type: "suspended",
+        actionId: "act-l3",
+        toolName: "ui_agent_plan",
+        args: { title: "计划", collaborative: true, steps: [{ id: "s1", title: "a", status: "pending" }] },
+        timeoutMs: 60000,
+      },
+      { isActiveSession: true },
+      sink
+    );
+    expect(turn.cards).toHaveLength(1);
+    expect(turn.cards![0].type).toBe("form"); // 非 approval
+    expect(turn.cards![0].data.toolName).toBe("ui_agent_plan");
+    expect(turn.cards![0].data.interactionLevel).toBe("L3");
+    expect(turn.cards![0].data.status).toBe("pending");
+  });
+
+  // resumed 表单卡终态收敛矩阵：timeout → timeout；cancel/aborted → cancelled；
+  // submit（含审批语义之外的普通提交）→ done。旧实现把 cancel 无差别收敛为 done。
+  it.each([
+    [{ reason: "timeout", note: "超时" }, "timeout"],
+    [{ envelope: { kind: "cancel" }, note: "不需要了" }, "cancelled"],
+    [{ reason: "aborted" }, "cancelled"],
+    [{ envelope: { kind: "submit", values: {} } }, "done"],
+    [{ approved: true }, "done"],
+  ])("resumed 表单卡按收口原因收敛：%j → %s", (payload, expected) => {
+    const turn = makeTurn();
+    const { sink } = makeSink();
+    applyStreamEvent(
+      turn,
+      {
+        type: "suspended",
+        actionId: "act-form",
+        toolName: "ui_option_picker",
+        args: { options: [{ id: "a", label: "A" }] },
+        timeoutMs: 60000,
+      },
+      { isActiveSession: true },
+      sink
+    );
+    applyStreamEvent(
+      turn,
+      { type: "resumed", actionId: "act-form", payload: payload as never },
+      { isActiveSession: true },
+      sink
+    );
+    expect(turn.cards![0].type).toBe("form");
+    expect(turn.cards![0].data.status).toBe(expected);
+  });
+
   it("事件源 ui_code_diff / ui_terminal_log / ui_metric_chart 生成对应卡片", () => {
     const turn = makeTurn();
     const { sink } = makeSink();
@@ -254,7 +311,7 @@ describe("工具调用链生命周期（TASK-004 渐进渲染）", () => {
     expect(typeof turn.cards![0].data.duration).toBe("number");
   });
 
-  it("result error 收敛错误态（非 bash_run 的 UI 工具仍分发实体卡片）", () => {
+  it("UI 工具出业务卡后调用链卡被抑制（决策 A：一事一卡）", () => {
     const turn = makeTurn();
     const { sink } = makeSink();
     applyStreamEvent(turn, start, { isActiveSession: true }, sink);
@@ -270,11 +327,9 @@ describe("工具调用链生命周期（TASK-004 渐进渲染）", () => {
       { isActiveSession: true },
       sink
     );
-    // 调用链卡片收敛 + diff 实体卡片并存
-    expect(turn.cards).toHaveLength(2);
-    expect(turn.cards![0].type).toBe("toolcall");
-    expect(turn.cards![0].data.status).toBe("done");
-    expect(turn.cards![1].type).toBe("diff");
+    // 成功态只留业务卡（diff）：技术向回执卡已移除
+    expect(turn.cards).toHaveLength(1);
+    expect(turn.cards![0].type).toBe("diff");
   });
 
   it("start 事件重放去重（断线重连场景）", () => {
@@ -438,5 +493,74 @@ describe("输出时序块 blocks（审批卡回到发生位置）", () => {
     const { sink } = makeSink();
     applyStreamEvent(turn, { type: "text_delta", delta: "x", messageId: "m" }, { isActiveSession: true }, sink);
     expect(turn.blocks).toEqual([{ kind: "text", content: "x" }]);
+  });
+});
+
+// 双卡治理（决策 A）：纯展示 UI 工具成功出业务卡后，伴生 VaToolCallCard 被移除；
+// L1/L2/L3 交互工具保留审计轨迹；失败路径不产出业务卡、call 卡保留报错详情。
+describe("双卡治理（纯 UI 工具调用卡抑制）", () => {
+  function turnWithCallCard(toolCallId: string): MessageTurn {
+    const turn = makeTurn();
+    applyStreamEvent(
+      turn,
+      { type: "tool_call_start", messageId: "m", toolCallId, toolName: "ui_metric_chart" },
+      { isActiveSession: true },
+      makeSink().sink
+    );
+    return turn;
+  }
+
+  it("成功产出业务卡：call 卡与其 blocks 占位一并移除", () => {
+    const turn = turnWithCallCard("c-metric");
+    applyStreamEvent(
+      turn,
+      {
+        type: "tool_call_result",
+        toolName: "ui_metric_chart",
+        toolCallId: "c-metric",
+        status: "done",
+        data: { rendered: true, component: "ui_metric_chart", props: { title: "QPS", series: [] } },
+      },
+      { isActiveSession: true },
+      makeSink().sink
+    );
+    const ids = turn.cards!.map((c) => c.id);
+    expect(ids).toEqual(["metric-c-metric"]);
+    expect(turn.blocks!.some((b) => b.kind === "card" && b.cardId === "call-c-metric")).toBe(false);
+  });
+
+  it("失败路径：无业务卡，call 卡保留（展示报错详情）", () => {
+    const turn = turnWithCallCard("c-err");
+    applyStreamEvent(
+      turn,
+      { type: "tool_call_result", toolName: "ui_metric_chart", toolCallId: "c-err", status: "error", error: "boom" },
+      { isActiveSession: true },
+      makeSink().sink
+    );
+    expect(turn.cards!.map((c) => c.id)).toEqual(["call-c-err"]);
+    expect(turn.cards![0].data.status).toBe("error");
+  });
+
+  it("L1/L2/L3 交互工具：call 卡保留（审计轨迹），交互结果不额外落通用 ui 卡", () => {
+    for (const [toolCallId, component, extra] of [
+      ["c-l1", "ui_approval_card", {}],
+      ["c-l3", "ui_agent_plan", { steps: [{ id: "s1", title: "a", status: "pending" }] }],
+      ["c-l2", "ui_option_picker", { options: [{ id: "a", label: "A" }] }],
+    ] as const) {
+      const turn = turnWithCallCard(toolCallId);
+      applyStreamEvent(
+        turn,
+        {
+          type: "tool_call_result",
+          toolName: component,
+          toolCallId,
+          status: "done",
+          data: { rendered: true, component, props: { status: "submitted", ...extra } },
+        },
+        { isActiveSession: true },
+        makeSink().sink
+      );
+      expect(turn.cards!.map((c) => c.id)).toEqual([`call-${toolCallId}`]);
+    }
   });
 });

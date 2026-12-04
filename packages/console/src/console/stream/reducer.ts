@@ -66,6 +66,13 @@ function placeTurnCard(turn: MessageTurn, card: ActionCard): ActionCard {
 
 /**
  * UI 工具结果 → 卡片分发（打通「模型调 ui_* 工具 → 前端渲染」断链）
+ *
+ * 双卡治理（已拍板方案 A）：纯 UI 工具成功产出业务卡后，移除伴生的技术向
+ * VaToolCallCard（tool_call_start→executing 期间的进度反馈已完成使命）；
+ * 执行失败不产业务卡、自然不会走到这里，call 卡保留报错详情供排障。
+ * 例外（各有专属流通道，不动 call 卡）：ui_approval_card（HITL）、
+ * ui_agent_plan（planSteps/DockedPlanBar）、声明 interaction 的 L2/L3 组件
+ * （suspended 表单卡通道——call 卡保留作审计轨迹）。
  */
 export function applyUiComponentResult(
   turn: MessageTurn,
@@ -77,6 +84,15 @@ export function applyUiComponentResult(
   if (!result || typeof result !== "object" || !result.component) return;
 
   const props = (result.props || {}) as Record<string, any>;
+
+  /** 移除伴生调用链卡（含其在 blocks 时序中的占位） */
+  const supersedeCallCard = () => {
+    const id = `call-${toolCallId}`;
+    const idx = turn.cards?.findIndex((c) => c.id === id) ?? -1;
+    if (idx >= 0) turn.cards!.splice(idx, 1);
+    const bIdx = turn.blocks?.findIndex((b) => b.kind === "card" && b.cardId === id) ?? -1;
+    if (bIdx >= 0) turn.blocks!.splice(bIdx, 1);
+  };
 
   switch (result.component) {
     case "ui_code_diff":
@@ -90,6 +106,7 @@ export function applyUiComponentResult(
           view: props.layout || "unified",
         },
       });
+      supersedeCallCard();
       break;
 
     case "ui_metric_chart":
@@ -101,6 +118,7 @@ export function applyUiComponentResult(
           series: Array.isArray(props.series) ? props.series : [],
         },
       });
+      supersedeCallCard();
       break;
 
     case "ui_agent_plan":
@@ -119,6 +137,7 @@ export function applyUiComponentResult(
           defaultExpandDepth: props.defaultExpandDepth,
         },
       });
+      supersedeCallCard();
       break;
 
     case "ui_trajectory":
@@ -130,6 +149,7 @@ export function applyUiComponentResult(
           ledgerMaxHeight: props.ledgerMaxHeight,
         },
       });
+      supersedeCallCard();
       break;
 
     case "ui_approval_card":
@@ -137,6 +157,9 @@ export function applyUiComponentResult(
       break;
 
     default:
+      // 声明交互级别（L1/L2/L3）的组件由 HITL 审批卡 / suspended 表单卡专属通道
+      // 负责——此处再落通用 ui 卡会在提交后多出一张虚线降级卡（重复 + 泄露 values）
+      if (getAgentComponent(result.component)?.interaction) break;
       // 业务场景自定义组件（Generative UI）：以 "ui" 契约卡片派发，交由 CardRenderer 动态分发给注册组件
       placeTurnCard(turn, {
         id: `ui-${toolCallId}`,
@@ -146,6 +169,7 @@ export function applyUiComponentResult(
           props,
         },
       });
+      supersedeCallCard();
       break;
   }
 }
@@ -251,25 +275,23 @@ export function applyStreamEvent(
     case "suspended": {
       const cards = ensureCards(turn);
       if (!cards.some((c) => c.data?.actionId === event.actionId)) {
-        // TASK-092（设计文档 §3）：ui_form（L2 值采集）走专用表单卡——
-        // 值以 submit/cancel 信封回传（非审批 approve/deny 语义），复用同一挂起流
-        // TASK-092（设计文档 §3）：ui_form（L2 值采集）走专用表单卡——
-        // 值以 submit/cancel 信封回传（非审批 approve/deny 语义），复用同一挂起流。
-        // 透传超时窗（对齐审批卡 expiresAt 机制）：超时由服务端裁决（cancel 语义），
-        // resumed 携带 timeout reason 时收口为「已超时关闭」而非无差别 done
-        // L2 值采集走专用表单卡（值以 submit/cancel 信封回传，非审批 approve/deny
-        // 语义），复用同一挂起流。分发按 UI registry 的 interaction.level 声明而非
-        // 工具名硬编码（0.9.0 W3 修正：ui_form 单组件时代的 if(toolName) 分支会把
-        // 新 L2 组件错误渲染成审批卡——抽象泄漏信号按 plan §6.3 回修抽象）。
-        const isL2Suspend =
-          getAgentComponent(event.toolName || "")?.interaction?.level === "L2";
-        if (isL2Suspend) {
+        // TASK-092（设计文档 §3）：L2 值采集与 L3 协作（ui_agent_plan collaborative）
+        // 走同一表单卡通道——值以 submit/cancel 信封回传（非审批 approve/deny 语义），
+        // 复用同一挂起流。透传超时窗（对齐审批卡 expiresAt 机制）：超时由服务端
+        // 裁决（cancel 语义），resumed 携带 timeout reason 时收口为「已超时关闭」。
+        // 分发按 UI registry 的 interaction.level 声明而非工具名硬编码（0.9.0 W3
+        // 修正：if(toolName) 分支会把新交互组件错误渲染成审批卡——抽象泄漏信号
+        // 按 plan §6.3 回修抽象）。interactionLevel 落到卡 data 上：历史恢复与
+        // CardRenderer 渲染据此区分 L2/L3（L3 patch 增量、L2 仅 submit/cancel）。
+        const interactionLevel = getAgentComponent(event.toolName || "")?.interaction?.level;
+        if (interactionLevel === "L2" || interactionLevel === "L3") {
           const formCard: ActionCard = {
             id: event.actionId,
             type: "form",
             data: {
               actionId: event.actionId,
               toolName: event.toolName,
+              interactionLevel,
               formArgs: event.args || {},
               status: "pending",
               timeoutMs: event.timeoutMs,
@@ -312,11 +334,23 @@ export function applyStreamEvent(
             c.id === `approval-${event.actionId}`
         );
         if (card) {
-          // TASK-092：表单卡被唤醒——按收口原因区分展示（超时=用户放弃需说明；
-          // 提交/取消均为正常终态）。patch 增量不产生 resumed。
+          // TASK-092：表单/交互卡被唤醒——按收口原因区分展示：
+          // - 超时（服务端裁决）= 用户放弃，需说明；
+          // - cancel 信封 / aborted（轮次中止）= 「已放弃」而非「已提交」；
+          // - 其余（submit，含审批 approved/denied 语义之外的普通提交）= done。
+          // patch 增量不产生 resumed，挂起态保持不变。
           if (card.type === "form") {
-            const reason = ((event.payload || {}) as { reason?: string }).reason;
-            card.data.status = reason === "timeout" ? "timeout" : "done";
+            const payload = (event.payload || {}) as {
+              reason?: string;
+              envelope?: { kind?: string };
+            };
+            if (payload.reason === "timeout" || payload.reason === "aborted") {
+              card.data.status = payload.reason === "timeout" ? "timeout" : "cancelled";
+            } else if (payload.envelope?.kind === "cancel") {
+              card.data.status = "cancelled";
+            } else {
+              card.data.status = "done";
+            }
             break;
           }
           const payload = (event.payload || {}) as {

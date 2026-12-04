@@ -160,58 +160,41 @@ sessionsApi = useSessions({
 });
 
 // 跨会话待审批收件箱（轮询 /api/action/suspended；决策后即时刷新）
+// 条目分流（L1 决策 / L2·L3 指引）收口在 useApprovals#mapSuspendedToDecisions（可单测）
 const pendingDecisions = ref<Decision[]>([]);
 let pendingPollTimer: ReturnType<typeof setInterval> | undefined;
 
-function decisionDetail(args: Record<string, unknown>): string {
-  const keys = Object.entries(args).map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`);
-  const text = keys.join(", ");
-  return text.length > 120 ? `${text.slice(0, 120)}…` : text || "(无参数)";
-}
-
 async function refreshPendingActions() {
   try {
-    const list = await listSuspendedActions();
-    pendingDecisions.value = (list || []).map((a, idx) => {
-      // 尾巴 1（TASK-092 系列收尾）：ui_form 是 L2 表单挂起而非审批——
-      // 回传通道在会话内的表单卡（submit/cancel 信封），收件箱只做指引，
-      // 不提供批准/驳回按钮（经此入口发 approved 语义 payload 是语义错误）
-      if (a.toolName === "ui_form") {
-        const formTitle = typeof (a.args as Record<string, unknown>)?.title === "string"
-          ? (a.args as Record<string, unknown>).title as string
-          : "";
-        return {
-          id: a.actionId,
-          title: formTitle ? `表单待填写：${formTitle}` : "表单待填写",
-          detail: "请在对应会话中填写并提交表单（取消/超时按用户放弃处理）",
-          collapsed: idx !== 0,
-        };
-      }
-      return {
-        id: a.actionId,
-        title: `${a.toolName} 请求执行`,
-        detail: decisionDetail(a.args),
-        primary: "批准执行",
-        secondary: "驳回",
-        collapsed: idx !== 0,
-      };
-    });
+    // 传入旧列表：轮询重建时沿用各条目的展开态（不被 10s 刷新折回）
+    pendingDecisions.value = mapSuspendedToDecisions(await listSuspendedActions(), pendingDecisions.value);
   } catch (e) {
     console.error("拉取待审批列表失败:", e);
   }
 }
 
 async function onDecide(decision: Decision, answer: "primary" | "secondary") {
-  await submitApproval(decision.id, answer === "primary");
+  const ok = await submitApproval(decision.id, answer === "primary");
   vaToaster.add({
-    title: answer === "primary" ? "已批准执行" : "已驳回操作",
-    description: decision.title,
-    kind: answer === "primary" ? "success" : "warning",
+    // 按真实提交结果反馈：422/409/已处理等失败不得弹「已批准」误导
+    title: ok ? (answer === "primary" ? "已批准执行" : "已驳回操作") : "决策提交失败",
+    description: ok ? decision.title : "该挂起可能已在会话内被处理、已超时或不接受此入口的决策",
+    kind: ok && answer === "primary" ? "success" : "warning",
   });
   await refreshPendingActions();
 }
 
-const { submitApproval } = useApprovals({
+/** 会话内审批卡决策（入口 B）：同样补一次收件箱即时刷新，消除 ≤10s 轮询窗口期的陈旧条目 */
+async function onTurnApprove(actionId: string) {
+  await submitApproval(actionId, true);
+  await refreshPendingActions();
+}
+async function onTurnDeny(actionId: string, reason?: string) {
+  await submitApproval(actionId, false, reason);
+  await refreshPendingActions();
+}
+
+const { submitApproval, mapSuspendedToDecisions } = useApprovals({
   chatTurns: chat.chatTurns,
   sessionTurnsCache: chat.sessionTurnsCache,
 });
@@ -1420,8 +1403,8 @@ function quickFillPrompt(text: string) {
                  top-4 截断重归一失真；完整分解见 UsagePanel（byModel 共用同一数据域） -->
             <TurnList
               :turns="chatTurns"
-              @approve="(actionId) => submitApproval(actionId, true)"
-              @deny="(actionId, reason) => submitApproval(actionId, false, reason)"
+              @approve="onTurnApprove"
+              @deny="onTurnDeny"
               @regenerate="regenerateTurn"
               @feedback="onFeedback"
             />
