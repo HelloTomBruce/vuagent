@@ -14,7 +14,26 @@ import type { MessageTurn } from "../../types";
 export function useSessionRunRegistry(getActiveSessionId: () => string) {
   const sessionRunningMap = reactive(new Map<string, boolean>());
   const sessionAbortControllers = new Map<string, AbortController>();
+  /**
+   * 会话 turns 缓存（切回秒级恢复）——**LRU 上限**：
+   * 每个条目持有全量 turns（含卡片 props、diff 全文），不设上限时长开着 Console
+   * 会随切会话次数线性上涨。保留最近 N 个；运行中会话与当前会话永不淘汰
+   * （后台流仍会写入，淘汰后再次 set 会重建，但会丢「切回秒级恢复」体验）。
+   */
   const sessionTurnsCache = new Map<string, MessageTurn[]>();
+  const MAX_CACHED_SESSIONS = 4;
+
+  /** 淘汰最久未用的缓存会话（跳过当前会话与仍在运行的会话） */
+  function evictCachedSessions(): void {
+    if (sessionTurnsCache.size <= MAX_CACHED_SESSIONS) return;
+    const activeId = getActiveSessionId();
+    for (const key of [...sessionTurnsCache.keys()]) {
+      if (sessionTurnsCache.size <= MAX_CACHED_SESSIONS) break;
+      if (key === activeId) continue;
+      if (sessionRunningMap.get(key) === true) continue;
+      sessionTurnsCache.delete(key);
+    }
+  }
 
   /** 活跃性判定：事件是否属于当前正查看的会话（缺省 = 未指定时视为活跃） */
   function isActiveSession(targetSessionId?: string): boolean {
@@ -33,9 +52,22 @@ export function useSessionRunRegistry(getActiveSessionId: () => string) {
     sessionAbortControllers.delete(sessionId);
   }
 
-  /** 缓存会话的 turns 引用（切换会话时秒级恢复内容） */
+  /** 缓存会话的 turns 引用（切换会话时秒级恢复内容）；写入即 LRU touch */
   function cacheTurns(sessionId: string, turns: MessageTurn[]): void {
+    // delete + set = 移到 Map 迭代序末尾（最近使用）
+    sessionTurnsCache.delete(sessionId);
     sessionTurnsCache.set(sessionId, turns);
+    evictCachedSessions();
+  }
+
+  /** 读取缓存（命中即 LRU touch，返回 undefined 表示未缓存） */
+  function getCachedTurns(sessionId: string): MessageTurn[] | undefined {
+    const turns = sessionTurnsCache.get(sessionId);
+    if (turns !== undefined) {
+      sessionTurnsCache.delete(sessionId);
+      sessionTurnsCache.set(sessionId, turns);
+    }
+    return turns;
   }
 
   /** 读取会话的本地中止控制器（stopExecution 兜底断开用） */
@@ -51,6 +83,7 @@ export function useSessionRunRegistry(getActiveSessionId: () => string) {
     markRunning,
     markStopped,
     cacheTurns,
+    getCachedTurns,
     getAbortController,
   };
 }

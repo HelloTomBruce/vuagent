@@ -246,6 +246,16 @@
   margin: 0 auto;
 }
 
+/*
+ * 长会话渲染预算：已完成的历史轮次启用 content-visibility，屏外内容跳过布局与绘制。
+ * 仅作用于非流式轮次（流式轮的每帧高度变化需要真实布局，交给浏览器的正常渲染路径）；
+ * contain-intrinsic-size 的 auto 关键字复用上次渲染尺寸，滚动回看时不跳变。
+ */
+.va-console__turn-row--offscreen {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 280px;
+}
+
 /* 用户气泡 */
 .va-console__user-bubble-container {
   display: flex;

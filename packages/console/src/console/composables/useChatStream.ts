@@ -272,6 +272,8 @@ export function useChatStream(options: ChatStreamOptions) {
     sessionTokensUsedMap: gauge.sessionTokensUsedMap,
     ctxParts: gauge.ctxParts,
     sessionTurnsCache: registry.sessionTurnsCache,
+    cacheTurns: registry.cacheTurns,
+    getCachedTurns: registry.getCachedTurns,
     sessionRunningMap: registry.sessionRunningMap,
     sessionAbortControllers: registry.sessionAbortControllers,
     resetTurns,

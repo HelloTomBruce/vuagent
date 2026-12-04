@@ -15,7 +15,27 @@ export function useCodeDiff(props: CodeDiffProps) {
   );
 
   const rows = computed(() => lineDiff(props.oldText, props.newText));
-  const inline = computed(() => pairInline(rows.value, props.wordLevel !== false));
+
+  /* ---------- 渲染行预算（大 diff 预览）----------
+   * fs_edit 等场景单卡可达数千行（del+add 双份 + 词级 segment），全量挂载
+   * 数万 DOM 节点会让长会话消息流卡顿。超出预算时只取前 N 行工作集、
+   * 词级配对整段跳过（pairInline 的 O(配对行) 开销随之免除），
+   * 底部「展开全部」按需挂载剩余行。源文本变化时复位（与 expanded 同口径）。 */
+  const showAllRows = ref(false);
+  const maxRows = computed(() => {
+    const n = props.maxRenderRows;
+    return typeof n === "number" && n > 0 ? n : n === 0 ? Number.POSITIVE_INFINITY : 400;
+  });
+  const capped = computed(() => rows.value.length > maxRows.value && !showAllRows.value);
+  const workRows = computed(() => (capped.value ? rows.value.slice(0, maxRows.value) : rows.value));
+  /** 被预算折叠的行数（footer 文案）；0 = 未折叠 */
+  const cappedHiddenCount = computed(() =>
+    capped.value ? rows.value.length - workRows.value.length : 0,
+  );
+
+  const inline = computed(() =>
+    pairInline(workRows.value, !capped.value && props.wordLevel !== false),
+  );
 
   const stats = computed<CodeDiffStats>(() => {
     let additions = 0;
@@ -31,10 +51,11 @@ export function useCodeDiff(props: CodeDiffProps) {
   const expanded = ref<Set<string>>(new Set());
   watch([() => props.oldText, () => props.newText], () => {
     expanded.value = new Set();
+    showAllRows.value = false; // 行预算同口径复位：新一轮大 diff 回到预览态
   });
 
   const render = computed<RenderRow[]>(() =>
-    groupHunks(rows.value, context.value, inline.value, expanded.value),
+    groupHunks(workRows.value, context.value, inline.value, expanded.value),
   );
 
   /**
@@ -58,5 +79,18 @@ export function useCodeDiff(props: CodeDiffProps) {
     () => rows.value.length === 0 || stats.value.additions + stats.value.deletions === 0,
   );
 
-  return { render, stats, hasCollapsed, expandAll, toggleExpand, empty, rows, inline };
+  return {
+    render,
+    stats,
+    hasCollapsed,
+    expandAll,
+    toggleExpand,
+    empty,
+    rows,
+    workRows,
+    inline,
+    capped,
+    cappedHiddenCount,
+    showAllRows,
+  };
 }

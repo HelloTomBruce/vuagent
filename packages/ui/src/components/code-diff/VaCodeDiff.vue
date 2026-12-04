@@ -9,7 +9,7 @@ const props = withDefaults(defineProps<CodeDiffProps>(), { wordLevel: true, layo
 
 const emit = defineEmits<CodeDiffEvents>();
 
-const { render, stats, hasCollapsed, expandAll, toggleExpand, empty, rows, inline } = useCodeDiff(props);
+const { render, stats, hasCollapsed, expandAll, toggleExpand, empty, workRows, inline, capped, cappedHiddenCount, showAllRows } = useCodeDiff(props);
 
 const { copied, copy } = useCopyable(() => props.newText, (t) => emit("copy", t));
 
@@ -29,7 +29,7 @@ interface SidePair {
 
 const sidePairs = computed<SidePair[]>(() => {
   if (props.layout !== "side") return [];
-  const rs: LineDiffRow[] = rows.value;
+  const rs: LineDiffRow[] = workRows.value;
   const il = inline.value;
   const out: SidePair[] = [];
   let i = 0;
@@ -155,6 +155,16 @@ const sidePairs = computed<SidePair[]>(() => {
           ⋯ 展开隐藏的 {{ r.count }} 行
         </button>
       </template>
+      <!-- 渲染行预算折叠（大 diff 预览）：按需展开挂载剩余行 -->
+      <div v-if="capped" class="va-cdiff__capped">
+        <button
+          class="va-act va-act--sm va-cdiff__btn"
+          type="button"
+          @click="showAllRows = true"
+        >
+          差异较大，已折叠后 {{ cappedHiddenCount }} 行 · 点击展开全部
+        </button>
+      </div>
     </div>
   </figure>
 </template>

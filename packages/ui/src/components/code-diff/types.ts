@@ -17,6 +17,12 @@ export interface CodeDiffProps {
   maxHeight?: number;
   /** 布局：unified 统一行（默认，支持上下文折叠）；side 并排双列（展开全部，无折叠） */
   layout?: "unified" | "side";
+  /**
+   * 渲染行预算（默认 400）：diff 总行数超出预算时只挂载前 N 行（纯文本、跳过词级配对），
+   * 底部提供「展开全部」按钮按需挂载剩余行——大 fs_edit diff 不再一次性渲染数万 DOM 节点。
+   * 传 0 / Infinity 关闭预算（总是全量渲染）。
+   */
+  maxRenderRows?: number;
 }
 
 export interface CodeDiffStats {

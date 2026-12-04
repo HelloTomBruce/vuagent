@@ -97,7 +97,7 @@ export function useSessions(options: SessionsOptions) {
   async function selectSession(session: SessionItem) {
     // 1. 切换前暂存当前离开会话的视图消息，防止会话切换状态丢失
     if (activeSessionId.value && chat.chatTurns.value.length > 0) {
-      chat.sessionTurnsCache.set(activeSessionId.value, [...chat.chatTurns.value]);
+      chat.cacheTurns(activeSessionId.value, [...chat.chatTurns.value]);
     }
 
     activeSessionId.value = session.id;
@@ -115,8 +115,9 @@ export function useSessions(options: SessionsOptions) {
     const isCurrentlyStreaming = Boolean(chat.sessionRunningMap.get(session.id));
 
     // 2. 若本地内存中已有该会话且正在流式输出，直接秒级恢复！
-    if (chat.sessionTurnsCache.has(session.id) && isCurrentlyStreaming) {
-      chat.chatTurns.value = chat.sessionTurnsCache.get(session.id)!;
+    const cachedTurns = isCurrentlyStreaming ? chat.getCachedTurns(session.id) : undefined;
+    if (cachedTurns) {
+      chat.chatTurns.value = cachedTurns;
       chat.isRunning.value = true;
       chat.activeAbortController.value =
         chat.sessionAbortControllers.get(session.id) || null;
@@ -192,15 +193,27 @@ export function useSessions(options: SessionsOptions) {
               // TASK-006 兜底：轮次已结束但 toolcall 卡仍停留 running 态（执行中被中止），
               // 收敛为 error 防止 VaToolCallCard 计时器永远空转
               const restoredCards = (t.cards || []).map((c: any) => {
-                // TASK-092（评审 R-2 表单卡持久化）：server 落库的 ui_form 卡（ui 通道）
-                // 归一为 form ActionCard，复用 CardRenderer 表单分支渲染与提交接线
-                if (c.type === "ui" && c.data?.component === "ui_form") {
+                // TASK-092 + L3 协作持久化（评审修订）：server 落库的交互挂起卡
+                // （ui 通道，component = 真实工具名 + interactionLevel L2/L3）归一为
+                // form ActionCard，复用 CardRenderer 交互分支渲染与信封提交接线。
+                // - 新卡：按 interactionLevel 识别（L2 全家族 + L3 协作 ui_agent_plan）；
+                // - 旧库兼容：无 interactionLevel 的 ui_form 卡按组件名兜底
+                //   （早期实现把所有 L2 挂起卡硬编码落成 ui_form，真实组件名已丢失，
+                //   只能按 ui_form 渲染——数据不可恢复，属已知历史限制）；
+                // - 状态保留 done | cancelled | timeout | pending（挂起中刷新可续填/续协作）。
+                const isInteractive =
+                  c.type === "ui" &&
+                  (c.data?.interactionLevel === "L2" ||
+                    c.data?.interactionLevel === "L3" ||
+                    c.data?.component === "ui_form");
+                if (isInteractive) {
                   return {
                     id: c.data.actionId || c.id,
                     type: "form",
                     data: {
                       actionId: c.data.actionId,
-                      toolName: "ui_form",
+                      toolName: c.data.component,
+                      interactionLevel: c.data.interactionLevel,
                       formArgs: c.data.props || {},
                       status: c.data.status || "done",
                     },
@@ -277,7 +290,7 @@ export function useSessions(options: SessionsOptions) {
           unpacked.push(liveAsstTurn);
 
           chat.chatTurns.value = unpacked;
-          chat.sessionTurnsCache.set(session.id, chat.chatTurns.value);
+          chat.cacheTurns(session.id, chat.chatTurns.value);
 
           // 连入该会话的后台广播流，自动重放 + 实时追加
           // （同 sendPrompt：取 reactive 代理对象，保证事件写入触发视图更新）
@@ -296,7 +309,7 @@ export function useSessions(options: SessionsOptions) {
             });
           }
           chat.chatTurns.value = unpacked;
-          chat.sessionTurnsCache.set(session.id, chat.chatTurns.value);
+          chat.cacheTurns(session.id, chat.chatTurns.value);
         }
       }
     } catch (e) {
