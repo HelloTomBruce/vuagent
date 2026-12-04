@@ -45,6 +45,12 @@ const app = createApp(App);
 app.mount("#app");
 ```
 
+> [!NOTE] 样式只有两条通道，行为都已收敛
+> - **整包安装**：`tokens.css`（令牌）+ `styles.css`（全量组件样式，含 `.va-act` 按钮基类、`.va-enter-*`/`.va-spotlight` 动效类、`.va-glass` 表面类）。只要按上面两行显式引入就不会缺样式。
+> - **registry 单文件拷贝**（`npx shadcn-vue add @vuagent/<name>`）：组件自身的 CSS 与上列共享基类都会**自动内联**进拷贝文件，无需再引 `styles.css`。
+>
+> 不要依赖「只 import 组件 JS、让入口顺带注册样式」——那是库内部实现，构建器的 tree-shaking 与 `sideEffects` 声明会改变结果（0.12.1 修过一次这类失效）。
+
 > [!TIP] 主题切换
 > 设计令牌默认跟随 `:root`。若现有项目支持暗黑模式，只需在 `<html>` 或容器节点加上 `class="dark"` 或 `data-theme="dark"`，所有 Vuagent 组件将自动平滑换肤。
 

@@ -97,5 +97,5 @@ Vuagent 坚守「**界面与执行解耦**」的架构哲学。前端不是任�
 | 模块 | 包名 | 职责 | 适用人群 / 场景 |
 | :--- | :--- | :--- | :--- |
 | **契约层** | [`@vuagent/protocol`](/protocol/overview) | 定义全链路共享的 TypeBox Schema、18 种流式事件、工具声明与生命周期。 | 所有开发者、以及希望自研 Harness 服务端的团队。 |
-| **界面层** | [`@vuagent/ui`](/guide/getting-started) | 提供 73 个 Agent-Ops 组件、流式状态机、动态渲染分发器与样式令牌。 | 需要在 Vue 项目中构建 Agent 页面或嵌入卡片的工程师。 |
+| **界面层** | [`@vuagent/ui`](/guide/getting-started) | 提供 88 个 Agent Ops 组件（10 个分类：Agent-Ops / Chat / 基础 / 动效 / 表单 / 反馈 / 图表 / Screens / Blocks / Illustrations）、流式状态机、动态渲染分发器与样式令牌。 | 需要在 Vue 项目中构建 Agent 页面或嵌入卡片的工程师。 |
 | **执行层** | [`@vuagent/server`](/server/overview) | 官方自研生产级 Agent Harness：ReAct 循环、断线重连、HITL 挂起、上下文治理与模型驱动。 | 需要即插即用、开箱可落地的工业级 Agent 后端服务的团队。 |

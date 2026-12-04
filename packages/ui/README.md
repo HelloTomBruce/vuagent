@@ -60,6 +60,20 @@ L1 基础令牌   色彩/间距原始值（换肤只改这一层）
 
 registry 的自包含性是机械校验的不变量而非约定：CI 扫描每条目的全部相对 import，任何悬空引用即失败。这保证了「单文件拷贝」通道永远不会交付一个跑不起来的半成品。
 
+### 共享样式只在一个地方注册（改这里前先读）
+
+`styles/button.css`（`.va-act` 基类与变体）、`styles/motion.css`（动效工具类）、
+`styles/surface.css`（`.va-glass` / `.va-noise`）是**全库共享**样式，唯一的注册点是
+`src/index.ts` 里三条裸 `import "./styles/*.css"`。两条分发通道各自依赖它：
+
+- **整包安装**：`styles.css`（构建产物聚合）与库入口都覆盖；但包 `sideEffects` **必须**
+  包含 `./src/index.ts`，否则消费方构建会把入口里的裸 import 当成纯副作用消除——dev 正常、
+  打包后按钮没样式（0.12.1 事故，`pnpm check:console-css` 门禁已兜住）。
+- **registry 单文件拷贝**：`scripts/build-registry.mjs` 检测到组件用到对应族时，会追加
+  **独立、非 scoped** 的 `<style>` 块（放进 scoped 块会被编译成 `.va-act[data-v-x]`，语义就变了）。
+  检测按**全文件**扫描而非只看模板：`spotlight-card` 的 `.va-spotlight` 是 `useSpotlight`
+  运行期拼出来的，缩到模板会静默漏掉。
+
 ### 契约副本与 CI 同步
 
 npm 发布物内零 workspace 依赖，因此与 `@vuagent/protocol` 共享的组件生命周期类型以 vendored 副本随包分发。副本**不由人工编辑**：改协议 → 改 protocol 包 → 同步脚本按提示更新副本，CI 卡口机械对比两侧（类型名集合、生命周期字面量、逐名声明文本），漂移即失败。

@@ -81,9 +81,10 @@ PATH=/tmp/vuagent-test/bin:$PATH VUAGENT_HOME=/tmp/vuagent-test-home vuagent
 ```bash
 pnpm typecheck && pnpm test          # 单测
 pnpm build                           # 全包构建（含 apps/console 产物）
+pnpm check:console-css               # 产物样式自足（依赖 build，见下方 0.12.1 坑）
 pnpm tokens:check && pnpm registry:check
-node scripts/check-pack.mjs          # 包内容审查（含 console 样式自足性）
-pnpm cli:smoke                       # 用户视角冒烟（发布前必跑）
+node scripts/check-pack.mjs          # 包内容审查（文件清单/入口/bin/版本一致性）
+pnpm cli:smoke                       # 用户视角冒烟（发布前必跑，含样式自足断言）
 pnpm smoke:published --version <刚发布的版本>   # 发布后：验证 registry 产物（可等 validate）
 ```
 
@@ -94,6 +95,8 @@ pnpm smoke:published --version <刚发布的版本>   # 发布后：验证 regis
 | `pnpm cli:dev -- --port x` 报「未知选项 --」 | pnpm 把分隔符也传进来 | 脚本已剥掉；自定义脚本注意 |
 | console 改完本地没变化 | `cli:dev` 用 `apps/console/dist` 静态产物 | 重跑 `pnpm --filter @vuagent/console build`，或用路径 1 的 HMR |
 | 装完 `vuagent` 命令找不到 | npm 全局 bin 不在 PATH | `npm prefix -g` 看路径；或 `--prefix` 版直接用绝对路径 |
-| 页面样式全崩、`--va-bg` 为空 | console 产物缺 tokens.css（0.7.0 事故） | 已由库入口引入 + `check-pack`/`cli:smoke` 双门禁兜住 |
+| 页面样式全崩、`--va-bg` 为空 | console 产物缺 tokens.css（0.7.0 事故） | 已由库入口引入 + `check:console-css`/`cli:smoke` 双门禁兜住 |
+| **按钮/动效类没样式**（其余布局正常），dev 里却正常 | 消费方构建把 `@vuagent/ui` 入口里的裸 CSS import tree-shake 掉了——包 `sideEffects` 未覆盖入口文件（0.9.0–0.12.0 事故，0.12.1 修） | `pnpm check:console-css` 报「缺 按钮基类变体/动效类/表面类」即此因；修法是让 `packages/ui/package.json` 的 `sideEffects` 覆盖 `./src/index.ts`，不要改组件代码 |
+| registry 拷出的组件少了共享基类（如 `data-table` 的「加一行」裸按钮） | 生成器旧实现只认裸 `<style>`，`<style scoped>` 的组件补块静默落空（0.12.1 修） | `pnpm registry:check` 已带 CSS 覆盖断言（模板真实使用 → 拷贝必须有定义）；生成器改为追加独立非 scoped `<style>` 块 |
 | 发布冒烟「假红」（`notarget`/`ETARGET`） | npm validate 阶段版本尚不可解析，可能数小时（0.9.0） | 已解耦：`Publish` 不再等待；validate 后跑 `Smoke` 工作流 / `pnpm smoke:published` |
 | demo「没效果」但门禁全绿 | 常见：floating 组件父级缺 `position:relative`（turn-rail）、Boolean prop 缺省 false 未显式传（tilt `glare`）、白色光斑盖浅色卡（spotlight）、`.va-grid` 本体无高度 | 看组件卡注释与 ui README「组件用法注意」；先真机驱动再下结论 |
