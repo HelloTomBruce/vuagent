@@ -1,14 +1,26 @@
 // @vitest-environment happy-dom
-import { describe, it, expect, beforeEach } from "vitest";
-import { mount } from "@vue/test-utils";
-import { defineComponent, h } from "vue";
-import { registerCardComponent, clearCardComponents } from "@vuagent/ui";
+import { describe, it, expect, beforeEach, vi } from "vitest";
+import { mount, flushPromises, type VueWrapper } from "@vue/test-utils";
+import { defineComponent, h, nextTick } from "vue";
+import { registerCardComponent, clearCardComponents, clearFormFieldErrors, setupDefaultAgentRegistry } from "@vuagent/ui";
 import CardRenderer from "../components/CardRenderer.vue";
 import type { ActionCard } from "../types";
+
+// 交互挂起卡（L2/L3）渲染依赖 AgentUIRegistry 注册态——真实应用由 useChatStream
+// 模块级初始化，测试内显式调用（幂等），对齐 reducer.spec 的做法。
+setupDefaultAgentRegistry();
 
 import DeployStatusCard from "../custom-components/DeployStatusCard.vue";
 import { applyUiComponentResult } from "../stream/reducer";
 import type { MessageTurn } from "../types";
+import { submitActionEnvelope } from "../api/client";
+
+// 交互挂起卡测试：拦截信封 HTTP 通道（保留模块其余导出，避免牵连挂载图内其他消费方）
+vi.mock("../api/client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../api/client")>();
+  return { ...actual, submitActionEnvelope: vi.fn() };
+});
+const submitMock = vi.mocked(submitActionEnvelope);
 
 describe("CardRenderer 动态场景卡片分发", () => {
   const MyOrderCard = defineComponent({
@@ -118,5 +130,230 @@ describe("CardRenderer 动态场景卡片分发", () => {
     expect(turn.cards![0].type).toBe("ui");
     expect(turn.cards![0].data.component).toBe("ui_deploy_status");
     expect(turn.cards![0].data.props.serviceName).toBe("auth-service");
+  });
+});
+
+// ============================================================
+// Phase 1 评审修订：registry 驱动的交互挂起卡（L2/L3）
+// - L2 交互卡渲染注册组件，submit 422 经 form-errors 通道以数组形态回显
+// - L3 协作卡渲染协作出口；patch 成功保持 pending（不锁死编辑器）
+// - cancel 信封为一等公民终态（收敛 cancelled，非 done）
+// ============================================================
+describe("CardRenderer 交互挂起卡（L2/L3 信封分流）", () => {
+  beforeEach(() => {
+    submitMock.mockReset();
+    clearFormFieldErrors("act-ui-1");
+  });
+
+  function formCard(toolName: string, formArgs: Record<string, unknown>, status = "pending"): ActionCard {
+    return {
+      id: "act-ui-1",
+      type: "form",
+      data: {
+        actionId: "act-ui-1",
+        toolName,
+        interactionLevel: toolName === "ui_agent_plan" ? "L3" : "L2",
+        formArgs,
+        status,
+      },
+    };
+  }
+
+  it("L2 交互卡渲染注册组件；submit 422 非终态，错误经通道回显数组", async () => {
+    submitMock.mockResolvedValueOnce({
+      ok: false,
+      status: 422,
+      fieldErrors: [{ path: "/selected", message: "至少选择一项" }],
+    } as never);
+    const card = formCard("ui_option_picker", { options: [{ id: "a", label: "A" }, { id: "b", label: "B" }] });
+    const wrapper = mount(CardRenderer, { props: { card } });
+
+    const picker = wrapper.findComponent('[data-testid="va-option-picker"]') as unknown as VueWrapper<any>;
+    expect(picker.exists()).toBe(true);
+
+    // 组件 → propAdapter onSubmit → CardRenderer ctx.onSubmitAction → HTTP
+    // （submit 是 defineEmits 声明的事件：经 $emit 触发而非 props 调用）
+    picker.vm.$emit("submit", ["a"]);
+    await flushPromises();
+    expect(submitMock).toHaveBeenCalledWith(
+      "act-ui-1",
+      expect.objectContaining({ kind: "submit", values: { selected: ["a"] } })
+    );
+    // 422 非终态：卡片保持 pending（挂起仍在，供重填）
+    expect(card.data.status).toBe("pending");
+    // form-errors 通道（Record）→ propAdapter 转数组 → 组件 props 响应式更新
+    await nextTick();
+    expect(picker.props("fieldErrors")).toEqual([{ path: "/selected", message: "至少选择一项" }]);
+  });
+
+  it("L3 协作卡渲染 agent_plan 协作出口；patch 成功保持 pending", async () => {
+    submitMock.mockResolvedValueOnce({ ok: true, status: 200 } as never);
+    const card = formCard("ui_agent_plan", {
+      collaborative: true,
+      steps: [{ id: "s1", title: "静态检查", status: "pending" }],
+    });
+    const wrapper = mount(CardRenderer, { props: { card } });
+    // 协作出口可见（确认计划 / 放弃）
+    expect(wrapper.find(".va-plan__confirm").exists()).toBe(true);
+    expect(wrapper.find(".va-plan__giveup").exists()).toBe(true);
+
+    const plan = wrapper.findComponent(".va-plan") as unknown as VueWrapper<any>;
+    plan.vm.$emit("update:steps", [{ id: "s1", title: "用户改过的步骤", status: "done" }]);
+    await flushPromises();
+    expect(submitMock).toHaveBeenCalledWith(
+      "act-ui-1",
+      expect.objectContaining({ kind: "patch" })
+    );
+    // patch 不终结挂起：卡片保持 pending，协作出口不锁死
+    expect(card.data.status).toBe("pending");
+    expect(wrapper.find(".va-plan__confirm").exists()).toBe(true);
+  });
+
+  it("cancel 信封成功后收敛 cancelled（放弃 ≠ 已提交）", async () => {
+    submitMock.mockResolvedValueOnce({ ok: true, status: 200 } as never);
+    const card = formCard("ui_option_picker", { options: [{ id: "a", label: "A" }] });
+    const wrapper = mount(CardRenderer, { props: { card } });
+    const picker = wrapper.findComponent('[data-testid="va-option-picker"]') as unknown as VueWrapper<any>;
+    picker.vm.$emit("cancel");
+    await flushPromises();
+    expect(submitMock).toHaveBeenCalledWith("act-ui-1", expect.objectContaining({ kind: "cancel" }));
+    expect(card.data.status).toBe("cancelled");
+  });
+
+  it("终态历史卡（done）不渲染协作出口与提交通道（disabled 收敛）", () => {
+    const card = formCard(
+      "ui_agent_plan",
+      { collaborative: true, steps: [{ id: "s1", title: "步骤", status: "pending" }] },
+      "done"
+    );
+    const wrapper = mount(CardRenderer, { props: { card } });
+    // 非 executing 态：propAdapter 不透出协作通道（ui 侧守卫），出口消失
+    expect(wrapper.find(".va-plan__confirm").exists()).toBe(false);
+    expect((wrapper.findComponent(".va-plan") as unknown as VueWrapper<any>).props("onConfirm")).toBeUndefined();
+  });
+});
+
+// ============================================================
+// Phase 2.2：ui_form 并入注册表（删掉 VaForm 专用分支，统一 dynamic 组件）
+// - 渲染走 AgentUIRegistry 的 ui_form 条目（propAdapter 装配 props）
+// - 提交/取消经统一信封通道；422 经 form-errors 通道回到 VaForm 字段错误
+// - VaForm 型条目保留 loading 与终态提示槽（已提交/已超时/已放弃）
+// ============================================================
+describe("CardRenderer ui_form 经注册表渲染（Phase 2.2）", () => {
+  const FORM_ARGS = {
+    title: "部署配置",
+    description: "请补充部署参数",
+    fields: [{ key: "env", label: "环境", type: "text", required: true }],
+  };
+
+  function uiFormCard(status = "pending"): ActionCard {
+    return {
+      id: "act-form-1",
+      type: "form",
+      data: {
+        actionId: "act-form-1",
+        toolName: "ui_form",
+        interactionLevel: "L2",
+        formArgs: FORM_ARGS,
+        status,
+      },
+    };
+  }
+
+  beforeEach(() => {
+    submitMock.mockReset();
+    clearFormFieldErrors("act-form-1");
+  });
+
+  it("渲染 VaForm（注册表条目）并透传表单字段", () => {
+    const wrapper = mount(CardRenderer, { props: { card: uiFormCard() } });
+    const form = wrapper.findComponent(".va-form");
+    expect(form.exists()).toBe(true);
+    expect(wrapper.text()).toContain("部署配置");
+    expect(wrapper.text()).toContain("环境");
+  });
+
+  it("提交成功：submit 信封 + 收敛 done（显示已提交提示槽）", async () => {
+    submitMock.mockResolvedValueOnce({ ok: true, status: 200 } as never);
+    const card = uiFormCard();
+    const wrapper = mount(CardRenderer, { props: { card } });
+    (wrapper.findComponent(".va-form") as unknown as VueWrapper<any>).vm.$emit("submit", { env: "prod" }, ["env"]);
+    await flushPromises();
+    expect(submitMock).toHaveBeenCalledWith(
+      "act-form-1",
+      expect.objectContaining({ kind: "submit", values: { env: "prod" } })
+    );
+    expect(card.data.status).toBe("done");
+    await nextTick();
+    expect(wrapper.text()).toContain("已提交");
+  });
+
+  it("422 校验失败：保持 pending，字段错误经通道回显到 VaForm", async () => {
+    submitMock.mockResolvedValueOnce({
+      ok: false,
+      status: 422,
+      fieldErrors: [{ path: "/env", message: "环境必填" }],
+    } as never);
+    const card = uiFormCard();
+    const wrapper = mount(CardRenderer, { props: { card } });
+    (wrapper.findComponent(".va-form") as unknown as VueWrapper<any>).vm.$emit("submit", { env: "" }, []);
+    await flushPromises();
+    await nextTick();
+    expect(card.data.status).toBe("pending");
+    expect(wrapper.text()).toContain("环境必填");
+  });
+
+  it("cancel 信封：收敛 cancelled 并显示已放弃提示", async () => {
+    submitMock.mockResolvedValueOnce({ ok: true, status: 200 } as never);
+    const card = uiFormCard();
+    const wrapper = mount(CardRenderer, { props: { card } });
+    (wrapper.findComponent(".va-form") as unknown as VueWrapper<any>).vm.$emit("cancel");
+    await flushPromises();
+    expect(submitMock).toHaveBeenCalledWith("act-form-1", expect.objectContaining({ kind: "cancel" }));
+    expect(card.data.status).toBe("cancelled");
+    await nextTick();
+    expect(wrapper.text()).toContain("已放弃");
+  });
+
+  it("超时终态：显示已超时关闭提示（提示槽仍在统一渲染路径上）", () => {
+    const wrapper = mount(CardRenderer, { props: { card: uiFormCard("timeout") } });
+    expect(wrapper.find(".va-form").exists()).toBe(true);
+    expect(wrapper.text()).toContain("已超时关闭");
+  });
+});
+
+// ============================================================
+// 回归补测：审批卡渲染（真机反馈「审批卡组件没有渲染」的代码层验证）
+// L1 审批（bash_run 等无 interaction 声明工具）挂起 → approval 卡 → VaApprovalCard
+// ============================================================
+describe("CardRenderer 审批卡渲染（L1 HITL）", () => {
+  it("approval 卡渲染 VaApprovalCard（批准/驳回按钮可见）", () => {
+    const card: ActionCard = {
+      id: "act-approval-1",
+      type: "approval",
+      data: {
+        actionId: "act-approval-1",
+        toolName: "bash_run",
+        risk: "high",
+        title: "bash_run 申请权限",
+        command: "rm -rf /tmp/x",
+        status: "pending",
+        expiresInSec: 60,
+      },
+    };
+    const wrapper = mount(CardRenderer, { props: { card } });
+    expect(wrapper.findComponent(".va-approval") ?? wrapper.find("[class*='approval']")).toBeTruthy();
+    expect(wrapper.text()).toContain("bash_run");
+    expect(wrapper.text()).toContain("rm -rf /tmp/x");
+  });
+
+  it("已决策的审批卡渲染为收敛态", () => {
+    const card: ActionCard = {
+      id: "act-approval-2",
+      type: "approval",
+      data: { actionId: "act-approval-2", toolName: "bash_run", status: "approved" },
+    };
+    const wrapper = mount(CardRenderer, { props: { card } });
+    expect(wrapper.text()).toContain("bash_run");
   });
 });

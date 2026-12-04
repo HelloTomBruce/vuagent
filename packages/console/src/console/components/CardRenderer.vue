@@ -14,16 +14,10 @@ import {
   VaTerminalLog,
   VaToolCallCard,
   VaTrajectory,
-  VaTaskBoard,
-  VaChangeSummary,
-  VaCommentThread,
-  VaAiAnswer,
   vaToaster,
-  getCardComponent,
 } from "@vuagent/ui";
 import type { ActionCard } from "../types";
-import { getAgentComponent } from "@vuagent/ui";
-import type { FormFieldItem } from "@vuagent/ui";
+import { getAgentComponent, setFormFieldErrors, clearFormFieldErrors, toFieldErrorRecord } from "@vuagent/ui";
 import { toolCardDefaultOpen } from "../utils/auto-collapse";
 import { useInteractionSettings } from "../composables/useInteractionSettings";
 import { submitActionEnvelope } from "../api/client";
@@ -81,136 +75,141 @@ const approvalCountdown = computed<number | undefined>(() => {
   return props.card.data?.expiresInSec as number | undefined;
 });
 
-// "ui" 持久化卡：可渲染的契约组件集合
-// （ui_approval_card 由 HITL 流负责、ui_agent_plan 由 planSteps/DockedPlanBar 负责，此处不渲染）
-const UI_RENDERABLE = new Set([
-  "ui_code_diff",
-  "ui_metric_chart",
-  "ui_file_tree",
-  "ui_trajectory",
-  "ui_task_board",
-  "ui_change_summary",
-  "ui_comment_thread",
-  "ui_ai_answer",
-]);
-
 const uiProps = computed<Record<string, any>>(() => props.card.data?.props || {});
 const uiComponent = computed(() => String(props.card.data?.component || ""));
-const uiRenderable = computed(() => UI_RENDERABLE.has(uiComponent.value));
-// 开发者注册的场景自定义卡片组件
-const customComponent = computed(() => getCardComponent(uiComponent.value));
 
-/* ---- TASK-092：ui_form 表单卡（L2 值采集，信封回传） ---- */
-// server 422 fieldErrors 就地回显（§4.2 重填闭环）：提交前清空、失败回填
-const formFieldErrors = ref<Record<string, string>>({});
-const formFields = computed<FormFieldItem[]>(() => {
-  const raw = props.card.data?.formArgs?.fields;
-  return Array.isArray(raw) ? (raw as FormFieldItem[]) : [];
+/* ---- Phase 2.2：纯展示 "ui" 卡统一委托 AgentUIRegistry ----
+ * 内置组件由 setupDefaultAgentRegistry() 注册，业务自定义组件经
+ * registerCardComponent() 桥接进同一注册表（允许同名覆盖内置）——
+ * Console 不再维护 UI_RENDERABLE 集合与 8 个手写组件分支。
+ * 只读历史卡以 status="done" 渲染（交互通道闭锁，见渲染层守卫）。 */
+const uiEntry = computed(() => getAgentComponent(uiComponent.value));
+const uiAdaptedProps = computed<Record<string, any> | undefined>(() => {
+  const entry = uiEntry.value;
+  if (!entry?.propAdapter) return undefined;
+  return entry.propAdapter(uiProps.value, {
+    status: "done",
+    toolCallId: String(props.card.data?.actionId || props.card.id),
+  });
 });
-// 提交在途：loading 传给 VaForm（禁用提交按钮防双击/防重复信封）
+
+// 提交在途：禁用提交按钮防双击/防重复信封（同时作用于 loading 态）
 const formSubmitting = ref(false);
-const onFormSubmit = async (values: Record<string, unknown>, editedFields: string[]) => {
-  if (formSubmitting.value) return;
-  formFieldErrors.value = {};
-  formSubmitting.value = true;
-  try {
-    const res = await submitActionEnvelope(props.card.data.actionId, {
-      kind: "submit",
-      values,
-      meta: { editedFields },
-    });
-    if (res.ok) {
-      props.card.data.status = "done";
-    } else if (res.fieldErrors) {
-      // 校验失败不是终态：保持 pending，就地回显错误供重填
-      formFieldErrors.value = res.fieldErrors as Record<string, string>;
-    } else {
-      // 非 422 失败（400/404/409/5xx）：必须给用户可见反馈，不能静默死端
-      vaToaster.add({
-        title: `表单提交失败（HTTP ${res.status}）`,
-        description: "请稍后重试；若持续失败请查看服务端日志",
-        kind: "warning",
-      });
-    }
-  } catch (err) {
-    vaToaster.add({
-      title: "表单提交网络异常",
-      description: err instanceof Error ? err.message : String(err),
-      kind: "warning",
-    });
-  } finally {
-    formSubmitting.value = false;
-  }
-};
-const onFormCancel = async () => {
-  if (formSubmitting.value) return;
-  formFieldErrors.value = {};
-  formSubmitting.value = true;
-  try {
-    const res = await submitActionEnvelope(props.card.data.actionId, { kind: "cancel" });
-    if (res.ok) props.card.data.status = "done";
-    else
-      vaToaster.add({
-        title: `取消失败（HTTP ${res.status}）`,
-        description: "请稍后重试",
-        kind: "warning",
-      });
-  } catch (err) {
-    vaToaster.add({
-      title: "取消请求网络异常",
-      description: err instanceof Error ? err.message : String(err),
-      kind: "warning",
-    });
-  } finally {
-    formSubmitting.value = false;
-  }
-};
 
-/* ---- 0.9.0 W3：registry 驱动的 L2 挂起卡渲染 ----
- * form 卡默认回落 VaForm（ui_form 现状，422 回显闭环保留）；registry 里注册了
- * interaction.level="L2" 组件的新工具（option_picker/data_table/未来组件）按
- * propAdapter 生成 props 渲染——不按工具名硬编码分支（plan §6.3）。 */
-const l2Entry = computed(() => {
+/* ---- registry 驱动的交互挂起卡渲染（Phase 1 L3 + Phase 2.2 全量并入）----
+ * `type: "form"` 的挂起卡一律经 AgentUIRegistry 查表渲染——ui_form /
+ * ui_option_picker / ui_wizard / ui_data_table / 协作态 ui_agent_plan，以及
+ * 声明 L2/L3 的自定义组件走同一条通路（plan §6.3：不按工具名硬编码分支）。
+ * L3 与 L2 的差异在信封分流：patch 增量（协作编辑）提交成功**保持 pending**
+ * （挂起未终结，提前置 done 会锁死编辑器）；submit/cancel 为终态。
+ * 422 fieldErrors 统一写入 @vuagent/ui form-errors 响应式通道
+ * （Record 形态），由各组件 propAdapter 按自身口径（Record/数组）读取回显。 */
+const interactiveEntry = computed(() => {
   const name = String(props.card.data?.toolName || "");
-  if (!name || name === "ui_form") return undefined; // ui_form 走下方 VaForm 专用路径
+  if (!name) return undefined;
   const entry = getAgentComponent(name);
-  return entry?.interaction?.level === "L2" ? entry : undefined;
+  const level = entry?.interaction?.level;
+  return level === "L2" || level === "L3" ? entry : undefined;
 });
-const l2Status = computed(() => (props.card.data?.status === "pending" && !formSubmitting.value ? "executing" : "done"));
-// 422 fieldErrors（数组形态 {path,message}[]）：422 非终态，就地回显供重填
-const l2FieldErrors = ref<Array<{ path: string; message: string }> | undefined>(undefined);
-const l2Props = computed<Record<string, any> | undefined>(() => {
-  if (!l2Entry.value?.propAdapter) return undefined;
+
+/** 表单型条目（VaForm 承载：ui_form / ui_wizard）：loading 与终态提示槽按此判定 */
+const isFormEntry = computed(() => interactiveEntry.value?.component === VaForm);
+const interactiveStatus = computed(() =>
+  props.card.data?.status === "pending" && !formSubmitting.value ? "executing" : "done"
+);
+const interactiveProps = computed<Record<string, any> | undefined>(() => {
+  if (!interactiveEntry.value?.propAdapter) return undefined;
   const actionId = String(props.card.data.actionId || "");
-  return l2Entry.value.propAdapter(props.card.data.formArgs || {}, {
-    status: l2Status.value,
+  return interactiveEntry.value.propAdapter(props.card.data.formArgs || {}, {
+    status: interactiveStatus.value,
     toolCallId: actionId,
     onSubmitAction: async (envelope: unknown) => {
-      const env = envelope as { kind?: string; values?: Record<string, unknown> };
-      if (env.kind !== "submit") {
-        await submitActionEnvelope(actionId, { kind: "cancel" });
-        if (props.card.data) props.card.data.status = "cancelled";
+      const env = envelope as {
+        kind?: string;
+        values?: Record<string, unknown>;
+        meta?: Record<string, unknown>;
+      };
+      const actionId = String(props.card.data.actionId || "");
+      // 提交前清上次错误（§4.2 重填闭环生命周期：clear → set → 终态 clear）
+      clearFormFieldErrors(actionId);
+      // cancel 信封：一等公民的「放弃」终态（不校验 values）
+      if (env.kind === "cancel") {
+        formSubmitting.value = true;
+        try {
+          const res = await submitActionEnvelope(actionId, { kind: "cancel" });
+          if (res.ok) {
+            if (props.card.data) props.card.data.status = "cancelled";
+          } else {
+            vaToaster.add({
+              title: `放弃失败（HTTP ${res.status}）`,
+              description: "请稍后重试",
+              kind: "warning",
+            });
+          }
+        } catch (err) {
+          vaToaster.add({
+            title: "放弃请求网络异常",
+            description: err instanceof Error ? err.message : String(err),
+            kind: "warning",
+          });
+        } finally {
+          formSubmitting.value = false;
+        }
         return;
       }
+      // L3 patch 增量：不终结挂起——成功保持 pending（否则按钮/编辑器立刻锁死），
+      // 422 把错误写入通道就地回显（mirror 已由 propAdapter 维护，编辑不回弹）
+      if (env.kind === "patch") {
+        try {
+          const res = await submitActionEnvelope(actionId, {
+            kind: "patch",
+            values: env.values || {},
+            meta: (env.meta as { editedFields?: string[] }) ?? { editedFields: [] },
+          });
+          if (!res.ok && res.fieldErrors) {
+            setFormFieldErrors(actionId, toFieldErrorRecord(res.fieldErrors));
+          } else if (!res.ok) {
+            vaToaster.add({
+              title: `协作编辑同步失败（HTTP ${res.status}）`,
+              description: "请稍后重试；若持续失败请查看服务端日志",
+              kind: "warning",
+            });
+          }
+        } catch (err) {
+          vaToaster.add({
+            title: "协作编辑网络异常",
+            description: err instanceof Error ? err.message : String(err),
+            kind: "warning",
+          });
+        }
+        return;
+      }
+      // submit（终态）：提交在途置 done 防 双击/防重复信封（ctx.status 自查双保险）
       formSubmitting.value = true;
       try {
         const res = await submitActionEnvelope(actionId, {
           kind: "submit",
           values: env.values || {},
-          meta: { editedFields: [] },
+          meta: (env.meta as { editedFields?: string[] }) ?? { editedFields: [] },
         });
         if (res.ok) {
           if (props.card.data) props.card.data.status = "done";
-          l2FieldErrors.value = undefined;
         } else if (res.fieldErrors) {
-          // 校验失败非终态：422 fieldErrors（{path,message}[]）就地回显供重填
-          l2FieldErrors.value = Array.isArray(res.fieldErrors) ? res.fieldErrors : undefined;
+          // 校验失败非终态：保持 pending，422 fieldErrors 经通道就地回显供重填
+          setFormFieldErrors(actionId, toFieldErrorRecord(res.fieldErrors));
         } else {
           vaToaster.add({
-            title: `表单提交失败（HTTP ${res.status}）`,
+            title: `提交失败（HTTP ${res.status}）`,
             description: "请稍后重试；若持续失败请查看服务端日志",
+            kind: "warning",
           });
         }
+      } catch (err) {
+        vaToaster.add({
+          title: "提交网络异常",
+          description: err instanceof Error ? err.message : String(err),
+          kind: "warning",
+        });
       } finally {
         formSubmitting.value = false;
       }
@@ -222,66 +221,19 @@ const l2Props = computed<Record<string, any> | undefined>(() => {
 
 <template>
   <div class="va-console__card-item">
-    <!-- ui_* 契约持久化卡 / 场景自定义卡片：优先匹配用户注册组件，其次按内置组件分发，未知组件优雅降级 -->
+    <!-- ui_* 契约持久化卡：统一经 AgentUIRegistry 委托（内置 + 业务自定义同一条查找路径） -->
     <template v-if="card.type === 'ui'">
-      <!-- ① 开发者自定义场景组件 -->
       <component
-        v-if="customComponent"
-        :is="customComponent"
-        v-bind="uiProps"
+        v-if="uiEntry && uiAdaptedProps"
+        :is="uiEntry.component"
+        v-bind="uiAdaptedProps"
       />
-      <!-- ② 内置组件契约分发 -->
-      <VaCodeDiff
-        v-else-if="uiRenderable && uiComponent === 'ui_code_diff'"
-        :file-name="uiProps.fileName"
-        :old-text="uiProps.oldText"
-        :new-text="uiProps.newText"
-        :layout="uiProps.layout || 'unified'"
-        :max-height="uiProps.maxHeight"
-      />
-      <VaMetricChart
-        v-else-if="uiRenderable && uiComponent === 'ui_metric_chart'"
-        :title="uiProps.title"
-        :series="uiProps.series"
-      />
-      <VaFileTree
-        v-else-if="uiRenderable && uiComponent === 'ui_file_tree'"
-        :title="uiProps.title"
-        :tree="uiProps.tree"
-        :default-expand-depth="uiProps.defaultExpandDepth"
-      />
-      <VaTrajectory
-        v-else-if="uiRenderable && uiComponent === 'ui_trajectory'"
-        :events="uiProps.events"
-        :ledger-max-height="uiProps.ledgerMaxHeight"
-      />
-      <VaTaskBoard
-        v-else-if="uiRenderable && uiComponent === 'ui_task_board'"
-        :columns="uiProps.columns"
-        :tasks="uiProps.tasks"
-      />
-      <VaChangeSummary
-        v-else-if="uiRenderable && uiComponent === 'ui_change_summary'"
-        :title="uiProps.title"
-        :files="uiProps.files"
-        :duration="uiProps.duration"
-        :tool-calls="uiProps.toolCalls"
-        :finished-at="uiProps.finishedAt"
-      />
-      <VaCommentThread
-        v-else-if="uiRenderable && uiComponent === 'ui_comment_thread'"
-        :comments="uiProps.comments"
-        :max-height="uiProps.maxHeight"
-        :composer="false"
-      />
-      <VaAiAnswer
-        v-else-if="uiRenderable && uiComponent === 'ui_ai_answer'"
-        :question="uiProps.question"
-        :answer="uiProps.answer"
-        :sources="uiProps.sources"
-      />
-      <!-- ③ 未知组件优雅降级卡片（防止未注册组件白屏） -->
-      <div v-else class="va-custom-card-fallback" style="padding: 10px 14px; border: 1px dashed var(--va-color-border, #cbd5e1); border-radius: 8px; font-size: 13px; margin: 4px 0;">
+      <!-- 未注册组件优雅降级卡片（防止未注册组件白屏） -->
+      <div
+        v-else
+        class="va-custom-card-fallback"
+        style="padding: 10px 14px; border: 1px dashed var(--va-color-border, #cbd5e1); border-radius: 8px; font-size: 13px; margin: 4px 0;"
+      >
         <div style="font-weight: 600; margin-bottom: 4px; color: var(--va-color-text-subtle, #64748b);">[场景组件: {{ uiComponent }}]</div>
         <pre style="margin: 0; font-size: 11px; overflow-x: auto; max-height: 160px; background: var(--va-color-bg-subtle, #f8fafc); padding: 8px; border-radius: 4px;">{{ JSON.stringify(uiProps, null, 2) }}</pre>
       </div>
@@ -318,34 +270,25 @@ const l2Props = computed<Record<string, any> | undefined>(() => {
       @deny="(reason) => $emit('deny', reason)"
     />
 
-    <!-- 0.9.0 W3：registry 驱动的 L2 挂起卡（option_picker/data_table/未来组件） -->
+    <!-- 交互挂起卡（L2/L3）：registry 驱动，ui_form 一并并入；
+         VaForm 型条目（form/wizard）保留终态提示槽与 loading 态 -->
     <component
-      v-else-if="card.type === 'form' && l2Entry && l2Props"
-      :is="l2Entry.component"
-      v-bind="l2Props"
-      :field-errors="l2FieldErrors"
-    />
-
-    <!-- TASK-092：ui_form 表单卡片（L2 值采集，submit/cancel 信封回传） -->
-    <VaForm
-      v-else-if="card.type === 'form'"
-      :title="card.data.formArgs?.title"
-      :description="card.data.formArgs?.description"
-      :fields="formFields"
-      :submit-label="card.data.formArgs?.submitLabel"
-      :disabled="card.data.status !== 'pending'"
-      :loading="formSubmitting"
-      :field-errors="formFieldErrors"
-      @submit="onFormSubmit"
-      @cancel="onFormCancel"
+      v-else-if="card.type === 'form' && interactiveEntry && interactiveProps"
+      :is="interactiveEntry.component"
+      v-bind="{ ...interactiveProps, ...(isFormEntry ? { loading: formSubmitting } : {}) }"
     >
-      <template v-if="card.data.status === 'timeout'" #after-actions>
-        <p class="va-console__form-note">⏱ 表单已超时关闭（按用户放弃处理，可在对话中重新发起）</p>
+      <template v-if="isFormEntry" #after-actions>
+        <p v-if="card.data.status === 'timeout'" class="va-console__form-note">
+          ⏱ {{ card.data.toolName === "ui_wizard" ? "向导" : "表单" }}已超时关闭（按用户放弃处理，可在对话中重新发起）
+        </p>
+        <p v-else-if="card.data.status === 'done'" class="va-console__form-note">
+          ✅ 已提交，agent 正在继续执行
+        </p>
+        <p v-else-if="card.data.status === 'cancelled'" class="va-console__form-note">
+          ⏹ 已放弃（可按用户意图重新发起）
+        </p>
       </template>
-      <template v-else-if="card.data.status === 'done'" #after-actions>
-        <p class="va-console__form-note">✅ 表单已提交，agent 正在继续执行</p>
-      </template>
-    </VaForm>
+    </component>
 
     <!-- 代码变更 Diff 卡片 (VaCodeDiff) -->
     <VaCodeDiff
