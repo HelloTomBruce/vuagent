@@ -90,6 +90,31 @@ pnpm --filter @vuagent/server verify:redis redis://127.0.0.1:6379  # Redis 形�
 - 单条工具结果超长截断分两层：**喂回时即时剪枝**（超 `execution.maxToolResultChars` 按 head+tail 剪枝进上下文，`TOOL_RESULT_PRUNED` info 事件可 grep）与压缩期历史截断互补；`usage` 事件按「系统提示 / 历史 / 工具」三段下发水位估算，前端上下文仪表直接消费。
 - **提示词按需注入**：UI 交互说明块按本轮可见交互级别裁剪（`hasL1/hasL2/hasL3`——仅 L0 展示工具可见时整块省略；L2 才注入 secret 占位句、L3 才注入协作增量句；`hasL1` 覆盖 ui_approval_card 与任意 requiresApproval 工具，口径与挂起仲裁同源）。延迟工具目录（deferred tools block）摘要优先取工具的 `catalogSummary`（一句话触发条件），未声明时回退 description 首行、截断 120 字符——`UIComponentDefinition` 与 `HarnessTool` 均支持该可选字段。
 
+### 上下文审视：把「窗口里装了什么」做成只读事实出口
+
+上面两节讲的是**怎么改**上下文（压缩/注入）；这一节讲**怎么看见**它。Console 的「上下文」tab
+背后是三个只读端点，全部无副作用、不碰 in-flight 数组，一切从最近 checkpoint 快照重建：
+
+| 端点 | 内容 | 取数成本 |
+|---|---|---|
+| `GET /api/sessions/:id/context` | 水位（容量/预算/占用/剩余）+ 协议分段 `parts` + 四组块级清单 + `samplingStep` / `systemDrift` | 三级全走（约 190ms） |
+| `GET /api/sessions/:id/context/items/:itemId` | 单项正文：`system:<blockId>` / `tool:<name>` / `history:<index>`（上限 256KB，超出标 `truncated`） | 按 id 前缀分级，system/tool 不读历史快照（约 70ms） |
+| `GET /api/sessions/:id/context/system-prompt` | 完整系统提示（与模型收到的字节一致：同序块 join） | 不读快照 |
+
+口径上刻意「不说谎」：
+
+- `used` 优先取服务端最近一轮上报的 `prompt+completion`（`usedSource: "reported"`），缺失才回落到快照重算（`"estimate"`）；分段永远是本地分词估算，图例标注；
+- 执行中的会话读到的是**最近 checkpoint**，落后于 in-flight 若干步——由 `samplingStep` 如实标注，不做假实时；
+- 清单里的系统提示按**当前配置**组装，而快照里的 system 消息是**当时注入**的：两者显著不一致（技能装/卸、指令改动、版本升级）时上报 `systemDrift`，前端头部提示「系统提示与快照不一致（快照 N）」，不让用户对着两个数字猜；
+- 工具定义的逐项合计与总量差**一个列表头**（8 token，属于 `tools` 数组而非任何工具）：由 `estimateToolDefinitionTokens`（单工具边际成本）与 `estimateToolDefinitionsTokens`（列表头 + Σ 单项）同一份实现保证自洽。
+
+**共享事实源**（避免「模型看到的」与「用户看到的」分叉，都是同层模块、不新增层）：
+`system-prompt.ts` 的 `buildSystemPromptBlocks`（唯一组装路径，`buildSystemPrompt` 只做滤空 join）、
+`context-blocks.ts` 的 `listTurnBlocks`（与模型 `context_status` 同一份块划分）、
+`tool-exposure.ts`（finish_task/context.*/只读隐藏 + 延迟加载决策，与 agent-loop 同源）、
+`context-policy.ts`（终结协议/自管模式/预算比例及钳制，预算条不靠手抄同源）、
+`context-material.ts`（按 env / promptView / snapshot 三级取数）。
+
 ### 检索增强：技能与外部知识源
 
 上下文工程的「加法」半（对照上节压缩的「减法」）——决定把哪些外部知识补进模型上下文：
