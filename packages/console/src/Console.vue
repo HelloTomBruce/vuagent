@@ -9,7 +9,7 @@
  * 本文件只保留：组合式装配、欢迎页 hero 文案与用户动作编排。
  */
 import { computed, nextTick, onMounted, onUnmounted, ref, useTemplateRef, watch } from "vue";
-import { ArrowDown, ChevronDown, History, PanelRight, Route } from "lucide-vue-next";
+import { ArrowDown, ArrowRight, ChevronDown, History, PanelRight, Route } from "lucide-vue-next";
 import { formatTokens, useStickToBottom, VaCommandMenu, VaComposer, VaConfirmHost, VaContextWindow, VaEmptyHero, VaPopover, VaQueueDock, VaSegmentedControl, VaSkeleton, VaSkillsPanel, VaToaster, VaTooltip, VaTrajectory, VaTurnRail, vaToaster } from "@vuagent/ui";
 import type { CommandItem, NotificationItem, QueueItem, ComposerAttachment } from "@vuagent/ui";
 import type { ContextPart } from "@vuagent/ui";
@@ -27,6 +27,7 @@ import McpPanel from "./console/components/settings/McpPanel.vue";
 import ConfigPanel from "./console/components/settings/ConfigPanel.vue";
 import type { SettingsTab } from "./console/components/settings/types";
 import TurnList from "./console/components/TurnList.vue";
+import ConsoleContextTab from "./console/components/ConsoleContextTab.vue";
 import ReasoningEffortMenu from "./console/components/ReasoningEffortMenu.vue";
 import {
   listSuspendedActions,
@@ -62,8 +63,8 @@ import type { SessionItem } from "./console/types";
    纯视图状态
    ========================================================================== */
 const isNewChat = ref<boolean>(true);
-/** 主区视图 tab（用户反馈）：轨迹从右侧栏迁入消息区宽幅展示，对话为默认视图 */
-const mainViewTab = ref<"chat" | "traj">("chat");
+/** 主区视图 tab：对话 / 轨迹 / 上下文（三者宽幅并列，对话为默认视图） */
+const mainViewTab = ref<"chat" | "traj" | "ctx">("chat");
 // 右侧栏默认收起（用户反馈：切换会话不默认打开）；待审批数在折叠按钮上以徽标提示
 const isRightSidebarCollapsed = ref<boolean>(true);
 const composerText = ref<string>("");
@@ -875,6 +876,21 @@ async function onCompactSession() {
   }
 }
 
+/** 胶囊入口：切到「上下文」tab（子组件在 active 变真时自行拉快照） */
+function openContextView() {
+  mainViewTab.value = "ctx";
+}
+
+/** 审视面「在轨迹中定位」：轨迹台账按轮分组但没有程序化滚动锚点，先切视图并提示轮次 */
+function onLocateContextTurn(turnIndex: number) {
+  mainViewTab.value = "traj";
+  vaToaster.add({
+    title: "已切到轨迹视图",
+    description: `第 ${turnIndex + 1} 轮在台账分组处`,
+    kind: "info",
+  });
+}
+
 /** 空态引导的工作区卡片（VaEmptyHero） */
 const heroWorkspaces = computed(() =>
   workspaces.value.map((w) => ({ id: w.id, name: w.name, path: w.rootPath }))
@@ -1134,8 +1150,8 @@ async function handleSend(promptOverride?: string, queueItemId?: string) {
   }
 
   composerText.value = "";
-  // 发送任务：若正停留在轨迹 tab，自动切回对话视图跟随输出
-  mainViewTab.value = "chat";
+  // 发送任务：轨迹 tab 自动切回对话跟随输出；「上下文」是观测态，故意留在原处看水位上涨
+  if (mainViewTab.value !== "ctx") mainViewTab.value = "chat";
   await sendPrompt(prompt, {
     sessionId: currentSessionId,
     workspaceId: activeWorkspaceId.value,
@@ -1322,6 +1338,11 @@ function quickFillPrompt(text: string) {
                       :compacting="isCompacting"
                       @compact="onCompactSession"
                     />
+                    <!-- 数字 → 内容的自然出口：完整清单在主区「上下文」tab -->
+                    <button class="va-console__ctx-open" type="button" @click="openContextView">
+                      <span>打开完整上下文</span>
+                      <ArrowRight :size="12" aria-hidden="true" />
+                    </button>
                   </div>
                 </VaPopover>
 
@@ -1384,10 +1405,14 @@ function quickFillPrompt(text: string) {
       <!-- 场景 B：聊天与执行流视图（聊天区 + 右侧栏） -->
       <div v-else class="va-console__chat-layout">
       <section class="va-console__chat-view">
-        <!-- 主区视图 tab：对话 / 轨迹（TASK-046 dogfooding：VaSegmentedControl 承载切换） -->
+        <!-- 主区视图 tab：对话 / 轨迹 / 上下文（VaSegmentedControl 承载切换） -->
         <VaSegmentedControl
           v-model="mainViewTab"
-          :options="[{ value: 'chat', label: '对话' }, { value: 'traj', label: '轨迹' }]"
+          :options="[
+            { value: 'chat', label: '对话' },
+            { value: 'traj', label: '轨迹' },
+            { value: 'ctx', label: '上下文' },
+          ]"
           aria-label="主区视图"
         />
 
@@ -1445,6 +1470,21 @@ function quickFillPrompt(text: string) {
             <p>本轮会话还没有轨迹</p>
             <small>发送任务后，执行步骤将实时显示在这里</small>
           </div>
+        </div>
+
+        <!-- 上下文视图：数据域与交互在 ConsoleContextTab，这里只传会话/实时水位/运行态 -->
+        <div v-show="mainViewTab === 'ctx'" class="va-console__ctx-view">
+          <ConsoleContextTab
+            :session-id="activeSessionId"
+            :active="mainViewTab === 'ctx'"
+            :running="isRunning"
+            :compacting="isCompacting"
+            :live-parts="ctxParts"
+            :live-used="contextUsed"
+            :live-limit="contextLimit"
+            @compact="onCompactSession"
+            @locate-turn="onLocateContextTurn"
+          />
         </div>
 
         <!-- 输入框上方的任务执行计划 -->
@@ -1506,6 +1546,10 @@ function quickFillPrompt(text: string) {
                     :compacting="isCompacting"
                     @compact="onCompactSession"
                   />
+                  <button class="va-console__ctx-open" type="button" @click="openContextView">
+                    <span>打开完整上下文</span>
+                    <ArrowRight :size="12" aria-hidden="true" />
+                  </button>
                 </div>
               </VaPopover>
 

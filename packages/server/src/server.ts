@@ -144,6 +144,8 @@ import { HarnessConfigRepository } from "./storage/repositories/harness-config.r
 import { CONFIG_SCHEMA, getNamespaceSchema } from "./core/config-schema.js";
 import { ConfigResolver, isEnvLocked, resolveNamespaceValues, validateNamespacePatch } from "./core/config-resolver.js";
 import { ToolRegistry } from "./core/tool-registry.js";
+import { createContextMaterialBuilder } from "./core/context-material.js";
+import { resolveLatestSnapshot } from "./core/context-snapshot.js";
 import { ActionHub } from "./core/action-hub.js";
 import { AgentLoop } from "./core/agent-loop.js";
 import {
@@ -2184,38 +2186,15 @@ export function createHarnessServer(options: ServerOptions = {}) {
         ? Math.floor(body.keepTokens)
         : undefined;
 
-    // 1. 取会话最近 checkpoint 快照作为完整历史。
-    // W2 拆行：优先独立集合 latestWithSnapshot（最新带快照的 checkpoint，
-    // 快照是累积全量历史）；miss（纯 legacy / 无独立快照）回退旧式倒序扫 turn
-    // 内联 checkpoints（防御式遍历，兼容 inline 形态与迁移前数据）。
-    let snapshot: ChatMessage[] | null = null;
-    let snapshotTurn: TurnEntity | null = null;
-    let snapshotCp: CheckpointEntity | null = null;
-    const latestSplit = await checkpointsRepo.latestWithSnapshot(sessionId);
-    if (latestSplit) {
-      snapshot = latestSplit.messagesSnapshot as ChatMessage[];
-      snapshotCp = latestSplit;
-      snapshotTurn = session.turns.find((t) => t.id === latestSplit.turnId) ?? null;
-    } else {
-      for (let i = session.turns.length - 1; i >= 0; i--) {
-        const turn = session.turns[i];
-        const cps = Array.isArray(turn.checkpoints) ? turn.checkpoints : [];
-        for (let j = cps.length - 1; j >= 0; j--) {
-          const cp = cps[j] as CheckpointEntity;
-          if (cp && Array.isArray(cp.messagesSnapshot) && cp.messagesSnapshot.length > 0) {
-            snapshot = cp.messagesSnapshot as ChatMessage[];
-            snapshotTurn = turn;
-            snapshotCp = cp;
-            break;
-          }
-        }
-        if (snapshot) break;
-      }
-    }
-
-    if (!snapshot || !snapshotTurn) {
+    // 1. 取会话最近 checkpoint 快照作为完整历史（取数口径与上下文审视端点同源）
+    const latest = await resolveLatestSnapshot(checkpointsRepo, session);
+    if (!latest) {
       return c.json({ error: "会话暂无可压缩的历史消息", code: "NO_HISTORY" }, 400);
     }
+    const snapshot: ChatMessage[] = latest.messages;
+    const snapshotTurn: TurnEntity = latest.turn;
+    const snapshotCp: CheckpointEntity | null = latest.checkpoint;
+    const latestSplit = latest.fromSplit ? latest.checkpoint : null;
 
     const beforeTokens = compactor.estimateTokens(snapshot);
     const previousCompacted = session.compaction?.compactedTurnCount ?? 0;
@@ -2306,6 +2285,76 @@ export function createHarnessServer(options: ServerOptions = {}) {
       parts,
       compactedTurnCount: folded.totalCompactedTurns,
     });
+  });
+
+  /* ==========================================================================
+     上下文审视（Context Inspector）：只读快照 + 明细按需拉
+     组装逻辑在 core/context-material（三级取数），这里只做装配与错误映射。
+     ========================================================================== */
+
+  const contextMaterial = createContextMaterialBuilder({
+    workspaceRepo,
+    settingsRepo,
+    toolConfigRepo,
+    toolRegistry,
+    skillRegistry,
+    configResolver,
+    compactor,
+    executionHub,
+    checkpointsRepo,
+  });
+
+  /** workspace 缺失的统一出口（会话指向已删除的工作区） */
+  const sendWorkspaceMissing = (c: { json: (b: unknown, s: 404) => Response }, sessionId: string) =>
+    c.json({ error: `Workspace [${sessionId}] not found`, code: "WORKSPACE_MISSING" }, 404);
+
+  app.get("/api/sessions/:id/context", async (c) => {
+    const session = await sessionRepo.get(c.req.param("id"));
+    if (!session) return c.json({ error: "Session not found" }, 404);
+    const snapshot = await contextMaterial.fullSnapshot(session);
+    if (!snapshot) return sendWorkspaceMissing(c, session.workspaceId);
+    return c.json(snapshot);
+  });
+
+  app.get("/api/sessions/:id/context/system-prompt", async (c) => {
+    const session = await sessionRepo.get(c.req.param("id"));
+    if (!session) return c.json({ error: "Session not found" }, 404);
+    const prompt = await contextMaterial.fullSystemPrompt(session);
+    if (!prompt) return sendWorkspaceMissing(c, session.workspaceId);
+    return c.json(prompt);
+  });
+
+  /**
+   * 明细正文（按需拉）：列表只给 preview，点开才要全文——系统提示几十 KB、
+   * 工具 schema 数 KB，一次性塞进列表会让首屏载荷与滚动都变差。
+   * 按 id 前缀分级取数：system/tool 不读历史快照，history 才读（性能见设计文档 §12.6）。
+   */
+  app.get("/api/sessions/:id/context/items/:itemId", async (c) => {
+    const session = await sessionRepo.get(c.req.param("id"));
+    if (!session) return c.json({ error: "Session not found" }, 404);
+    // 路径参数已由 Hono 解码一次，这里不再 decodeURIComponent（二次解码遇 "%" 会抛 URIError → 500）
+    const itemId = c.req.param("itemId");
+
+    if (itemId.startsWith("system:")) {
+      const item = await contextMaterial.systemBlockItem(session, itemId.slice("system:".length));
+      if (!item) return c.json({ error: `上下文块 [${itemId}] 不存在`, code: "ITEM_NOT_FOUND" }, 404);
+      return c.json(item);
+    }
+    if (itemId.startsWith("tool:")) {
+      const item = await contextMaterial.toolItem(session, itemId.slice("tool:".length));
+      if (!item) return c.json({ error: `工具 [${itemId}] 不在当前可见集`, code: "ITEM_NOT_FOUND" }, 404);
+      return c.json(item);
+    }
+    if (itemId.startsWith("history:")) {
+      const index = Number(itemId.slice("history:".length));
+      const item =
+        Number.isInteger(index) && index >= 0
+          ? await contextMaterial.historyItem(session, index)
+          : null;
+      if (!item) return c.json({ error: `历史块 [${itemId}] 不存在`, code: "ITEM_NOT_FOUND" }, 404);
+      return c.json(item);
+    }
+    return c.json({ error: `不支持按 id 拉取的上下文项 [${itemId}]`, code: "ITEM_NOT_FOUND" }, 404);
   });
 
   // 供应商层（P0 模型设置重构）：端点/凭证在此存一份，1:N 挂载多个模型

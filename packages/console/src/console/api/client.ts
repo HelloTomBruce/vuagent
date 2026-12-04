@@ -4,6 +4,7 @@
  */
 import type { ModelCapabilities, ModelProfileItem, ProviderItem, SessionItem, WorkspaceItem } from "../types";
 import type { UsageContextPart } from "@vuagent/protocol";
+import type { ContextDetail, ContextGroup } from "@vuagent/ui";
 
 const JSON_HEADERS: Record<string, string> = { "Content-Type": "application/json" };
 
@@ -358,6 +359,58 @@ export async function compactSession(id: string): Promise<CompactSessionResult> 
     );
   }
   return json as CompactSessionResult;
+}
+
+/* ==========================================================================
+   上下文审视（上下文 tab 的数据源）
+   ========================================================================== */
+
+/**
+ * 会话上下文快照（GET /api/sessions/:id/context）。
+ * 与 SSE usage.parts 的区别：这里带**块级清单**（系统提示块 / 工具 / 历史轮次 / 其他），
+ * parts 仍是三段协议分段（水位带用），两者口径刻意不同（见设计文档 §5）。
+ */
+export interface SessionContextSnapshot {
+  sessionId: string;
+  sampledAt: number;
+  /** 采样自第几步 checkpoint（null = 无快照）；执行中会落后 in-flight */
+  samplingStep: number | null;
+  running: boolean;
+  capacity: number;
+  budget: number;
+  used: number;
+  remaining: number;
+  /** used 口径：服务端最近一轮上报 / 按快照估算 */
+  usedSource: "reported" | "estimate";
+  lastReportedContextTokens?: number;
+  parts: UsageContextPart[];
+  groups: ContextGroup[];
+  /** 系统提示口径漂移（清单按当前配置组装 vs 快照当时注入；仅显著时出现） */
+  systemDrift?: { snapshotTokens: number; assembledTokens: number; diverged: boolean };
+  truncated?: boolean;
+  reason?: "no_history";
+}
+
+/** 会话上下文快照（只读、无副作用；失败回落 null 由调用方保持旧值） */
+export function getSessionContext(id: string): Promise<SessionContextSnapshot | null> {
+  return httpGet<SessionContextSnapshot>(`/api/sessions/${id}/context`);
+}
+
+/** 单条上下文项正文（列表只给 preview，点开才拉全文） */
+export function getSessionContextItem(
+  id: string,
+  itemId: string
+): Promise<ContextDetail | null> {
+  return httpGet<ContextDetail>(`/api/sessions/${id}/context/items/${encodeURIComponent(itemId)}`);
+}
+
+/** 完整系统提示（「复制完整系统提示」的唯一取数口，与模型收到的字节一致） */
+export function getSessionSystemPrompt(
+  id: string
+): Promise<{ text: string; tokens: number; blocks: number } | null> {
+  return httpGet<{ text: string; tokens: number; blocks: number }>(
+    `/api/sessions/${id}/context/system-prompt`
+  );
 }
 
 /* ==========================================================================

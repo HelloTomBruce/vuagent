@@ -27,6 +27,8 @@ import { resolveEffectivePermissionMode } from "./permissions.js";
 import { buildDriverForProfile, fallbackApiKeyEnv, profileNeedsApiKey } from "./driver-factory.js";
 import { defaultNamespaceValues, getNamespaceSchema } from "./config-schema.js";
 import { resolveContextWindow } from "./model-catalog.js";
+import { computeBaseHiddenTools, resolveToolExposure } from "./tool-exposure.js";
+import { resolveContextPolicy } from "./context-policy.js";
 import {
   FallbackChainDriver,
   type FallbackAttempt,
@@ -51,8 +53,8 @@ import { OpsReporter } from "./ops-reporter.js";
 import { TurnPersistence } from "./turn-persistence.js";
 import { buildHistoryMessages, SLASH_SKILL_INJECTION_PREFIX, CONTEXT_PRESSURE_PREFIX } from "./history-builder.js";
 import { executeToolCallStep } from "./tool-step-executor.js";
-import { LiveContextHandle, resolveEffectiveBudgetRatio } from "./context-handle.js";
-import { VuagentContextToolNames, TOOL_SEARCH_TOOL_NAME } from "@vuagent/protocol";
+import { LiveContextHandle } from "./context-handle.js";
+import { TOOL_SEARCH_TOOL_NAME } from "@vuagent/protocol";
 
 /** 整轮看门狗超时钳制边界（TASK-048）：请求级覆盖同样受钳 */
 const TURN_TIMEOUT_MIN_MS = 30_000;
@@ -175,7 +177,6 @@ export class AgentLoop {
     const approvalTimeoutMs = execCfg.approvalTimeoutMs as number;
     // TASK-094：工具并行执行开关（缺省 true，配置 false 回退旧串行语义）
     const parallelTools = execCfg.parallelTools !== false;
-    const contextBudgetRatio = execCfg.contextBudgetRatio as number;
     // 单轮 token 预算熔断（0 = 不限）：计费口径跨步累计，超限自动中止保留进度；
     // 请求级 maxRunTokens 覆盖优先（评测 runner 成本硬闸，对齐 maxSteps/timeoutMs 先例）
     const maxRunTokens = req.maxRunTokens ?? (execCfg.maxRunTokens as number);
@@ -266,17 +267,11 @@ export class AgentLoop {
       model: modelProfile.model,
       contextWindow: modelProfile.contextWindow,
     });
-    // 显式终态协议模式：off（默认，工具对模型不可见）/ enforced（finish_task + 交付断言）
-    const finishTaskMode = (execCfg.finishTaskMode as string) === "enforced" ? "enforced" : "off";
-
-    // 模型自管上下文配置（TASK-104）：未知值安全回落 hybrid（与 schema 默认一致）
-    const contextModeRaw = execCfg.contextManagementMode as string;
-    const contextManagementMode =
-      contextModeRaw === "model" || contextModeRaw === "harness" ? contextModeRaw : "hybrid";
-    const hybridRatioRaw = Number(execCfg.contextHybridCompactRatio);
-    const contextHybridCompactRatio = Number.isFinite(hybridRatioRaw)
-      ? Math.min(0.99, Math.max(0.85, hybridRatioRaw))
-      : 0.95;
+    // 终结协议 / 上下文自管模式 / 预算比例：与审视面共用同一份解析（core/context-policy），
+    // 钳制与默认值只此一处——界面上的预算条不能被第二份拷贝漂移掉。
+    const contextPolicy = resolveContextPolicy(execCfg);
+    const finishTaskMode = contextPolicy.finishTaskMode;
+    const contextManagementMode = contextPolicy.managementMode;
     const pressureWarnRatioRaw = Number(execCfg.contextPressureWarnRatio);
     const contextPressureWarnRatio = Number.isFinite(pressureWarnRatioRaw)
       ? Math.min(0.95, Math.max(0.5, pressureWarnRatioRaw))
@@ -366,21 +361,20 @@ export class AgentLoop {
       ? new Set(req.allowedTools.map((s) => String(s).trim()).filter(Boolean))
       : null;
 
-    // 引擎条件隐藏集：finish_task（off 时）、context.*（harness 模式）、以及 read-only 模式下的写工具
-    const baseHideToolNames = new Set<string>();
-    if (finishTaskMode === "off") baseHideToolNames.add(FINISH_TASK_TOOL_NAME);
-    if (contextManagementMode === "harness") {
-      for (const name of VuagentContextToolNames) baseHideToolNames.add(name);
-    }
+    // 引擎条件隐藏集（finish_task off / context.* harness / read-only 写工具）与延迟加载决策
+    // 收敛在 core/tool-exposure（上下文审视面共用同一口径，避免「视图报的工具≠实际下发的工具」）
     const isReadOnlyTurn =
       effectiveMode === "read-only" || workspace.permission === "read-only";
+    const registeredTools = this.services.toolRegistry.list();
+    const baseHiddenComputed = computeBaseHiddenTools({
+      tools: registeredTools,
+      finishTaskMode,
+      contextManagementMode,
+      isReadOnlyTurn,
+    });
 
-    for (const t of this.services.toolRegistry.list()) {
+    for (const t of registeredTools) {
       if (t.name === TOOL_SEARCH_TOOL_NAME) continue;
-      if (isReadOnlyTurn && t.writesWorkspace === true) {
-        // read-only 下向模型隐藏写工具，同时保留执行期 readOnlyModeGate / workspaceReadOnlyGate 兜底
-        baseHideToolNames.add(t.name);
-      }
       if (reqDisabledSet.has(t.name)) {
         turnExtraDisabled.add(t.name);
         continue;
@@ -398,31 +392,22 @@ export class AgentLoop {
       ...turnExtraDisabled,
     ]);
 
-    const visibleCandidates = this.services.toolRegistry
-      .list()
-      .filter(
-        (t) =>
-          t.name !== TOOL_SEARCH_TOOL_NAME &&
-          !snapshotDisabledNames.has(t.name) &&
-          !baseHideToolNames.has(t.name)
-      );
-
     const hasToolSearchRegistered =
       this.services.toolRegistry.get(TOOL_SEARCH_TOOL_NAME) !== undefined &&
       !globalDisabledAtStart.has(TOOL_SEARCH_TOOL_NAME) &&
       !reqDisabledSet.has(TOOL_SEARCH_TOOL_NAME);
-    const deferrableCandidates = visibleCandidates
-      .filter((t) => t.deferrable === true)
-      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-    const shouldDeferTools =
-      hasToolSearchRegistered &&
-      deferrableCandidates.length > 0 &&
-      (deferredLoadingMode === "always" ||
-        (deferredLoadingMode === "auto" &&
-          visibleCandidates.length > deferredToolThreshold));
-    if (!shouldDeferTools) {
-      baseHideToolNames.add(TOOL_SEARCH_TOOL_NAME);
-    }
+    const exposure = resolveToolExposure({
+      tools: registeredTools,
+      disabledNames: snapshotDisabledNames,
+      baseHidden: baseHiddenComputed,
+      hasToolSearch: hasToolSearchRegistered,
+      deferredLoadingMode,
+      deferredToolThreshold,
+    });
+    const visibleCandidates = exposure.visible;
+    const deferrableCandidates = exposure.deferrable;
+    const shouldDeferTools = exposure.shouldDefer;
+    const baseHideToolNames = exposure.baseHidden;
 
     const deferredToolByName = new Map(deferrableCandidates.map((t) => [t.name, t]));
     const activatedDeferredSet = new Set<string>();
@@ -641,11 +626,8 @@ export class AgentLoop {
     // （投影事实源 = archives 记录，快照只是加速缓存）。
     // 预算口径与压缩水位同源（评审 O-1 拍板）：hybrid 抬高滑窗水位给模型更大自主区间，
     // 读数预算必须随之抬高，否则 remainingTokens 会系统性偏低、诱发无谓归档。
-    const effectiveBudgetRatio = resolveEffectiveBudgetRatio({
-      mode: contextManagementMode,
-      contextBudgetRatio,
-      hybridCompactRatio: contextHybridCompactRatio,
-    });
+    // 预算比例 = 策略模块解析的生效值（与审视面同源，勿在此另算）
+    const effectiveBudgetRatio = contextPolicy.effectiveBudgetRatio;
     let currentStepToolDefsTokens = 0;
     const contextHandle = new LiveContextHandle({
       messages,

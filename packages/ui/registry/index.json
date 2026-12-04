@@ -10,6 +10,12 @@
       "type": "registry:ui"
     },
     {
+      "name": "context-view",
+      "title": "Context View",
+      "description": "上下文审视面：水位带 + 系统提示/工具/历史/其他四组清单 + 主从详情，回答“窗口里到底装了什么”。",
+      "type": "registry:ui"
+    },
+    {
       "name": "tool-call",
       "title": "Tool Call / Group",
       "description": "agent 的一次工具调用：实时秒表、失败自动展开并给出重试；Group 自动汇总多张卡。",

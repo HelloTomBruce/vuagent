@@ -299,82 +299,172 @@ export function buildDeferredToolsBlock(
   ].join("\n");
 }
 
-/** 组装完整系统提示词：身份 + 环境披露 + 权限声明 + 操作纪律 + 工作区/会话/全局自定义指令 */
-export function buildSystemPrompt(opts: BuildSystemPromptOptions): string {
-  const includeEnv = opts.promptConfig?.includeEnvironmentBlock ?? true;
-  const includePermission = opts.promptConfig?.includePermissionBlock ?? true;
+/* ==========================================================================
+   系统提示块化（上下文审视面）
+   ========================================================================== */
 
-  const parts: string[] = [
-    "你是一个基于标准 Harness 运行的高级智能体助手，在工作区沙箱内协助用户完成工程任务。",
-  ];
-  // 环境采集有文件系统探测（.git），块关闭时跳过
-  if (includeEnv) {
+/** 身份块正文（恒注入；独立常量便于审视面按块计量） */
+const IDENTITY_BLOCK_TEXT =
+  "你是一个基于标准 Harness 运行的高级智能体助手，在工作区沙箱内协助用户完成工程任务。";
+
+/** 块标识：审视面按此分组与着色；新增块必须同时声明 label/source，避免出现无名块 */
+export type PromptBlockId =
+  | "identity"
+  | "environment"
+  | "permission"
+  | "discipline"
+  | "ui-interaction"
+  | "skills"
+  | "deferred-tools"
+  | "references"
+  | "finish-task"
+  | "context-management"
+  | "workspace-instruction"
+  | "session-context"
+  | "custom-instructions";
+
+/** 注入来源：内置（框架）/ 工作区配置 / 会话配置 / 用户全局配置 */
+export type PromptBlockSource = "builtin" | "workspace" | "session" | "user";
+
+export interface PromptBlock {
+  id: PromptBlockId;
+  /** 审视面行标题（面向用户，不是给模型看的） */
+  label: string;
+  source: PromptBlockSource;
+  /** 注入正文；空串 = 本轮未注入，原因见 omittedReason */
+  text: string;
+  /** 未注入原因：config-off = 配置显式关闭；empty = 依赖项为空（无技能/无参考源等） */
+  omittedReason?: "config-off" | "empty";
+}
+
+/**
+ * 系统提示块化构造（上下文审视面的数据源）。
+ *
+ * 与 `buildSystemPrompt` 的关系：本文是唯一的组装事实源，`buildSystemPrompt` 只做
+ * 「滤空 + 双换行 join」。块顺序即注入顺序，改动顺序会改变提示词字节，
+ * 因此 `system-prompt.test.ts` 用 golden 断言钉住 join 结果与历史逐字节等价。
+ *
+ * 未注入的块同样返回（text=""），让审视面能解释「为什么这一块不在窗口里」——
+ * 只有 text 非空的块参与 join，语义与拆分前完全一致。
+ */
+export function buildSystemPromptBlocks(opts: BuildSystemPromptOptions): PromptBlock[] {
+  const blocks: PromptBlock[] = [];
+  const add = (
+    id: PromptBlockId,
+    label: string,
+    source: PromptBlockSource,
+    text: string,
+    omittedReason?: "config-off" | "empty"
+  ) => {
+    blocks.push(omittedReason ? { id, label, source, text: "", omittedReason } : { id, label, source, text });
+  };
+
+  // ① 身份：恒注入，无开关
+  add("identity", "身份与角色", "builtin", IDENTITY_BLOCK_TEXT);
+
+  // ② 运行环境：环境采集有文件系统探测（.git），块关闭时跳过采集
+  if (opts.promptConfig?.includeEnvironmentBlock ?? true) {
     const env = opts.env ?? collectRuntimeEnv(opts.workspace.rootPath);
-    parts.push(buildEnvironmentBlock(opts.workspace, env));
-  }
-  if (includePermission) {
-    parts.push(buildPermissionBlock(opts.workspace, opts.effectiveMode));
+    add("environment", "运行环境", "builtin", buildEnvironmentBlock(opts.workspace, env));
+  } else {
+    add("environment", "运行环境", "builtin", "", "config-off");
   }
 
-  const includeDiscipline = opts.promptConfig?.includeDisciplineBlock ?? true;
-  if (includeDiscipline) {
+  // ③ 权限与审批模式
+  if (opts.promptConfig?.includePermissionBlock ?? true) {
+    add("permission", "权限与审批模式", "builtin", buildPermissionBlock(opts.workspace, opts.effectiveMode));
+  } else {
+    add("permission", "权限与审批模式", "builtin", "", "config-off");
+  }
+
+  // ④ 操作纪律
+  if (opts.promptConfig?.includeDisciplineBlock ?? true) {
     const disciplineStyle = opts.promptConfig?.disciplineStyle ?? "standard";
-    parts.push(buildDisciplineBlock(disciplineStyle));
+    add("discipline", "操作纪律", "builtin", buildDisciplineBlock(disciplineStyle));
+  } else {
+    add("discipline", "操作纪律", "builtin", "", "config-off");
   }
 
-  // UI 交互结果说明（TASK-089）：headless/无 UI 工具场景下可跳过，与工具可见性同源；
-  // Phase 3.3：按可见交互级别裁剪（仅 L0 时整块省略，空串不注入）
-  if (opts.promptConfig?.includeUiInteractionBlock !== false) {
+  // ⑤ UI 交互结果说明（TASK-089）：headless/无 UI 工具场景下可跳过，与工具可见性同源；
+  // Phase 3.3：按可见交互级别裁剪（仅 L0 时整块省略）
+  if (opts.promptConfig?.includeUiInteractionBlock === false) {
+    add("ui-interaction", "UI 交互结果说明", "builtin", "", "config-off");
+  } else {
     const uiBlock = buildUiInteractionBlock(opts.promptConfig?.uiInteractionCapabilities);
-    if (uiBlock) parts.push(uiBlock);
+    add("ui-interaction", "UI 交互结果说明", "builtin", uiBlock, uiBlock ? undefined : "empty");
   }
 
-  // 技能目录（TASK-095）：name+description 摘要级注入，正文按需加载；空目录不注入
+  // ⑥ 技能目录（TASK-095）：name+description 摘要级注入，正文按需加载
   const skillBlock = buildSkillCatalogBlock(opts.skillCatalog ?? []);
-  if (skillBlock) parts.push(skillBlock);
+  add("skills", "可用技能", "builtin", skillBlock, skillBlock ? undefined : "empty");
 
-  // 延迟加载工具目录：启用 deferredLoading 时仅注入简洁目录，完整 Schema 经 tool_search 按需展开
+  // ⑦ 延迟加载工具目录：仅简洁目录，完整 Schema 经 tool_search 按需展开
   const deferredBlock = buildDeferredToolsBlock(opts.deferredTools ?? []);
-  if (deferredBlock) parts.push(deferredBlock);
+  add("deferred-tools", "可按需加载工具", "builtin", deferredBlock, deferredBlock ? undefined : "empty");
 
-  // 外部知识源（TASK-096）：声明式目录引导；空/全缺失不注入
+  // ⑧ 外部知识源（TASK-096）：声明式目录引导
   const referenceBlock = buildReferenceBlock(opts.references ?? []);
-  if (referenceBlock) parts.push(referenceBlock);
+  add("references", "外部知识源", "builtin", referenceBlock, referenceBlock ? undefined : "empty");
 
-  // 显式终态协议块（finishTaskMode=enforced）：与引擎侧交付断言同源声明
-  if (opts.promptConfig?.finishTaskEnforced) {
-    parts.push(
-      [
+  // ⑨ 显式终态协议块（finishTaskMode=enforced）：与引擎侧交付断言同源声明
+  const finishBlock = opts.promptConfig?.finishTaskEnforced
+    ? [
         "## 任务完成协议",
         "完成任务时必须调用 finish_task 工具宣告：summary 概括做了什么与结果，deliverables 列出交付物。",
         "只有在本轮已产出实质性内容（面向用户的正文回复或工具产物）后才可宣告完成；",
         "若交付断言未通过，你会收到结构化驳回说明——继续完成任务并产出实质内容后再次宣告。",
       ].join("\n")
-    );
-  }
+    : "";
+  add("finish-task", "任务完成协议", "builtin", finishBlock, finishBlock ? undefined : "empty");
 
-  // 上下文自管教学块（TASK-104）：与 context.* 工具可见性同源（同一配置推导），
-  // harness 模式下工具对模型隐藏、本块也不注入——声明与能力不漂移。
-  // 内容为 NOOA context anxiety 对策：给时机锚定（何时才考虑归档）而非只给能力。
+  // ⑩ 上下文自管教学块（TASK-104）：与 context.* 工具可见性同源，harness 下均不注入
   const contextManagementMode = opts.promptConfig?.contextManagementMode;
-  if (contextManagementMode === "hybrid" || contextManagementMode === "model") {
-    parts.push(buildContextManagementBlock());
-  }
+  const contextBlock =
+    contextManagementMode === "hybrid" || contextManagementMode === "model"
+      ? buildContextManagementBlock()
+      : "";
+  add("context-management", "上下文自管", "builtin", contextBlock, contextBlock ? undefined : "empty");
 
-  // 工作区级与会话级自定义指令置后（用户显式配置优先级最高）
-  if (opts.workspace.systemInstruction?.trim()) {
-    parts.push(`## 工作区自定义指令\n${opts.workspace.systemInstruction.trim()}`);
-  }
-  if (opts.sessionSystemContext?.trim()) {
-    parts.push(`## 会话上下文\n${opts.sessionSystemContext.trim()}`);
-  }
+  // ⑪ 工作区级自定义指令（用户显式配置优先级最高，置后）
+  const workspaceInstruction = opts.workspace.systemInstruction?.trim() ?? "";
+  add(
+    "workspace-instruction",
+    "工作区自定义指令",
+    "workspace",
+    workspaceInstruction ? `## 工作区自定义指令\n${workspaceInstruction}` : "",
+    workspaceInstruction ? undefined : "empty"
+  );
 
-  // 全局自定义指令（TASK-027）：固定追加在所有内置块之后——只能追加，
-  // 不能覆盖/删除内置安全与契约块（注入面见 PromptAssemblyConfig 注释）
-  const custom = opts.promptConfig?.customInstructions?.trim();
-  if (custom) {
-    parts.push(`## 用户自定义指令\n${custom}`);
-  }
+  // ⑫ 会话级上下文（session.systemContext）
+  const sessionContext = opts.sessionSystemContext?.trim() ?? "";
+  add(
+    "session-context",
+    "会话上下文",
+    "session",
+    sessionContext ? `## 会话上下文\n${sessionContext}` : "",
+    sessionContext ? undefined : "empty"
+  );
 
-  return parts.join("\n\n");
+  // ⑬ 全局自定义指令（TASK-027）：只能追加，不能覆盖/删除内置安全与契约块
+  const custom = opts.promptConfig?.customInstructions?.trim() ?? "";
+  add(
+    "custom-instructions",
+    "用户自定义指令",
+    "user",
+    custom ? `## 用户自定义指令\n${custom}` : "",
+    custom ? undefined : "empty"
+  );
+
+  return blocks;
+}
+
+/**
+ * 组装完整系统提示词：块化构造后按序 join。
+ * 与拆分前的硬编码组装**逐字节等价**（golden 测试守）；滤空保证「关闭的块」不产生空段。
+ */
+export function buildSystemPrompt(opts: BuildSystemPromptOptions): string {
+  return buildSystemPromptBlocks(opts)
+    .filter((b) => b.text)
+    .map((b) => b.text)
+    .join("\n\n");
 }

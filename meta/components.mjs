@@ -58,6 +58,20 @@ export const components = [
     ],
   },
   {
+    dir: "context-view", slug: "context-view", title: "Context View", category: "Agent-Ops", components: ["VaContextView"], deps: ["context-window"],
+    desc: "上下文审视面：水位带 + 系统提示/工具/历史/其他四组清单 + 主从详情，回答“窗口里到底装了什么”。",
+    props: [
+      { name: "meter", type: "ContextMeter", default: "-", desc: "水位组：parts / capacity / used? / budget? / remaining? / usedSource?（主数字口径自报出处）" },
+      { name: "inventory", type: "ContextInventory", default: "-", desc: "清单组：groups（四组）/ truncated? / systemDrift?（系统提示口径漂移）" },
+      { name: "selection", type: "ContextSelection", default: "{}", desc: "选中组：selectedId / detail / detailLoading（正文由父层按需拉取回填）" },
+      { name: "loading / error", type: "boolean / string | null", default: "false / null", desc: "读取中占位；失败原因（优先于空态渲染，不把 404/500 显示成「没有历史」）" },
+      { name: "running / samplingStep", type: "boolean / number | null", default: "false / null", desc: "执行中水位脉冲，并如实标注「采样自第 N 步」" },
+      { name: "compacting / emptyReason", type: `boolean / "no_history" | "no_session"`, default: "false / -", desc: "压缩中格子收缩动画；空态成因（无历史快照 / 未选会话）分开说" },
+      { name: "@select / @retry / @compact", type: "-", default: "-", desc: "选中行变化（null = 清空）/ 失败重试 / 压缩对话（透传水位带按钮）" },
+      { name: "@copy-item / @copy-system-prompt / @export / @locate-turn", type: "-", default: "-", desc: "复制单项正文 / 复制完整系统提示 / 导出快照 / 在轨迹中定位轮次" },
+    ],
+  },
+  {
     dir: "tool-call", slug: "tool-call", title: "Tool Call / Group", category: "Agent-Ops", components: ["VaToolCallCard", "VaToolCallGroup"],
     desc: "agent 的一次工具调用：实时秒表、失败自动展开并给出重试；Group 自动汇总多张卡。",
     props: [

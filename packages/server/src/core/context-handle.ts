@@ -1,16 +1,13 @@
 import type { ContextArchiveEntity } from "../storage/interfaces.js";
 import {
-  ARCHIVE_STUB_PREFIX,
   archiveStubText,
-  CONTEXT_PRESSURE_PREFIX,
-  SLASH_SKILL_INJECTION_PREFIX,
-  matchTurnAnchor,
-  splitTurnBlocks,
   type ChatMessage,
   type ContextCompactor,
   type ContextPartEstimate,
 } from "./context-compactor.js";
-import { contentAsText, IMAGE_PLACEHOLDER } from "./context-compactor.js";
+import { listTurnBlocks, type ContextBlockInfo } from "./context-blocks.js";
+
+export type { ContextBlockInfo } from "./context-blocks.js";
 
 /**
  * 模型自管上下文 · 运行时句柄（TASK-104/105，方案见
@@ -25,29 +22,6 @@ import { contentAsText, IMAGE_PLACEHOLDER } from "./context-compactor.js";
  * session.archives 记录重算投影（CTX-C），写库与下一步 checkpoint 之间 abort 也不会
  * 状态错乱。stub 永不合并（每次归档追加自己的 stub），保住前缀 KV cache。
  */
-
-/** 轮次块：一条 user 消息起到下一条 user 之前（含其间 assistant/tool_calls/tool），与 manualCompact 同口径 */
-export interface ContextBlockInfo {
-  /** 块编号（0 起，暴露给模型选段） */
-  index: number;
-  /** 起始消息下标（含，原始 messages 数组下标，供 archive 投影 splice 用） */
-  startMsgIndex: number;
-  /** 结束消息下标（含） */
-  endMsgIndex: number;
-  /** 形态摘要，如 "user→assistant+tool×3" */
-  roles: string;
-  tokens: number;
-  /** 块首 user 消息前 80 字符预览 */
-  preview: string;
-  /**
-   * 是否可被 archive 归档：块首 user 须能锚定到 session.turns 的某轮 prompt
-   * （matchTurnAnchor 命中），且不是既有归档 stub。session 未提供 turns 时
-   * （轻量构造）回落「非斜杠注入即视为可锚定」的保守启发式。
-   */
-  anchorable: boolean;
-  /** 锚定到的 turn 下标（未锚定 -1） */
-  turnIndex: number;
-}
 
 /** 上下文占用估算（读数 + 剩余预算，NOOA 三件套之「读数」） */
 export interface ContextEstimate {
@@ -110,41 +84,6 @@ export interface ContextHandle {
     offset?: number;
     limit?: number;
   }): Promise<unknown>;
-}
-
-/** 块形态摘要：统计块内 assistant 的 tool_calls 数与 tool 响应数 */
-function describeRoles(block: ChatMessage[]): string {
-  const first = block[0]?.role ?? "?";
-  let calls = 0;
-  let toolResults = 0;
-  let assistants = 0;
-  for (const m of block) {
-    if (m.role === "assistant") {
-      assistants += 1;
-      calls += m.tool_calls?.length ?? 0;
-    } else if (m.role === "tool") {
-      toolResults += 1;
-    }
-  }
-  const suffix =
-    assistants > 0
-      ? `assistant×${assistants}${calls > 0 ? `+tool×${toolResults}` : ""}`
-      : "";
-  return suffix ? `${first}→${suffix}` : first;
-}
-
-/** 块首预览：首个非空正文的前 80 字符（图片块以占位符参与） */
-function blockPreview(block: ChatMessage[]): string {
-  for (const m of block) {
-    const text = contentAsText(m).replace(/\s+/g, " ").trim();
-    if (text) return text.length > 80 ? `${text.slice(0, 80)}…` : text;
-  }
-  return IMAGE_PLACEHOLDER;
-}
-
-/** 块首是否为既有归档 stub（同一轮内 V1 连续扩展的判据） */
-function isStubBlockStart(msg: ChatMessage): boolean {
-  return msg.role === "user" && typeof msg.content === "string" && msg.content.startsWith(ARCHIVE_STUB_PREFIX);
 }
 
 /** 归档限制（来自 execution 命名空间配置，agent-loop 每轮传入） */
@@ -242,28 +181,10 @@ export class LiveContextHandle implements ContextHandle {
 
   /** 块划分（注解感知：压力警告并入当前块，不起新块——它们不是轮次） */
   listBlocks(): ContextBlockInfo[] {
-    const blocks = splitTurnBlocks(this.#messages, { annotationAware: true });
-    return blocks.map((b, index) => {
-      const first = b.messages[0];
-      const stub = isStubBlockStart(first);
-      let turnIndex = matchTurnAnchor(first.content, this.#turnPrompts);
-      if (turnIndex < 0 && this.#turnPrompts.length === 0) {
-        // 轻量构造（无 turns 信息）回落保守启发式：非斜杠注入/非 stub 视为可锚定
-        const text = typeof first.content === "string" ? first.content : contentAsText(first);
-        const slashInjected = text.startsWith(SLASH_SKILL_INJECTION_PREFIX);
-        const warned = text.startsWith(CONTEXT_PRESSURE_PREFIX);
-        turnIndex = !slashInjected && !warned && !stub && first.role === "user" ? 0 : -1;
-      }
-      return {
-        index,
-        startMsgIndex: b.startMsgIndex,
-        endMsgIndex: b.endMsgIndex,
-        roles: describeRoles(b.messages),
-        tokens: this.#compactor.estimateTokens(b.messages) - 2, // 去掉序列级对话边界开销
-        preview: blockPreview(b.messages),
-        anchorable: !stub && turnIndex >= 0,
-        turnIndex,
-      };
+    // 划分与描述的唯一实现在 context-blocks（审视面端点共用同一口径）
+    return listTurnBlocks(this.#messages, {
+      turnPrompts: this.#turnPrompts,
+      estimateTokens: (messages) => this.#compactor.estimateTokens(messages),
     });
   }
 

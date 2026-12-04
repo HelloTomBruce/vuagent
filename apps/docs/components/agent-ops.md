@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import {
   VaApprovalCard,
   VaAgentPlan,
@@ -16,7 +16,12 @@ import {
   VaCheckpointList,
   VaChangeSummary,
   VaForm,
+  VaContextView,
+  type ContextInventory,
+  type ContextMeter,
+  type ContextSelection,
 } from "@vuagent/ui";
+import type { ContextDetail, ContextGroup, ContextPart } from "@vuagent/ui";
 
 // 审批卡片状态
 const approvalStatus = ref("pending");
@@ -265,6 +270,258 @@ function handleFormSubmit(values, editedFields) {
 
 function handleFormCancel() {
   formEventLog.value = '🚫 信封送达：{ kind: "cancel" } —— 取消是一等公民而非错误，模型会感知"用户放弃"而非报错重试';
+}
+
+// ---------- 16. 上下文审视面 ----------
+// 与 playground 的 context-view demo 同构（同一份快照），变量加 ctxv 前缀避免与上面重名
+const ctxvParts: ContextPart[] = [
+  { id: "ctxv-system", label: "系统提示", tokens: 3620, kind: "system" },
+  { id: "ctxv-history", label: "对话历史", tokens: 16000, kind: "history" },
+  { id: "ctxv-tools", label: "工具定义", tokens: 1410, kind: "tools" },
+];
+
+// counted: false = 指路信息（未下发 / 已归档），不占窗口，tokens 恒为 0 → 行内显示「—」
+const ctxvGroups: ContextGroup[] = [
+  {
+    id: "system",
+    label: "系统提示",
+    tokens: 3620,
+    items: [
+      { id: "system:identity", label: "身份与使命", kind: "system", tokens: 1240, flags: ["builtin"], preview: "你是 Vuagent 的编码助手，在用户工作区里完成改动并如实汇报。" },
+      { id: "system:runtime", label: "运行环境", kind: "system", tokens: 860, flags: ["workspace"], preview: "/Users/zhangbei/code/vuagent · macOS arm64 · pnpm 9.15.0" },
+      { id: "system:discipline", label: "操作纪律", kind: "system", tokens: 1520, flags: ["builtin"], preview: "改动前先读；不主动 commit / push；破坏性命令先问。" },
+      // 被关掉的块不是「小」而是「没进上下文」：counted:false + tokens:0 才如实显示「—」
+      { id: "system:user-rules", label: "用户自定义指令", kind: "system", tokens: 0, flags: ["user", "disabled"], counted: false, enabled: false, preview: "回答用中文，代码注释只写「为什么」——本次会话未启用。" },
+    ],
+  },
+  {
+    id: "tools",
+    label: "工具定义",
+    tokens: 1410,
+    items: [
+      { id: "tool:read_file", label: "read_file", kind: "tools", tokens: 420, flags: ["builtin"], preview: "按行区间读取工作区内的文件（已下发）" },
+      { id: "tool:grep_search", label: "grep_search", kind: "tools", tokens: 380, flags: ["builtin"], preview: "ripgrep 正则检索，按文件分组返回命中行（已下发）" },
+      { id: "tool:bash_run", label: "bash_run", kind: "tools", tokens: 610, flags: ["workspace"], preview: "在工作区根目录执行命令，带超时与退出码（已下发）" },
+      // 延迟目录里的工具只有名字进了上下文，schema 调用时才展开
+      { id: "tool:web_search", label: "web_search", kind: "tools", tokens: 0, flags: ["mcp", "deferred"], counted: false, preview: "未下发：本轮没有联网需求，只有名字与一句话描述" },
+    ],
+  },
+  {
+    id: "history",
+    label: "历史轮次",
+    tokens: 16000,
+    items: [
+      // turnIndex 是 0 起下标（-1 = 未锚定），0 对应轨迹里的第 1 轮
+      { id: "history:1", label: "第 1 轮", kind: "history", tokens: 1800, flags: ["compacted"], preview: "已压缩为摘要：定位 validate 阶段语义，确认 smoke 可拆为独立工作流", turnIndex: 0 },
+      { id: "history:2", label: "第 2 轮", kind: "history", tokens: 14200, preview: "用户确认方案 A · 助手新增 smoke.yml 并移除 publish.yml 里的串行 smoke job", turnIndex: 1 },
+    ],
+  },
+  {
+    id: "extras",
+    label: "其他",
+    tokens: 0,
+    items: [
+      { id: "extras:runbook:1", label: "发布手册 2023", kind: "file", tokens: 0, flags: ["archived"], counted: false, preview: "release-runbook-2023.md · 已归档，只在索引里留名，不占窗口" },
+    ],
+  },
+];
+
+// 正文由父层回填：组件事先不持有全文，首屏只拉清单
+const ctxvDetails: Record<string, ContextDetail> = {
+  "system:identity": {
+    id: "system:identity",
+    tokens: 1240,
+    enabled: true,
+    text: `你是 Vuagent 的编码助手，在用户的工作区里完成改动。
+
+- 先读再写：改任何文件前先看它现在的样子
+- 最小改动：只碰与任务相关的代码，不顺手重构
+- 如实汇报：跑过的命令贴 exit code，失败就说失败`,
+  },
+  "system:runtime": {
+    id: "system:runtime",
+    tokens: 860,
+    enabled: true,
+    text: `<env>
+  工作区：/Users/zhangbei/code/vuagent
+  平台：darwin 24.6.0 (arm64)
+  包管理：pnpm 9.15.0（monorepo，workspace 协议）
+  当前分支：feat/context-inspector
+</env>
+
+工具可用性：本会话挂载 3 个工具；联网工具在延迟目录里，未下发。`,
+  },
+  "system:discipline": {
+    id: "system:discipline",
+    tokens: 1520,
+    enabled: true,
+    text: `## 操作纪律
+1. 不主动 git commit / push，改完停在「未提交」等指令
+2. 破坏性命令（rm -rf、drop table）先问
+3. 大文件读片段，不整仓扫
+4. 改公共组件前先 grep 它的使用点`,
+  },
+  "system:user-rules": {
+    id: "system:user-rules",
+    tokens: 0,
+    enabled: false,
+    text: `## 用户自定义指令（本次已关闭）
+- 回答用中文，代码注释只写「为什么」
+- 方案先给结论再给细节`,
+  },
+  "tool:read_file": {
+    id: "tool:read_file",
+    tokens: 420,
+    sent: true,
+    description: "按行区间读取工作区内的文件；缺省读整文件（上限 2000 行）",
+    text: `{
+  "name": "read_file",
+  "description": "按行区间读取工作区内的文件",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "path": { "type": "string", "description": "相对工作区根的路径" },
+      "offset": { "type": "number", "description": "起始行（1 起）" },
+      "limit": { "type": "number", "description": "最多读取行数，缺省 2000" }
+    },
+    "required": ["path"]
+  }
+}`,
+  },
+  "tool:grep_search": {
+    id: "tool:grep_search",
+    tokens: 380,
+    sent: true,
+    description: "ripgrep 正则检索，按文件分组返回命中行",
+    text: `{
+  "name": "grep_search",
+  "description": "在工作区里做正则检索",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "pattern": { "type": "string", "description": "ripgrep 语法正则" },
+      "include": { "type": "string", "description": "文件 glob，如 *.ts" },
+      "maxMatches": { "type": "number", "description": "命中条数上限，缺省 250" }
+    },
+    "required": ["pattern"]
+  }
+}`,
+  },
+  "tool:bash_run": {
+    id: "tool:bash_run",
+    tokens: 610,
+    sent: true,
+    description: "在工作区根目录执行命令，返回 stdout / stderr 与退出码",
+    text: `{
+  "name": "bash_run",
+  "description": "在工作区根目录执行命令",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "cmd": { "type": "string", "description": "要执行的命令" },
+      "timeout": { "type": "number", "description": "超时毫秒，缺省 120000" },
+      "cwd": { "type": "string", "description": "相对工作区根的子目录" }
+    },
+    "required": ["cmd"]
+  },
+  "annotations": { "destructiveHint": true, "requiresApproval": "high-risk" }
+}`,
+  },
+  "tool:web_search": {
+    id: "tool:web_search",
+    tokens: 0,
+    // sent:false 会让详情区自动补「延迟」徽标，不靠文案硬写
+    sent: false,
+    description: "外部搜索；deferrable 工具，未下发时不占窗口",
+    text: `（未下发）
+
+延迟目录里只进上下文「名字 + 一句话描述」；模型第一次调用时才展开完整 schema。
+本次会话没有联网需求，所以这里没有 schema 正文。`,
+  },
+  "history:1": {
+    id: "history:1",
+    tokens: 1800,
+    roles: "user → assistant",
+    text: `用户：pnpm publish 的 validate 阶段到底在等什么？发布冒烟能不能拆出去？
+
+助手：validate 要等 npm registry 的可达性窗口，最长可达数小时；smoke 拆成独立工作流、用 workflow_run 在 validate 结束后触发即可。
+
+工具 read_file(.github/workflows/publish.yml)：读到 243 行，validate job 在 publish 之前串行。
+工具 grep_search("workflow_run")：命中 2 处，smoke.yml 里已声明 workflow_run 监听。
+
+（本轮的原始消息已被压缩成上面这段摘要，摘要仍计入窗口）`,
+  },
+  "history:2": {
+    id: "history:2",
+    tokens: 14200,
+    roles: "user → assistant",
+    truncated: true,
+    text: `用户：确认了，按方案 A 落地——smoke 独立、validate 只做门禁。
+
+助手：分三步：新增 .github/workflows/smoke.yml；publish.yml 去掉 smoke job；在 validate 末尾加 workflow_run 触发。
+
+工具 edit_file(.github/workflows/smoke.yml)：新增 68 行。
+工具 edit_file(.github/workflows/publish.yml)：删掉 41 行 smoke job。
+工具 bash_run("node scripts/cli-local-smoke.mjs")：✅ 12 项检查通过。
+
+……（正文超过 8k 字符上限，此处截断；完整工具输出见轨迹）`,
+  },
+  "extras:runbook:1": {
+    id: "extras:runbook:1",
+    tokens: 0,
+    text: `release-runbook-2023.md（已归档）
+
+旧版发布流程：手工打 tag → npm dist-tag 回滚 → 通知值班。
+归档后不再进入上下文，只在「其他」里留一条索引，需要时按 id 重新取回。`,
+  },
+};
+
+const ctxvSelectedId = ref<string | null>(null);
+const ctxvDetail = ref<ContextDetail | null>(null);
+
+// 视图契约三组：水位（meter）/ 清单（inventory）/ 选中态（selection）
+const ctxvMeter = computed<ContextMeter>(() => ({
+  parts: ctxvParts,
+  capacity: 128000,
+  used: 21030,
+  budget: 96000,
+  usedSource: "reported",
+}));
+const ctxvInventory = computed<ContextInventory>(() => ({
+  groups: ctxvGroups,
+  systemDrift: { snapshotTokens: 3480, assembledTokens: 3620, diverged: false },
+}));
+const ctxvSelection = computed<ContextSelection>(() => ({
+  selectedId: ctxvSelectedId.value,
+  detail: ctxvDetail.value,
+  detailLoading: false,
+}));
+const ctxvNotice = ref("点击左侧任一行，右侧展示该块的完整正文；分组头可折叠");
+
+function handleCtxvSelect(id: string | null) {
+  ctxvSelectedId.value = id;
+  ctxvDetail.value = id ? (ctxvDetails[id] ?? null) : null;
+  ctxvNotice.value = id ? `已选中 ${id}，正文从映射回填（真实宿主按需拉取）` : "已清空选中";
+}
+
+function handleCtxvCompact() {
+  ctxvNotice.value = "compaction 已排队：压缩完成后水位带与历史分组一起刷新";
+}
+
+function handleCtxvCopyItem(id: string) {
+  ctxvNotice.value = `已复制 ${id} 的正文`;
+}
+
+function handleCtxvCopySystemPrompt() {
+  ctxvNotice.value = "复制完整系统提示：真实宿主走 /context/system-prompt 取全文";
+}
+
+function handleCtxvExport() {
+  ctxvNotice.value = "已导出上下文快照 JSON";
+}
+
+function handleCtxvLocateTurn(turnIndex: number) {
+  ctxvNotice.value = `在轨迹中定位第 ${turnIndex + 1} 轮（turnIndex 从 0 起）`;
 }
 </script>
 
@@ -730,3 +987,146 @@ function onCancel() {
 - `ui_form` 服务端声明 `interaction: { level: "L2", timeoutMeaning: "cancel" }`：无审批挂起（`requiresApproval=false`），任何权限模式直接等待填写；**超时 = 用户放弃**（cancel 语义，绝不映射为 submit——半成品值不得当作用户意图）。
 - `kind: "patch"`（L3 增量编辑）：仅对「声明 L3 且挂起仍存活」的协作组件生效（如 `ui_agent_plan collaborative`）——增量值写入服务端 PatchStash 并返回 `200 {accepted:true}`（不唤醒协程）；挂起已终结返回 422 `PATCH_UNSUPPORTED`，诚实告知「增量值未生效」。
 - 自定义你自己的交互组件（L1/L2/L3 声明、`onSubmitAction` 信封通道）见指南[「自定义交互组件」](/guide/custom-interactive-components)。
+
+---
+
+## 16. VaContextView — 上下文审视面
+
+上下文审视面：水位带 + 系统提示 / 工具定义 / 历史轮次 / 其他四组清单 + 主从详情，回答「窗口里到底装了什么」。行分两类口径——`counted: true` 是真占窗口的块（着色 + 真实 tokens），`counted: false` 是指路信息（未下发的延迟工具、已归档轮次），行内转灰、tokens 显示 `—`；`enabled: false` 的提示词块带删除线；分组头可折叠，选中行在右侧展示父层回填的 `detail.text` 全文。
+
+### 交互效果预览
+
+<div class="demo-preview vp-raw">
+  <div class="demo-title">同一份快照的两种口径：上方水位带是估算，下面四组清单告诉你是谁占了窗口；点击任一行看右侧全文</div>
+  <div style="height: 560px">
+    <VaContextView
+      :meter="ctxvMeter"
+      :inventory="ctxvInventory"
+      :selection="ctxvSelection"
+      running
+      :sampling-step="3"
+      @select="handleCtxvSelect"
+      @compact="handleCtxvCompact"
+      @copy-system-prompt="handleCtxvCopySystemPrompt"
+      @copy-item="handleCtxvCopyItem"
+      @export="handleCtxvExport"
+      @locate-turn="handleCtxvLocateTurn"
+    />
+  </div>
+  <p style="margin-top:12px;font-size:13px;color:var(--vp-c-text-2)">{{ ctxvNotice }}</p>
+</div>
+
+### 代码示例
+
+```vue
+<script setup lang="ts">
+import { ref } from "vue";
+import { VaContextView } from "@vuagent/ui";
+import type { ContextDetail, ContextGroup, ContextPart } from "@vuagent/ui";
+
+// 水位带分段与清单同源：都用服务端上报的 usage.parts
+const parts: ContextPart[] = [
+  { id: "sys", label: "系统提示", tokens: 3620, kind: "system" },
+  { id: "hist", label: "对话历史", tokens: 16000, kind: "history" },
+  { id: "tools", label: "工具定义", tokens: 1410, kind: "tools" },
+];
+
+const groups: ContextGroup[] = [
+  {
+    id: "system",
+    label: "系统提示",
+    tokens: 3620,
+    items: [
+      { id: "system:identity", label: "身份与使命", kind: "system", tokens: 1240, flags: ["builtin"] },
+      // 关闭的块不进上下文：counted:false + tokens:0 → 行内显示「—」
+      { id: "system:user-rules", label: "用户自定义指令", kind: "system", tokens: 0, flags: ["user", "disabled"], counted: false, enabled: false },
+    ],
+  },
+  // tools / history / extras 组同构
+];
+
+const selectedId = ref<string | null>(null);
+const detail = ref<ContextDetail | null>(null);
+
+// 组件不发请求：选中后由宿主按 id 拉正文，再经 detail 回填
+async function onSelect(id: string | null) {
+  selectedId.value = id;
+  detail.value = id ? await fetchDetail(id) : null;
+}
+
+// fetchDetail / onCompact / onCopyItem / onCopySystemPrompt / onExport / onLocateTurn 都是宿主实现，此处省略
+</script>
+
+<template>
+  <div style="height: 560px">
+    <VaContextView
+      :meter="meter"
+      :inventory="inventory"
+      :selection="selection"
+      @select="onSelect"
+      @compact="onCompact"
+      @copy-item="onCopyItem"
+      @copy-system-prompt="onCopySystemPrompt"
+      @export="onExport"
+      @locate-turn="onLocateTurn"
+    />
+  </div>
+</template>
+```
+
+### Props
+
+| Prop | 类型 | 默认 | 说明 |
+|---|---|---|---|
+| `meter` | `ContextMeter` | `-` | 水位组：`parts` / `capacity` / `used?` / `budget?` / `remaining?` / `usedSource?` |
+| `inventory` | `ContextInventory` | `-` | 清单组：`groups`（四组）/ `truncated?` / `systemDrift?` |
+| `selection` | `ContextSelection` | `{}` | 选中组：`selectedId` / `detail` / `detailLoading`（正文由父层按需拉取回填） |
+| `loading` | `boolean` | `false` | 读取中占位 |
+| `error` | `string \| null` | `null` | 读取失败原因；**优先于空态渲染**（不把 404/500 显示成「没有历史」） |
+| `emptyReason` | `"no_history" \| "no_session"` | `-` | 空态成因（无历史快照 / 未选会话），文案分开说 |
+| `running` | `boolean` | `false` | 执行中：头部水位脉冲 |
+| `samplingStep` | `number \| null` | `null` | 采样所在步；执行中快照落后于 in-flight 时如实标注「采样自第 N 步」 |
+| `compacting` | `boolean` | `false` | 压缩中：透传给水位带的历史格子收缩动画 |
+
+`meter.usedSource` 是「主数字出处」：`reported`（服务端最近一轮上报）/ `estimate`（按快照估算）。
+长会话里两个口径会差几个百分点，头部据此标注，避免让人怀疑其中一边在撒谎。
+
+### 事件
+
+| 事件 | 载荷 | 对应信封 |
+|---|---|---|
+| `submit` | `(values: Record<string, unknown>, editedFields: string[])` | `{ kind: "submit", values, meta: { editedFields } }` |
+| `cancel` | - | `{ kind: "cancel" }` |
+
+`editedFields` 是用户**亲自修改过**的字段 key（预填默认值透传不计入）——进入信封 `meta.editedFields`，模型据此区分「用户确认过」与「默认值照抄」。
+
+### 六型字段（FormFieldItem）
+
+| `type` | 控件 | 回传类型 | 字段特有属性 |
+|---|---|---|---|
+| `text` | 单行输入 | `string` | `placeholder` |
+| `textarea` | 多行输入 | `string` | `placeholder` |
+| `number` | 数字输入 | `number` | `unit`（单位后缀） |
+| `boolean` | 开关 | `boolean` | - |
+| `select` | 下拉选择 | `string`（枚举机器值） | `options: [{ value, label }]` |
+| `date` | 日期选择 | `string`（ISO） | - |
+
+全部字段通用属性：`key`（回传 values 的键）、`label`、`description`（同时进入摘要词汇表）、`required`（必填星标 + 顶层 required 约束）、`default`（预填默认值）、`secret`（敏感字段）、`placeholder`。
+
+`resultSchema` **由 `fields` 派生**（`deriveFormResultSchema`），模型不允许自行声明——字段是输入、校验规则是推导结果，防止模型通过自定义 Schema 放宽服务端校验。
+
+### fieldErrors 重填闭环（§4.2）
+
+服务端边界校验（TypeBox `Value.Check`）失败时返回 **422 + 结构化 `fieldErrors`**（不唤醒模型、不落账）；错误经 `form-errors` 响应式通道回填到 `fieldErrors` prop，对应字段就地显示错误，**已填值保留**。用户修正后重提：用户改过的字段其旧错误自动失效隐藏（`editedSinceSubmit`），直至校验通过才唤醒挂起的协程。本地预校验（required/类型收敛）失败不发请求，直接走同一错误通道。
+
+### secret 通道（§5 敏感值通道）
+
+`secret: true` 字段以密码态输入并带「敏感」徽章与显隐切换；提交后在**服务端路由边界剥离入库 secret store**，模型上下文 / 工具轨迹台账 / 会话落库只见 `{ ref, masked }` 占位——模型只知道「用户已提供凭证（引用 ref）」，永远拿不到明文。摘要与 JSON 附录中同样内置打码。
+
+### 协议要点
+
+- `ui_form` 服务端声明 `interaction: { level: "L2", timeoutMeaning: "cancel" }`：无审批挂起（`requiresApproval=false`），任何权限模式直接等待填写；**超时 = 用户放弃**（cancel 语义，绝不映射为 submit——半成品值不得当作用户意图）。
+- `kind: "patch"`（L3 增量编辑）：仅对「声明 L3 且挂起仍存活」的协作组件生效（如 `ui_agent_plan collaborative`）——增量值写入服务端 PatchStash 并返回 `200 {accepted:true}`（不唤醒协程）；挂起已终结返回 422 `PATCH_UNSUPPORTED`，诚实告知「增量值未生效」。
+- 自定义你自己的交互组件（L1/L2/L3 声明、`onSubmitAction` 信封通道）见指南[「自定义交互组件」](/guide/custom-interactive-components)。
+
+---

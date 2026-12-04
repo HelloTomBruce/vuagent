@@ -70,6 +70,20 @@ export type {
   ContextWindowProps,
 } from "./components/context-window";
 
+// 上下文审视面（水位带 + 分区清单 + 详情；Console「上下文」tab 的组件形态）
+export { VaContextView, CONTEXT_FLAG_LABEL } from "./components/context-view";
+export type {
+  ContextDetail,
+  ContextGroup,
+  ContextInventory,
+  ContextItem,
+  ContextItemFlag,
+  ContextMeter,
+  ContextSelection,
+  ContextViewEvents,
+  ContextViewProps,
+} from "./components/context-view";
+
 export { VaInlineDiff } from "./components/inline-diff";
 export type { InlineDiffEvents, InlineDiffProps } from "./components/inline-diff";
 

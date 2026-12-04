@@ -19,7 +19,11 @@ import { ConfigResolver } from "../src/core/config-resolver.js";
 import { ToolRegistry } from "../src/core/tool-registry.js";
 import { ActionHub } from "../src/core/action-hub.js";
 import { AgentLoop } from "../src/core/agent-loop.js";
-import { ContextCompactor } from "../src/core/context-compactor.js";
+import {
+  ContextCompactor,
+  TOOL_DEFINITION_WRAPPER_TOKENS,
+  TOOL_DEFINITIONS_LIST_OVERHEAD_TOKENS,
+} from "../src/core/context-compactor.js";
 import { LiveContextHandle } from "../src/core/context-handle.js";
 import { FsReadTool, FsWriteTool } from "../src/tools/system/fs-tools.js";
 import { BashRunTool } from "../src/tools/system/bash-tool.js";
@@ -136,7 +140,24 @@ describe("WP2：toolsDefinition Token 估算与预算对齐", () => {
     const t2 = compactor.estimateToolDefinitionsTokens(tools);
     expect(t1).toBeGreaterThan(200);
     expect(t2).toBe(t1);
+
+    // 口径自洽：总量 = 列表开销 + Σ 单工具边际成本（界面逐项合计据此对账，
+    // 不再靠「总量 - 8」反推；两个方法由同一份实现保证不漂移）
+    expect(
+      compactor.estimateToolDefinitionsTokens(tools)
+    ).toBe(TOOL_DEFINITIONS_LIST_OVERHEAD_TOKENS + compactor.estimateToolDefinitionTokens(tools[0]));
     expect(compactor.estimateToolDefinitionsTokens([])).toBe(0);
+    expect(compactor.estimateToolDefinitionTokens(tools[0])).toBeGreaterThan(
+      TOOL_DEFINITION_WRAPPER_TOKENS
+    );
+
+    // 多工具：列表开销只算一次，且不被摊进任何一条明细
+    const two = [tools[0], { ...tools[0], function: { ...tools[0].function, name: "second_tool" } }];
+    expect(compactor.estimateToolDefinitionsTokens(two)).toBe(
+      TOOL_DEFINITIONS_LIST_OVERHEAD_TOKENS +
+        compactor.estimateToolDefinitionTokens(two[0]) +
+        compactor.estimateToolDefinitionTokens(two[1])
+    );
 
     const parts = compactor.estimateParts(
       [

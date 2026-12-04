@@ -16,6 +16,26 @@ export type ChatContentPart =
  */
 export const IMAGE_TOKEN_ESTIMATE = 1024;
 
+/**
+ * 工具定义计费的三个固定开销（与下面的两个公开方法同源，改这里即改全部口径）：
+ * - `TOOL_DEFINITION_WRAPPER_TOKENS`：单个 `{type,function:{name,description,parameters}}`
+ *   节点的键名与定界符开销（列表里每个工具各一份）；
+ * - `TOOL_DEFINITIONS_LIST_OVERHEAD_TOKENS`：`tools` 数组本身的序列化开销（`[ ]` 与元素间逗号），
+ *   属于列表而非任何一个工具，**不计入单工具边际成本**。
+ */
+export const TOOL_DEFINITION_WRAPPER_TOKENS = 12;
+export const TOOL_DEFINITIONS_LIST_OVERHEAD_TOKENS = 8;
+
+/** 工具定义的最小结构面（与 ToolRegistry.toModelToolDefinitions 的输出同构） */
+export interface ToolDefinitionForTokens {
+  type: "function";
+  function: {
+    name: string;
+    description: string;
+    parameters: Record<string, unknown>;
+  };
+}
+
 /** 图片的文本占位标记：contentAsText 降级、checkpoint 落库降级、历史回放占位共用同一词汇 */
 export const IMAGE_PLACEHOLDER = "[图片]";
 
@@ -281,28 +301,32 @@ export class ContextCompactor {
    * 估算下发给模型的 tools 定义（name + description + parameters JSON Schema）占用的 Token 数。
    * 对同一数组引用走 WeakMap 缓存，避免 ReAct 每步重复对大量 Schema 做 BPE 编码。
    */
-  estimateToolDefinitionsTokens(
-    tools?: ReadonlyArray<{
-      type: "function";
-      function: {
-        name: string;
-        description: string;
-        parameters: Record<string, unknown>;
-      };
-    }>
-  ): number {
+  /**
+   * 单个工具定义的**边际** token 成本：包装开销 + name + description + parameters。
+   *
+   * 与 `estimateToolDefinitionsTokens` 的关系是「加数」而非「减法」：后者 =
+   * 列表开销 + Σ 本方法。这样「逐项明细」与「总量」由同一份实现保证自洽，
+   * 界面不必去猜「总量减多少才是单个工具」（旧实现靠 `- 8` 反推，对方改常数即静默错）。
+   */
+  estimateToolDefinitionTokens(tool: ToolDefinitionForTokens): number {
+    let total = TOOL_DEFINITION_WRAPPER_TOKENS;
+    total += encode(tool.function.name).length;
+    if (tool.function.description) {
+      total += encode(tool.function.description).length;
+    }
+    total += encode(JSON.stringify(tool.function.parameters ?? {})).length;
+    return total;
+  }
+
+  /** tools 数组总成本 = 列表开销 + Σ 单工具边际成本（按数组引用缓存，热路径每步调用） */
+  estimateToolDefinitionsTokens(tools?: ReadonlyArray<ToolDefinitionForTokens>): number {
     if (!tools || tools.length === 0) return 0;
     const cached = this.toolDefsTokenCache.get(tools);
     if (cached !== undefined) return cached;
 
-    let total = 8; // tools 列表级结构开销
+    let total = TOOL_DEFINITIONS_LIST_OVERHEAD_TOKENS;
     for (const tool of tools) {
-      total += 12; // 单工具包装开销
-      total += encode(tool.function.name).length;
-      if (tool.function.description) {
-        total += encode(tool.function.description).length;
-      }
-      total += encode(JSON.stringify(tool.function.parameters ?? {})).length;
+      total += this.estimateToolDefinitionTokens(tool);
     }
     this.toolDefsTokenCache.set(tools, total);
     return total;
@@ -320,6 +344,16 @@ export class ContextCompactor {
       total += this.#messageTokens(msg);
     }
     return total;
+  }
+
+  /**
+   * 纯文本 token 计数（不含消息包裹/序列定界开销）。
+   * 上下文审视面按「提示词块」计量时用——块与块之间只比正文，不该把每条消息
+   * 固定的 ~4 token 包裹开销算进去，否则关掉的块看起来也「花了钱」。
+   */
+  countTextTokens(text: string): number {
+    if (!text) return 0;
+    return encode(text).length;
   }
 
   /** 单条消息 token 计数：4 token 包裹开销 + 正文 + 工具调用声明；tool 响应 +1 定界 */

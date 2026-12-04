@@ -639,6 +639,34 @@
   padding: 4px;
 }
 
+/* 数字 → 内容的出口：胶囊弹层底部的「打开完整上下文」 */
+.va-console__ctx-open {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  margin-top: 4px;
+  padding: 6px 8px;
+  border: none;
+  border-top: 1px solid var(--va-edge, rgba(26, 25, 23, 0.12));
+  background: none;
+  color: var(--va-muted, #6f6d66);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  border-radius: 0 0 var(--va-radius-s, 8px) var(--va-radius-s, 8px);
+}
+.va-console__ctx-open:hover {
+  color: var(--va-accent, #c2410c);
+  background: var(--va-bg-2, #f5f5f4);
+}
+.va-console__ctx-open:focus-visible {
+  outline: 2px solid var(--va-accent, #c2410c);
+  outline-offset: -2px;
+}
+
 .va-console__menu-divider {
   height: 1px;
   background: var(--va-edge, rgba(26, 25, 23, 0.12));
@@ -1180,39 +1208,8 @@
 }
 
 /* ==========================================================================
-   主区视图 tab（对话 / 轨迹）：轨迹自右侧栏迁入消息区，宽幅展示
+   宽幅主区视图容器（轨迹 / 上下文）：组件内部各自滚动，容器只负责占位
    ========================================================================== */
-.va-console__mtabs {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 8px 20px 0;
-  border-bottom: 1px solid var(--va-edge, rgba(26, 25, 23, 0.12));
-  flex-shrink: 0;
-}
-
-.va-console__mtab {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  border: none;
-  background: none;
-  padding: 7px 14px 9px;
-  font-size: 13px;
-  font-weight: 600;
-  font-family: inherit;
-  color: var(--va-muted, #6f6d66);
-  cursor: pointer;
-  border-bottom: 2px solid transparent;
-}
-.va-console__mtab:hover {
-  color: var(--va-ink, #1a1917);
-}
-.va-console__mtab--active {
-  color: var(--va-accent, #c2410c);
-  border-bottom-color: var(--va-accent, #c2410c);
-}
-
 /* 轨迹视图（宽幅）：flex 容器 + 组件内部各自滚动（台账 / 右侧详情互不牵动） */
 .va-console__traj-view {
   flex: 1;
@@ -1222,6 +1219,19 @@
   padding: 16px 24px;
 }
 .va-console__traj-view .va-traj {
+  flex: 1;
+  min-width: 0;
+}
+
+/* 上下文视图（宽幅）：水位带 + 左清单 + 右详情，整块交给 VaContextView */
+.va-console__ctx-view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+  padding: 12px 24px 16px;
+}
+.va-console__ctx-view .va-ctxv {
   flex: 1;
   min-width: 0;
 }

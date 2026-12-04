@@ -4,6 +4,7 @@ import path from "node:path";
 import os from "node:os";
 import {
   buildSystemPrompt,
+  buildSystemPromptBlocks,
   buildEnvironmentBlock,
   buildPermissionBlock,
   buildDisciplineBlock,
@@ -215,6 +216,91 @@ describe("buildSystemPrompt 完整组装", () => {
     });
     expect(prompt).not.toContain("## 工作区自定义指令");
     expect(prompt).not.toContain("## 会话上下文");
+  });
+});
+
+describe("系统提示块化（上下文审视面数据源）", () => {
+  const richOpts = {
+    workspace: fakeWorkspace({ systemInstruction: "优先使用 pnpm" }),
+    effectiveMode: "review" as const,
+    sessionSystemContext: "当前在做上下文审视面",
+    env: fakeEnv(),
+    promptConfig: {
+      customInstructions: "回答用中文",
+      finishTaskEnforced: true,
+      contextManagementMode: "hybrid" as const,
+    },
+    skillCatalog: [{ name: "demo", description: "演示技能" } as never],
+    references: [{ alias: "docs", path: "/tmp/docs", description: "文档目录" } as never],
+    deferredTools: [{ name: "web_search", description: "联网搜索" }],
+  };
+
+  it("块顺序与来源固定（审视面按此分组着色）", () => {
+    const blocks = buildSystemPromptBlocks(richOpts);
+    expect(blocks.map((b) => b.id)).toEqual([
+      "identity",
+      "environment",
+      "permission",
+      "discipline",
+      "ui-interaction",
+      "skills",
+      "deferred-tools",
+      "references",
+      "finish-task",
+      "context-management",
+      "workspace-instruction",
+      "session-context",
+      "custom-instructions",
+    ]);
+    const sourceOf = (id: string) => blocks.find((b) => b.id === id)?.source;
+    expect(sourceOf("identity")).toBe("builtin");
+    expect(sourceOf("workspace-instruction")).toBe("workspace");
+    expect(sourceOf("session-context")).toBe("session");
+    expect(sourceOf("custom-instructions")).toBe("user");
+    // 每块必有面向用户的行标题（审视面直接渲染，不允许无名块）
+    expect(blocks.every((b) => b.label.trim().length > 0)).toBe(true);
+  });
+
+  it("注入块 text 非空，未注入块给出可解释原因（config-off / empty）", () => {
+    const blocks = buildSystemPromptBlocks({
+      workspace: fakeWorkspace(),
+      effectiveMode: "auto",
+      env: fakeEnv(),
+      promptConfig: { includeEnvironmentBlock: false },
+    });
+    const byId = (id: string) => blocks.find((b) => b.id === id)!;
+
+    expect(byId("identity").text).toContain("高级智能体助手");
+    expect(byId("identity").omittedReason).toBeUndefined();
+
+    // 配置显式关闭
+    expect(byId("environment").text).toBe("");
+    expect(byId("environment").omittedReason).toBe("config-off");
+
+    // 依赖项为空（无技能/无参考源/无延迟工具目录/未开完成协议）
+    for (const id of ["skills", "references", "deferred-tools", "finish-task", "context-management"]) {
+      expect(byId(id).text).toBe("");
+      expect(byId(id).omittedReason).toBe("empty");
+    }
+  });
+
+  it("块化 join 不产生空段（关闭的块不进提示词）", () => {
+    const prompt = buildSystemPrompt({
+      workspace: fakeWorkspace(),
+      effectiveMode: "auto",
+      env: fakeEnv(),
+      promptConfig: { includeEnvironmentBlock: false, includePermissionBlock: false },
+    });
+    expect(prompt).not.toContain("\n\n\n");
+    expect(prompt.startsWith("你是一个基于标准 Harness")).toBe(true);
+    expect(prompt).not.toContain("## 运行环境");
+    expect(prompt).not.toContain("## 权限与审批模式");
+    // 相邻注入块之间恰好一个空行
+    expect(prompt).toContain("## 操作纪律\n");
+  });
+
+  it("块化后的完整提示词与拆分前逐字节等价（golden）", () => {
+    expect(buildSystemPrompt(richOpts)).toMatchSnapshot();
   });
 });
 
