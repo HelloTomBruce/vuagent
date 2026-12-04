@@ -54,16 +54,46 @@ const PLATFORM_LABELS: Record<string, string> = {
   win32: "Windows",
 };
 
-/** 格式化为本地时间：2026-11-18 11:56:42 (Asia/Shanghai, UTC+8) */
+/**
+ * 格式化为**指定时区**的本地时间：2026-11-18 11:56:42 (Asia/Shanghai, UTC+8)
+ *
+ * 为什么必须按 `timezone` 换算而不是取进程本地时间：两者在宿主正常配置下一致
+ * （`collectRuntimeEnv` 的 timezone 就取自进程 TZ），但一旦不一致——测试注入、
+ * 容器内 TZ 与业务时区不同——旧实现会输出「UTC 的小时 + Asia/Shanghai 的标签」，
+ * 等于给模型一条自相矛盾的时间（CI 上就是这样把 golden 快照钉红的）。
+ * 目标时区不可解析（裁剪版 ICU / 非法名）时回退进程本地时间，绝不抛错打断一轮对话。
+ */
 function formatLocalTime(now: Date, timezone: string): string {
   const pad = (n: number) => String(n).padStart(2, "0");
-  const date = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-  const time = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
-  const offsetMin = -now.getTimezoneOffset();
-  const sign = offsetMin >= 0 ? "+" : "-";
-  const abs = Math.abs(offsetMin);
-  const offset = `UTC${sign}${abs / 60}`;
-  return `${date} ${time} (${timezone}, ${offset})`;
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: timezone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: false,
+      timeZoneName: "longOffset",
+    }).formatToParts(now);
+    const pick = (type: Intl.DateTimeFormatPartTypes): string =>
+      parts.find((p) => p.type === type)?.value ?? "";
+    const hh = pick("hour") === "24" ? "00" : pick("hour"); // 部分 ICU 把午夜给成 24
+    // longOffset 形如 "GMT+08:00" / "GMT"（UTC）→ 归一为 "UTC+8" / "UTC+0"
+    const gmt = pick("timeZoneName");
+    const matched = /^GMT([+-])(\d{2}):(\d{2})$/.exec(gmt);
+    const offset = matched
+      ? `UTC${matched[1]}${Number(matched[2]) + Number(matched[3]) / 60}`
+      : "UTC+0";
+    return `${pick("year")}-${pick("month")}-${pick("day")} ${hh}:${pick("minute")}:${pick("second")} (${timezone}, ${offset})`;
+  } catch {
+    const date = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    const time = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+    const offsetMin = -now.getTimezoneOffset();
+    const sign = offsetMin >= 0 ? "+" : "-";
+    return `${date} ${time} (${timezone}, UTC${sign}${Math.abs(offsetMin) / 60})`;
+  }
 }
 
 /** 运行环境披露块（对标 Codex ## Environment / Claude Code <env>） */

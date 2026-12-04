@@ -119,6 +119,22 @@ describe("① 运行时环境披露块", () => {
     expect(block).toContain("2026-11-18");
   });
 
+  it("时间按传入时区换算，不随进程时区漂移（CI 曾因此把 golden 钉红）", () => {
+    // 同一时刻（2026-11-18T03:56:42Z）在 Asia/Shanghai 恒为 11:56:42：
+    // 断言与进程 TZ 无关，CI（UTC）与本机（+08）必须给同一串
+    const block = buildEnvironmentBlock(
+      fakeWorkspace(),
+      fakeEnv({ now: new Date("2026-11-18T03:56:42Z"), timezone: "Asia/Shanghai" })
+    );
+    expect(block).toContain("2026-11-18 11:56:42 (Asia/Shanghai, UTC+8)");
+  });
+
+  it("非法时区名回退本地时间，不抛错打断一轮对话", () => {
+    expect(() =>
+      buildEnvironmentBlock(fakeWorkspace(), fakeEnv({ timezone: "Not/AZone" }))
+    ).not.toThrow();
+  });
+
   it("非 git 工作区如实声明", () => {
     const block = buildEnvironmentBlock(fakeWorkspace(), fakeEnv({ isGitRepo: false }));
     expect(block).toContain("Git 仓库: 否");
