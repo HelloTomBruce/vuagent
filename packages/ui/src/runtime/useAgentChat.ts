@@ -13,7 +13,12 @@ import {
 } from "./interaction-validation.js";
 import { consumeSSEStream } from "./sse.js";
 import { createDeltaBuffer } from "./useDeltaBuffer.js";
-import { clearAllFormFieldErrors, clearFormFieldErrors, setFormFieldErrors } from "./form-errors.js";
+import {
+  clearAllFormFieldErrors,
+  clearFormFieldErrors,
+  setFormFieldErrors,
+  toFieldErrorRecord,
+} from "./form-errors.js";
 import { clearAllPlanStepsMirrors } from "./plan-steps-mirror.js";
 
 export interface ChatMessage {
@@ -411,11 +416,12 @@ export function useAgentChat(options: UseAgentChatOptions = {}) {
         // 不做乐观更新。其余非 2xx（含同键异体 422）维持通用失败语义。
         if (res.status === 422) {
           const body = (await res.json().catch(() => null)) as {
-            fieldErrors?: Record<string, string>;
+            fieldErrors?: unknown;
           } | null;
-          if (body?.fieldErrors && Object.keys(body.fieldErrors).length > 0) {
-            setFormFieldErrors(toolCallId, body.fieldErrors);
-            throw new UIActionLocalValidationError(body.fieldErrors);
+          const record = toFieldErrorRecord(body?.fieldErrors);
+          if (Object.keys(record).length > 0) {
+            setFormFieldErrors(toolCallId, record);
+            throw new UIActionLocalValidationError(record);
           }
         }
         throw new Error(`Failed to submit action: status ${res.status}`);

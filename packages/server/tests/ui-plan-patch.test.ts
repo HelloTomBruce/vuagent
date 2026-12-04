@@ -463,15 +463,42 @@ describe("执行器 L3 collaborative 挂起路径（Phase 3）", () => {
     expect(result.status).toBe("done");
     expect(result.data.props.status).toBe("submitted");
     expect(result.data.props.values.retryStepId).toBe("s1");
-    // ui_agent_plan 不落通用 ui 卡（turn.plan 负责）
-    expect(cards.some((c) => c.type === "ui" && c.data?.component === "ui_agent_plan")).toBe(false);
+    // L3 协作挂起卡持久化闭环（评审修订）：挂起期间落 pending 卡，完成后
+    // 【原位更新】为终态——刷新后可按真实组件恢复，且不重复落第二张卡
+    const planCards = cards.filter((c) => c.type === "ui" && c.data?.component === "ui_agent_plan");
+    expect(planCards).toHaveLength(1);
+    expect(planCards[0].data.status).toBe("done");
+    expect(planCards[0].data.interactionLevel).toBe("L3");
+    expect(planCards[0].data.actionId).toBe("call-plan-1");
+    expect(planCards[0].data.props.status).toBe("submitted");
   });
 
-  it("timeout（服务端裁决）：timeoutMeaning=cancel 语义摘要", async () => {
-    const { messages } = await runPlanStep({ collaborative: true, approvalTimeoutMs: 30 });
+  it("L3 协作挂起卡持久化闭环：cancel 收敛 cancelled（先落卡、后原位更新）", async () => {
+    const { cards } = await runPlanStep({
+      collaborative: true,
+      respond: (resolve) =>
+        resolve({ approved: false, envelope: { kind: "cancel", reason: "不需要了" } } as never),
+    });
+    // cancelled 状态只能由「挂起期已落的 pending 卡」经 finalizeAndEmit 原位更新产生：
+    // 纯展示路径不落卡（turn.plan 通道），且 ui_agent_plan 在无 pending 卡时被排除出
+    // 新增落卡分支——状态即「先落卡、后更新」时序的实证。
+    const planCards = cards.filter((c) => c.type === "ui" && c.data?.component === "ui_agent_plan");
+    expect(planCards).toHaveLength(1);
+    expect(planCards[0].data.status).toBe("cancelled");
+    expect(planCards[0].data.interactionLevel).toBe("L3");
+    expect(planCards[0].data.actionId).toBe("call-plan-1");
+    // cancel 是一等公民：无审批卡
+    expect(cards.some((c) => c.type === "approval")).toBe(false);
+  });
+
+  it("timeout（服务端裁决）：timeoutMeaning=cancel 语义摘要，挂起卡原位收敛 timeout", async () => {
+    const { messages, cards } = await runPlanStep({ collaborative: true, approvalTimeoutMs: 30 });
     const toolMsg = messages.find((m) => m.role === "tool" && m.name === "ui_agent_plan")!;
     expect(toolMsg.content).toContain("等待用户响应超时");
     expect(toolMsg.content).toContain("按「用户放弃」处理");
+    const planCard = cards.find((c) => c.type === "ui" && c.data?.component === "ui_agent_plan");
+    expect(planCard).toBeDefined();
+    expect(planCard!.data.status).toBe("timeout");
   });
 
   it.each([undefined, false] as const)(

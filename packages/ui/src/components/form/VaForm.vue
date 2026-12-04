@@ -139,6 +139,10 @@ const onSubmit = () => {
       <p v-if="description" class="va-form__desc">{{ description }}</p>
     </header>
 
+    <p v-if="props.fieldErrors?._root" class="va-form__error" role="alert">
+      {{ props.fieldErrors._root }}
+    </p>
+
     <div class="va-form__fields">
       <div
         v-for="field in fields"

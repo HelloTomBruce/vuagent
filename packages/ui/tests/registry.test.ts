@@ -381,3 +381,47 @@ describe("Agent Registry - ui_agent_plan L3 协作回传（Phase 3，设计文�
     ]);
   });
 });
+
+// L2 数组口径组件（option_picker / data_table）：422 fieldErrors 经 form-errors
+// 通道（Record）→ propAdapter 按组件口径转换为 {path,message}[] 透传；
+// 通道为空时不落键（props 形状与零错误基线一致）。
+describe("Agent Registry - L2 数组口径组件 fieldErrors 通道", () => {
+  const PICKER_ARGS = {
+    title: "选择",
+    options: [
+      { id: "a", label: "A" },
+      { id: "b", label: "B" },
+    ],
+  };
+  const TABLE_ARGS = {
+    title: "表格",
+    columns: [{ key: "name", label: "名称", type: "text" }],
+    rows: [],
+  };
+  const noopCtx = { status: "executing", toolCallId: "call-l2-fe" } as any;
+
+  it("通道为空：fieldErrors 键不落 props（两组件同口径）", () => {
+    const picker = getAgentComponent("ui_option_picker")!.propAdapter!(PICKER_ARGS, noopCtx) as Record<string, any>;
+    const table = getAgentComponent("ui_data_table")!.propAdapter!(TABLE_ARGS, noopCtx) as Record<string, any>;
+    expect("fieldErrors" in picker).toBe(false);
+    expect("fieldErrors" in table).toBe(false);
+  });
+
+  it("通道写入（Record）：转换为数组形态透传（422 就地回显）", () => {
+    formFieldErrors.set("call-l2-fe", { selected: "至少选择一项", "/values/0/name": "第 1 行名称必填" });
+    const picker = getAgentComponent("ui_option_picker")!.propAdapter!(PICKER_ARGS, noopCtx) as Record<string, any>;
+    const table = getAgentComponent("ui_data_table")!.propAdapter!(TABLE_ARGS, noopCtx) as Record<string, any>;
+    expect(picker.fieldErrors).toEqual([
+      { path: "/selected", message: "至少选择一项" },
+      { path: "/values/0/name", message: "第 1 行名称必填" },
+    ]);
+    expect(table.fieldErrors).toEqual([
+      { path: "/selected", message: "至少选择一项" },
+      { path: "/values/0/name", message: "第 1 行名称必填" },
+    ]);
+    formFieldErrors.delete("call-l2-fe");
+    // 清理后不落键（响应式通道生命周期：终态 clear）
+    const pickerAfter = getAgentComponent("ui_option_picker")!.propAdapter!(PICKER_ARGS, noopCtx) as Record<string, any>;
+    expect("fieldErrors" in pickerAfter).toBe(false);
+  });
+});

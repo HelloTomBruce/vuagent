@@ -15,6 +15,66 @@
 
 import { reactive } from "vue";
 
+export interface EnvelopeFieldErrorItem {
+  path: string;
+  message: string;
+}
+
+const UNSAFE_KEYS = /^(?:__proto__|constructor|prototype)$/;
+
+/**
+ * 将服务端 422 返回的 fieldErrors（Array<{path,message}> 或 Record<string,string>）
+ * 统一归一为表单组件所需的字段键值映射 Record<string, string>（根路径 / 映射为 _root）。
+ */
+export function toFieldErrorRecord(raw: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (Array.isArray(raw)) {
+    for (const item of raw) {
+      if (!item || typeof item !== "object") continue;
+      const rec = item as { path?: unknown; message?: unknown };
+      if (typeof rec.message !== "string" || !rec.message) continue;
+      const rawPath = typeof rec.path === "string" ? rec.path.trim() : "";
+      const key = rawPath.replace(/^\/+/, "") || "_root";
+      if (UNSAFE_KEYS.test(key)) continue;
+      out[key] = out[key] ? `${out[key]}；${rec.message}` : rec.message;
+    }
+    return out;
+  }
+  if (raw && typeof raw === "object") {
+    for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+      if (UNSAFE_KEYS.test(key)) continue;
+      if (typeof value === "string" && value) out[key] = value;
+    }
+  }
+  return out;
+}
+
+/**
+ * 将 fieldErrors 归一为 EnvelopeFieldErrorItem[]（供 VaOptionPicker / VaDataTable 等数组口径组件消费）。
+ */
+export function toFieldErrorArray(raw: unknown): EnvelopeFieldErrorItem[] {
+  if (Array.isArray(raw)) {
+    return raw
+      .filter(
+        (item): item is EnvelopeFieldErrorItem =>
+          Boolean(item) &&
+          typeof item === "object" &&
+          typeof (item as EnvelopeFieldErrorItem).path === "string" &&
+          typeof (item as EnvelopeFieldErrorItem).message === "string"
+      )
+      .map((item) => ({ path: item.path || "/", message: item.message }));
+  }
+  if (raw && typeof raw === "object") {
+    return Object.entries(raw as Record<string, unknown>)
+      .filter(([key, value]) => !UNSAFE_KEYS.test(key) && typeof value === "string" && Boolean(value))
+      .map(([key, value]) => ({
+        path: key === "_root" ? "/" : key.startsWith("/") ? key : `/${key}`,
+        message: value as string,
+      }));
+  }
+  return [];
+}
+
 export const formFieldErrors = reactive(new Map<string, Record<string, string>>());
 
 export function setFormFieldErrors(toolCallId: string, fieldErrors: Record<string, string>): void {

@@ -431,16 +431,18 @@ export async function* executeToolCallStep(
         timeoutMs: approvalTimeoutMs,
       };
 
-      // 评审 R-2 修复（表单卡历史恢复）：与审批路径对称，把表单卡推入持久化
-      // 卡片集合——否则表单卡只能靠活流 suspended 事件重建，刷新/事件缓冲裁剪
-      // 后从会话里消失（跨会话收件箱还挂着「待填写」但消息流内无卡可填）。
-      // 复用 ui 卡通道（type:"ui" + component:"ui_form"），Console 历史映射归一
-      // 为 form 卡渲染；status 由 updateSessionCards 在唤醒时回写。
+      // 表单/交互卡历史恢复（L2 全家族 + L3 协作）：记录真实 component 与 interactionLevel，
+      // 刷新/事件缓冲裁剪后可按原组件类型恢复，唤醒时原位更新为终态。
+      // L3 协作（ui_agent_plan collaborative:true）同样落卡：turn.plan 只承载 steps
+      // 列表，不承载协作挂起态（actionId/确认/放弃出口）——不落卡则刷新后
+      // 协作交互永久丢失（挂起可达 180s，刷新是高频操作）。
+      // 纯展示（collaborative !== true）不进本分支，turn.plan 通道不受影响。
       accumulatedCards.push({
         id: `ui-${call.id}`,
         type: "ui",
         data: {
-          component: "ui_form",
+          component: call.name,
+          interactionLevel: formInteraction.level,
           props: parsedArgs,
           actionId: call.id,
           status: "pending",
@@ -735,18 +737,17 @@ function finalizeAndEmit(
     });
   }
 
-  // ui_* 契约工具：持久化通用 {component, props} 载荷，前端 CardRenderer 动态分发
-  // （审批卡由 HITL 流负责、agent_plan 由 turn.plan 负责此处不重复落卡）
+  // ui_* 契约工具：持久化通用 {component, props} 载荷，前端 CardRenderer 动态分发。
+  // 「审批卡由 HITL 流负责、非协作 agent_plan 由 turn.plan 负责」仅约束【新增落卡】；
+  // 挂起阶段已落的 pending 卡（L2 全家族 + L3 协作 ui_agent_plan）一律【原位更新】
+  // 为终态（status/props/actionId），不因组件排除而遗留永远 pending 的卡。
   const renderResult =
     !isError && executionResult && typeof executionResult === "object"
       ? (executionResult as { rendered?: boolean; component?: string; props?: Record<string, unknown> })
       : null;
-  if (
-    renderResult?.rendered &&
-    typeof renderResult.component === "string" &&
-    renderResult.component !== "ui_approval_card" &&
-    renderResult.component !== "ui_agent_plan"
-  ) {
+  /** 纯展示 UI 工具已产出业务卡（双卡治理：移除伴生调用链卡的判定） */
+  let businessCardRendered = false;
+  if (renderResult?.rendered && typeof renderResult.component === "string") {
     const payloadCard = {
       id: `ui-${call.id}`,
       type: "ui",
@@ -756,24 +757,45 @@ function finalizeAndEmit(
         contentOffset: getContentLength(),
       },
     };
-    // ui_form（评审 R-2）：挂起阶段已落 pending 卡（表单卡历史恢复）——完成后
-    // **原位更新**为已提交形态（values/status/actionId 供回写与归一），不追加重复卡
-    const pendingIdx = accumulatedCards.findIndex(
-      (c) => c.id === payloadCard.id && c.data?.component === "ui_form",
-    );
+    const pendingIdx = accumulatedCards.findIndex((c) => c.id === payloadCard.id);
     if (pendingIdx >= 0) {
+      const existingData = accumulatedCards[pendingIdx]?.data || {};
+      const settledStatus =
+        renderResult.props?.status === "cancelled"
+          ? "cancelled"
+          : renderResult.props?.status === "timeout"
+            ? "timeout"
+            : "done";
       accumulatedCards[pendingIdx] = {
         ...payloadCard,
         data: {
+          ...existingData,
           ...payloadCard.data,
           props: renderResult.props || {},
-          status: "submitted",
+          status: settledStatus,
           actionId: call.id,
         },
       };
-    } else {
+    } else if (
+      renderResult.component !== "ui_approval_card" &&
+      renderResult.component !== "ui_agent_plan"
+    ) {
+      // 非挂起结果照旧落通用 ui 卡（approval/非协作 plan 由各自专用通道渲染）
       accumulatedCards.push(payloadCard);
+      businessCardRendered = true;
     }
+  }
+
+  // 双卡治理（已拍板方案 A，与前端 reducer.applyUiComponentResult 同口径）：
+  // 纯展示 UI 工具（无 interaction 声明）成功产出业务卡后，移除伴生的技术向调用链卡
+  // （`{component, rendered, props}` 回执对用户无信息量）。L1/L2/L3 交互工具保留
+  // call 卡作审计轨迹（时长/信封摘要可追溯）；失败路径无业务卡，call 卡保留报错。
+  if (
+    businessCardRendered &&
+    deps.toolRegistry.get(call.name)?.interaction === undefined
+  ) {
+    const idx = accumulatedCards.findIndex((c) => c.id === callCard.id);
+    if (idx >= 0) accumulatedCards.splice(idx, 1);
   }
 
   // 结果消息（Phase C 按 call 序归位）

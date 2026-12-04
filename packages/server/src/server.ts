@@ -289,6 +289,7 @@ export const defaultSceneComponents: UIComponentDefinition[] = [
     name: "ui_deploy_status",
     title: "微服务部署与巡检卡片",
     description: "渲染微服务部署进展与健康巡检的专用可视化卡片",
+    catalogSummary: "用于展示微服务部署状态、健康指标与端点列表",
     schema: Type.Object({
       serviceName: Type.String({ description: "服务名称，例如 auth-service" }),
       environment: Type.Union([
@@ -1744,14 +1745,15 @@ export function createHarnessServer(options: ServerOptions = {}) {
             card.data.reason = (response.note as string | undefined) || (response.reason as string | undefined);
             modified = true;
           }
-          // TASK-092（评审 R-2 表单卡持久化回写）：ui_form 卡（ui 通道）唤醒后
-          // 收口为 done——历史恢复时表单卡呈已提交态而非永远 pending
+          // L2/L3 交互卡持久化回写：唤醒后收敛为 done/cancelled，兼容旧库无 interactionLevel 的 ui_form 卡
           if (
             card.type === "ui" &&
-            card.data?.component === "ui_form" &&
-            card.data?.actionId === actionId
+            card.data?.actionId === actionId &&
+            (card.data?.interactionLevel === "L2" ||
+              card.data?.interactionLevel === "L3" ||
+              card.data?.component === "ui_form")
           ) {
-            card.data.status = "done";
+            card.data.status = envelope.kind === "cancel" ? "cancelled" : "done";
             modified = true;
           }
         }

@@ -29,7 +29,7 @@ import {
 } from "./l2-result-schema.js";
 import VaOptionPicker from "../components/option-picker/VaOptionPicker.vue";
 import VaDataTable from "../components/data-table/VaDataTable.vue";
-import { formFieldErrors } from "./form-errors.js";
+import { formFieldErrors, toFieldErrorArray } from "./form-errors.js";
 import { getPlanStepsMirror, setPlanStepsMirror, clearPlanStepsMirror } from "./plan-steps-mirror.js";
 import CardSkeleton from "./skeletons/CardSkeleton.vue";
 import CodeSkeleton from "./skeletons/CodeSkeleton.vue";
@@ -243,7 +243,9 @@ export function setupDefaultAgentRegistry(): void {
       const base = {
         title: asString(args.title) ?? "任务执行计划",
         steps: sanitizePlanSteps(getPlanStepsMirror(ctx.toolCallId) ?? args.steps),
-        editable: asBoolean(args.editable) ?? false,
+        // 编辑入口仅挂起态透出：确认/放弃/超时（done/cancelled/timeout）后计划
+        // 只读——否则「添加步骤」输入框在终态残留可输入（真机回归发现）。
+        editable: ctx.status === "executing" ? (asBoolean(args.editable) ?? false) : false,
       };
       // 缺省形态（模型未显式 collaborative=true 或非挂起态）：
       // 不透出任何协作 prop——视觉/行为与既有渲染零变化。
@@ -491,6 +493,12 @@ export function setupDefaultAgentRegistry(): void {
         multiple: args.multiple === true,
         submitLabel: asString(args.submitLabel) ?? "确认选择",
         disabled: ctx.status !== "executing",
+        // server 422 fieldErrors 就地回显（§4.2 重填闭环）：本组件消费数组形态
+        // {path,message}[]——form-errors 通道为 Record，这里按组件口径转换；
+        // 通道为空时不落键（props 形状与零错误回归基线一致）
+        ...(formFieldErrors.has(ctx.toolCallId)
+          ? { fieldErrors: toFieldErrorArray(formFieldErrors.get(ctx.toolCallId)) }
+          : {}),
         onSubmit: async (selected: string[]) => {
           if (ctx.status !== "executing" || !ctx.onSubmitAction) return;
           await ctx.onSubmitAction({ kind: "submit", values: { selected }, meta: {} });
@@ -571,6 +579,11 @@ export function setupDefaultAgentRegistry(): void {
         maxRows: typeof args.maxRows === "number" ? args.maxRows : 50,
         submitLabel: asString(args.submitLabel) ?? "提交",
         disabled: ctx.status !== "executing",
+        // server 422 fieldErrors 就地回显（§4.2 重填闭环，行级定位）：
+        // 数组形态转换同 ui_option_picker（通道空时不落键）
+        ...(formFieldErrors.has(ctx.toolCallId)
+          ? { fieldErrors: toFieldErrorArray(formFieldErrors.get(ctx.toolCallId)) }
+          : {}),
         onSubmit: async (values: Record<string, unknown>[]) => {
           if (ctx.status !== "executing" || !ctx.onSubmitAction) return;
           await ctx.onSubmitAction({ kind: "submit", values: { values }, meta: {} });
