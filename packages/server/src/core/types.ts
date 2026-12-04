@@ -86,6 +86,11 @@ export interface HarnessTool<T = Record<string, unknown>> {
   /** 是否支持在 deferredLoading 模式下延迟加载（缺省 false） */
   deferrable?: boolean;
   /**
+   * 目录摘要（可选）：延迟加载目录（deferred tools block）的一句话触发条件。
+   * 未提供时 buildDeferredToolsBlock 回退取 description 首行（截断 120 字符）。
+   */
+  catalogSummary?: string;
+  /**
    * 交互能力声明（TASK-088 协议 / TASK-089 server 透传，可选）：
    * 声明后该工具的挂起回传按信封契约（parseUIActionPayload）解析，
    * 工具结果走「语义摘要 + JSON 附录」双层 content；未声明工具的结果消息逐字节不变。

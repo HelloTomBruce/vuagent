@@ -76,7 +76,7 @@ export const UIApprovalCardTool: HarnessTool = {
 export const UIFormTool: HarnessTool = {
   name: "ui_form",
   description:
-    "需要用户补充结构化信息（参数、配置、凭证）时调用：渲染表单并挂起等待填写提交",
+    "需要用户补充结构化信息（参数、配置、凭证）时调用：渲染表单并挂起等待填写提交。批量行数据采集优先 ui_data_table、多步骤向导优先 ui_wizard",
   parameters: FormToolSchema,
   riskLevel: "low",
   requiresApproval: false,
@@ -106,7 +106,10 @@ export const UICodeDiffTool: HarnessTool = {
   requiresApproval: false,
   writesWorkspace: false,
   category: "ui",
-  deferrable: false,
+  // fs_edit 成功时引擎已自动投影 diff 卡——常规编码场景本工具属冗余 Schema，
+  // 转可延迟（决策 B 终态：延迟加载开启时节省每步系统开销）
+  deferrable: true,
+  catalogSummary: "展示代码或配置文件修改的前后差异对比",
   execute: async (ctx) => {
     return {
       rendered: true,
@@ -125,6 +128,7 @@ export const UIMetricChartTool: HarnessTool = {
   writesWorkspace: false,
   category: "ui",
   deferrable: true,
+  catalogSummary: "展示业务统计指标、耗时监控或趋势图表",
   execute: async (ctx) => {
     return {
       rendered: true,
@@ -174,6 +178,7 @@ export const UIFileTreeTool: HarnessTool = {
   writesWorkspace: false,
   category: "ui",
   deferrable: true,
+  catalogSummary: "展示工作区代码目录树或变更文件结构",
   execute: async (ctx) => {
     return {
       rendered: true,
@@ -192,6 +197,7 @@ export const UITrajectoryTool: HarnessTool = {
   writesWorkspace: false,
   category: "ui",
   deferrable: true,
+  catalogSummary: "展示多泳道时序台账与事件流水线",
   execute: async (ctx) => {
     return {
       rendered: true,
@@ -210,6 +216,7 @@ export const UITaskBoardTool: HarnessTool = {
   writesWorkspace: false, // 纯渲染契约工具，无工作区副作用
   category: "ui",
   deferrable: true,
+  catalogSummary: "把任务拆解、分工与状态流转展示为多列看板",
   execute: async (ctx) => {
     return {
       rendered: true,
@@ -228,6 +235,7 @@ export const UIChangeSummaryTool: HarnessTool = {
   writesWorkspace: false,
   category: "ui",
   deferrable: true,
+  catalogSummary: "一轮工作收尾时展示变更摘要（文件清单、增删行数、耗时与工具调用次数）",
   execute: async (ctx) => {
     return {
       rendered: true,
@@ -246,6 +254,7 @@ export const UICommentThreadTool: HarnessTool = {
   writesWorkspace: false,
   category: "ui",
   deferrable: true,
+  catalogSummary: "展示 agent 起草的评论/评审意见线程",
   execute: async (ctx) => {
     return {
       rendered: true,
@@ -322,6 +331,7 @@ export const UIWizardTool: HarnessTool = {
   writesWorkspace: false,
   category: "ui",
   deferrable: true,
+  catalogSummary: "分步采集较多结构化信息（配置向导 / 多环节设置），一次提交全部步骤值",
   interaction: {
     level: "L2",
     timeoutMeaning: "cancel",
@@ -350,6 +360,7 @@ export const UIDataTableTool: HarnessTool = {
   writesWorkspace: false,
   category: "ui",
   deferrable: true,
+  catalogSummary: "批量采集结构化行数据（名单 / 映射表 / 配置项清单），可增删行表格",
   interaction: {
     level: "L2",
     timeoutMeaning: "cancel",

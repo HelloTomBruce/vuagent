@@ -54,7 +54,7 @@ AI agent 产品缺的不是又一个聊天壳，而是完整的**运行时操作
 | [@vuagent/server](./packages/server/README.md) | 执行层 | 自研 Agent Harness：执行与 HTTP 连接解耦（断线重连/多端订阅）、权限交集 + deny-wins 审批、token 口径上下文压缩、诚实崩溃恢复、供应商 1:N 模型分层 |
 | [@vuagent/ui](./packages/ui/README.md) | 界面层 | 87 个组件 + Agent Runtime 子系统（流式状态机 / 渲染分发器 / 交互信封回传），npm 整包与 shadcn-vue 单文件拷贝双通道分发 |
 
-**一次对话的数据流**：宿主应用经 ui 的流式状态机发起请求 → server 的 ReAct 循环驱动模型与工具，执行过程以 `HarnessStreamEvent`（18 事件）经 SSE 推送 → ui 的渲染分发器把事件收敛为「文本块 + 组件块」混排流渐进渲染；高风险工具挂起等待审批，表单（ui_form）与协作计划（ui_agent_plan `collaborative`）挂起等待人工输入，用户的决策与值以统一交互信封（`submit` / `cancel` / `patch`）经 `/api/action` 回传唤醒执行链路。链路上的每一个字段都出自 protocol——三端永远对着同一份 Schema 说话。
+**一次对话的数据流**：宿主应用经 ui 的流式状态机发起请求 → server 的 ReAct 循环驱动模型与工具，执行过程以 `HarnessStreamEvent`（18 事件）经 SSE 推送 → ui 的渲染分发器把事件收敛为「文本块 + 组件块」混排流渐进渲染；高风险工具挂起等待审批，L2 交互家族（表单 / 选项拍板 / 向导 / 表格）与协作计划（ui_agent_plan `collaborative`）挂起等待人工输入（挂起卡按真实组件落库，刷新/恢复后原样续作），用户的决策与值以统一交互信封（`submit` / `cancel` / `patch`）经 `/api/action` 回传唤醒执行链路。链路上的每一个字段都出自 protocol——三端永远对着同一份 Schema 说话。
 
 [`apps/playground`](./apps/playground) 有两个身份：
 

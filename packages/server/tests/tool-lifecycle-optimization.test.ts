@@ -371,7 +371,7 @@ describe("WP3 & 决策项：延迟加载、场景 Profile、只读隐藏与轮�
     expect(toolNames).not.toContain("bash_run");
   });
 
-  it("disabledTools 屏蔽全部 ui_* 工具时同时省略 UI 交互说明块，强行调用触发策略禁用报错", async () => {
+  it("disabledTools 屏蔽全部 ui_* 工具：块按 hasL1 裁剪（bash 审批可见仅保留基础两行），强行调用触发策略禁用报错", async () => {
     const { ws, session, mockDriver, loop } = await createTestHarness();
     mockDriver.setScript({
       steps: [
@@ -403,8 +403,14 @@ describe("WP3 & 决策项：延迟加载、场景 Profile、只读隐藏与轮�
     expect(toolNames).not.toContain("ui_form");
     expect(toolNames).not.toContain("ui_metric_chart");
 
+    // Phase 3.3 hasL1 口径：bash_run（requiresApproval）可见 → 保留基础两行
+    // （数据非指令 + cancel 合法性），L2 secret 句与 L3 协作句按级别裁掉。
+    // 旧断言「整块省略」基于块=UI 工具专属说明的旧设计，已被 §3.3 取代。
     const sysPrompt = String(mockDriver.requests[0]?.messages?.[0]?.content ?? "");
-    expect(sysPrompt).not.toContain("## UI 交互结果说明");
+    expect(sysPrompt).toContain("## UI 交互结果说明");
+    expect(sysPrompt).toContain("合法的用户意图");
+    expect(sysPrompt).not.toContain("敏感值");
+    expect(sysPrompt).not.toContain("增量编辑不会唤醒你");
 
     const res = events.find((e) => e.type === "tool_call_result") as
       | Extract<HarnessStreamEvent, { type: "tool_call_result" }>
@@ -535,5 +541,70 @@ describe("WP3 & 决策项：延迟加载、场景 Profile、只读隐藏与轮�
       (m) => m.role === "tool" && m.name === "mcp__kb__kb_dump"
     );
     expect(msg2?.content).toBe(veryLong);
+  });
+});
+
+
+describe("Phase 3.3：UI 交互说明块按可见级别裁剪（agent-loop 端到端）", () => {
+  it("默认可见集（ui_form=L2）：含 secret 句、无协作句（无 L3 工具）", async () => {
+    const { ws, session, mockDriver, loop } = await createTestHarness();
+    mockDriver.setScript({ steps: [[{ type: "text", text: "ok" }]] });
+    for await (const _ of loop.runTurn({
+      workspaceId: ws.id, sessionId: session.id, prompt: "hi", permission: "auto",
+    })) { /* consume */ }
+    const sysPrompt = String(mockDriver.requests[0]?.messages?.[0]?.content ?? "");
+    expect(sysPrompt).toContain("## UI 交互结果说明");
+    expect(sysPrompt).toContain("敏感值");
+    expect(sysPrompt).toContain("合法的用户意图");
+    expect(sysPrompt).not.toContain("增量编辑不会唤醒你");
+  });
+
+  it("禁用全部交互工具（L0-only）：整块不注入", async () => {
+    const { ws, session, mockDriver, loop } = await createTestHarness();
+    mockDriver.setScript({ steps: [[{ type: "text", text: "ok" }]] });
+    for await (const _ of loop.runTurn({
+      workspaceId: ws.id, sessionId: session.id, prompt: "hi", permission: "auto",
+      disabledTools: ["ui_form", "bash_run"],
+    })) { /* consume */ }
+    const sysPrompt = String(mockDriver.requests[0]?.messages?.[0]?.content ?? "");
+    expect(sysPrompt).not.toContain("## UI 交互结果说明");
+  });
+
+  it("仅 L1 审批工具可见（bash_run）：保留 cancel 合法性、无 secret 与协作句", async () => {
+    const { ws, session, mockDriver, loop } = await createTestHarness();
+    mockDriver.setScript({ steps: [[{ type: "text", text: "ok" }]] });
+    for await (const _ of loop.runTurn({
+      workspaceId: ws.id, sessionId: session.id, prompt: "hi", permission: "auto",
+      disabledTools: ["ui_form"],
+    })) { /* consume */ }
+    const sysPrompt = String(mockDriver.requests[0]?.messages?.[0]?.content ?? "");
+    expect(sysPrompt).toContain("## UI 交互结果说明");
+    expect(sysPrompt).toContain("合法的用户意图");
+    expect(sysPrompt).not.toContain("敏感值");
+    expect(sysPrompt).not.toContain("增量编辑不会唤醒你");
+  });
+
+  it("可见 L3 协作工具：追加协作句（无 L2 时无 secret 句）", async () => {
+    const l3Tool: HarnessTool = {
+      name: "ui_custom_collab",
+      description: "协作工具",
+      parameters: { type: "object", properties: {} },
+      category: "ui",
+      interaction: {
+        level: "L3",
+        timeoutMeaning: "cancel",
+        resultSchema: Type.Object({}),
+      },
+      execute: async () => ({ rendered: true, component: "ui_custom_collab", props: {} }),
+    };
+    const { ws, session, mockDriver, loop } = await createTestHarness({ extraTools: [l3Tool] });
+    mockDriver.setScript({ steps: [[{ type: "text", text: "ok" }]] });
+    for await (const _ of loop.runTurn({
+      workspaceId: ws.id, sessionId: session.id, prompt: "hi", permission: "auto",
+      disabledTools: ["ui_form"],
+    })) { /* consume */ }
+    const sysPrompt = String(mockDriver.requests[0]?.messages?.[0]?.content ?? "");
+    expect(sysPrompt).toContain("增量编辑不会唤醒你");
+    expect(sysPrompt).not.toContain("敏感值");
   });
 });

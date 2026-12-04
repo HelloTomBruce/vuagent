@@ -19,6 +19,12 @@ export interface UIComponentDefinition {
   description: string;
   schema: TSchema;
   /**
+   * 目录摘要（可选）：延迟加载目录（deferred tools block）的一句话触发条件，
+   * 例如「用于展示微服务部署状态、健康指标与端点列表」。未提供时回退取
+   * description 首行（截断至 120 字符）——长领域描述被腰斩时优先补本字段。
+   */
+  catalogSummary?: string;
+  /**
    * 交互能力声明（TASK-088，可选）：缺省视为 L0 纯展示。
    * L1 决策 / L2 表单 / L3 协作的回传契约见 interaction.ts 与设计文档
    * docs/design/ui-llm-interaction-contract.md §2。

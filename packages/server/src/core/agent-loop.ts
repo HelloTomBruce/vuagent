@@ -494,6 +494,16 @@ export class AgentLoop {
     const hasVisibleUiTools = visibleCandidates.some(
       (t) => t.category === "ui" || t.name.startsWith("ui_")
     );
+    // Phase 3.3：按本轮可见交互级别裁剪 UI 交互说明块——
+    // hasL1 覆盖 ui_approval_card 与任意 requiresApproval 工具（审批语义不只在 UI 工具）；
+    // 延迟工具仍在 visibleCandidates 内（目录可见即计入，激活后语义不漂移）。
+    const uiInteractionCapabilities = {
+      hasL1: visibleCandidates.some(
+        (t) => t.interaction?.level === "L1" || t.requiresApproval === true
+      ),
+      hasL2: visibleCandidates.some((t) => t.interaction?.level === "L2"),
+      hasL3: visibleCandidates.some((t) => t.interaction?.level === "L3"),
+    };
 
     messages.push({
       role: "system",
@@ -504,7 +514,11 @@ export class AgentLoop {
         skillCatalog,
         references: referencesResolved,
         deferredTools: shouldDeferTools
-          ? deferrableCandidates.map((t) => ({ name: t.name, description: t.description }))
+          ? deferrableCandidates.map((t) => ({
+              name: t.name,
+              description: t.description,
+              ...(t.catalogSummary ? { catalogSummary: t.catalogSummary } : {}),
+            }))
           : [],
         promptConfig: {
           customInstructions: promptCfg.customInstructions as string,
@@ -514,7 +528,10 @@ export class AgentLoop {
           // 上下文自管教学块与工具可见性同源：harness 模式工具隐藏、教学块不注入
           contextManagementMode:
             contextManagementMode === "harness" ? undefined : contextManagementMode,
-          includeUiInteractionBlock: hasVisibleUiTools,
+          // hasL1 兜底：UI 工具全关但 requiresApproval 工具可见（纯审批场景）时
+          // 仍注入 cancel 合法性指引——方案 §3.3 口径，不能被旧门控吞掉
+          includeUiInteractionBlock: hasVisibleUiTools || uiInteractionCapabilities.hasL1,
+          uiInteractionCapabilities,
         },
       }),
     });

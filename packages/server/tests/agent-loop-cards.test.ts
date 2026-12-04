@@ -67,7 +67,7 @@ describe("AgentLoop 工具卡片持久化（TASK-006）", () => {
     return events;
   }
 
-  it("ui_* 契约工具结果持久化为 ui 通用卡 + toolcall 卡（含 contentOffset）", async () => {
+  it("ui_* 纯展示工具只持久化业务卡（双卡治理：调用链卡抑制）", async () => {
     const { ws, session, toolRegistry, mockDriver, loop, sessionRepo } =
       await setup();
 
@@ -109,17 +109,10 @@ describe("AgentLoop 工具卡片持久化（TASK-006）", () => {
     const turn = detail!.turns[detail!.turns.length - 1];
     const cards = turn.cards ?? [];
 
-    const toolcallCard = must(cards.find((c: any) => c.id === "call-call-chart-1"));
+    // 决策 A：纯展示 UI 工具成功出业务卡后，技术向调用链卡不再持久化
+    expect(cards.some((c: any) => c.id === "call-call-chart-1")).toBe(false);
+
     const uiCard = must(cards.find((c: any) => c.id === "ui-call-chart-1"));
-
-    expect(toolcallCard).toBeDefined();
-    expect(toolcallCard.type).toBe("toolcall");
-    expect(toolcallCard.data.status).toBe("done");
-    expect(toolcallCard.data.toolName).toBe("ui_metric_chart");
-    expect(typeof toolcallCard.data.contentOffset).toBe("number");
-    expect(toolcallCard.data.contentOffset).toBeGreaterThan(0);
-    expect(typeof toolcallCard.data.duration).toBe("number");
-
     expect(uiCard).toBeDefined();
     expect(uiCard.type).toBe("ui");
     expect(uiCard.data.component).toBe("ui_metric_chart");

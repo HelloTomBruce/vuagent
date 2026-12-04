@@ -74,8 +74,12 @@ pnpm --filter @vuagent/server verify:redis redis://127.0.0.1:6379  # Redis 形�
 交互回传统一走 **UIActionEnvelope 信封**（protocol `interaction.ts`）：`submit`（审批决策 / 表单值）/ `cancel`（用户放弃——非 Error 语义唤醒，模型明确「放弃≠失败」不重试轰炸）/ `patch`（L3 协作增量，服务端暂存不唤醒）。三条挂起链路：
 
 - **L1 审批**（高风险工具 / ui_approval_card）：批准放行执行，驳回/超时以非错误信封摘要进模型上下文（`isError=false`，不诱导重试）；
-- **L2 表单**（ui_form）：无审批挂起，值经 resultSchema 边界校验（失败 422 + fieldErrors 由前端就地回显重填，不唤醒）；secret 字段剥离入 secret store，模型只见 `{ref, masked}` 占位；校验通过以「语义摘要 + JSON 附录」双层消息进上下文（enum 回映 label、secret 打码、默认值与用户修改分别标注）；
+- **L2 交互采集**（ui_form / ui_option_picker / ui_wizard / ui_data_table）：无审批挂起，值经派生 resultSchema 边界校验（失败 422 + fieldErrors 由前端就地回显重填，不唤醒）；ui_form 的 secret 字段剥离入 secret store，模型只见 `{ref, masked}` 占位；校验通过以「语义摘要 + JSON 附录」双层消息进上下文（enum 回映 label、secret 打码、默认值与用户修改分别标注）；
 - **L3 协作计划**（ui_agent_plan `collaborative: true`，缺省纯展示不变）：patch 增量编辑服务端暂存（不唤醒、不落账），显式确认/取消/超时才唤醒，落账为合并值信封。
+
+挂起期间执行器落 **pending 交互卡**（真实组件名 + `interactionLevel`，与唤醒载荷同 id），完成后**原位收敛**为 done / cancelled / timeout——刷新页面、事件缓冲裁剪或崩溃恢复后，交互卡按原组件恢复且全生命周期不重复落卡；L3 协作挂起同样落卡（`turn.plan` 只承载步骤列表，确认/放弃出口必须随卡恢复）。历史旧库中硬编码为 `ui_form` 的挂起卡读取时兼容归一（真实组件名已丢失，按表单渲染）。
+
+**一事一卡**：纯展示 UI 工具（无 `interaction` 声明）成功产出业务卡后，伴生的技术向调用链卡不再持久化（前端 reducer 同口径移除，两端一致）；L1/L2/L3 交互工具保留调用链卡作审计轨迹（时长/信封摘要可追溯），执行失败保留报错详情。
 
 决策落账与重放幂等：同 actionId 同体重放返回 `200 delivered:false`（不重复处理），异体重放 422 `ACTION_PAYLOAD_MISMATCH`。决策持久化随存储形态：Redis 外置（24h TTL）、SQLite `decisions` 表（行永驻，`created_at` 备清理策略）；单机内存形态不注入，送达后重放维持诚实 404。
 
@@ -84,6 +88,7 @@ pnpm --filter @vuagent/server verify:redis redis://127.0.0.1:6379  # Redis 形�
 - 预算以 token 为口径（tokenizer 计数）：自动滑动窗口保留最近轮次 + 摘要折叠更早历史。按轮次保留不可控——轮次间的 token 差异可达两个数量级；
 - 手动压缩注入摘要占位消息，被折叠轮次彻底退出上下文；历史重建按逐轮 checkpoint 快照回放**本提问之后**的消息，避免逐轮全量重放导致内容成倍重复；
 - 单条工具结果超长截断分两层：**喂回时即时剪枝**（超 `execution.maxToolResultChars` 按 head+tail 剪枝进上下文，`TOOL_RESULT_PRUNED` info 事件可 grep）与压缩期历史截断互补；`usage` 事件按「系统提示 / 历史 / 工具」三段下发水位估算，前端上下文仪表直接消费。
+- **提示词按需注入**：UI 交互说明块按本轮可见交互级别裁剪（`hasL1/hasL2/hasL3`——仅 L0 展示工具可见时整块省略；L2 才注入 secret 占位句、L3 才注入协作增量句；`hasL1` 覆盖 ui_approval_card 与任意 requiresApproval 工具，口径与挂起仲裁同源）。延迟工具目录（deferred tools block）摘要优先取工具的 `catalogSummary`（一句话触发条件），未声明时回退 description 首行、截断 120 字符——`UIComponentDefinition` 与 `HarnessTool` 均支持该可选字段。
 
 ### 检索增强：技能与外部知识源
 
