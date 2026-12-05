@@ -1,5 +1,37 @@
 # @vuagent/console
 
+## 0.13.0
+
+### Minor Changes
+
+- 12f3f0a: feat(ui,console): 排队列表新增「立即发送」——中止当前运行并立即下发该条
+  
+  VaQueueDock 原有 Zap 按钮是插队语义(移到队首等 run 结束),但 aria-label 写作
+  「立即发送第 N 条」,语义拧巴易误导。本次:
+  
+  - ui:归正插队按钮的 aria/title(明确「不打断当前运行」);新增 danger 变体的
+    「立即发送」按钮(`sendImmediately` 事件,Send 图标,hover 用 `--va-danger`
+    + `color-mix` 10%,对齐 va-act--danger 惯例)
+  - console:`onQueueSendImmediately` 编排——空闲时等同直发;运行中把目标项插回
+    队首后 `stopExecution()`,下发复用既有 isRunning 结束沿 watch(队首=目标项
+    自动发出),不手动补发以规避微任务竞态双发;服务端中止失败时降级为插队语义
+    并 toast 说明
+
+### Patch Changes
+
+- dfce342: fix(console): 流式输出中点「新建会话」后输入框无法输入
+  
+  `isRunning` 曾是「当前正查看会话」的手工镜像 ref,进入查看态的三个入口中
+  `startNewChat()` 漏同步——上一会话流式期间点「新建会话」,残留的
+  `isRunning=true` 使欢迎页 Composer 被整体禁用无法输入;且后台流结束时镜像仅在
+  「目标=当前查看」时复位(此时 activeSessionId 已置空),永不复位,输入框锁死
+  直到手动切回某个会话。连带影响:handleSend 误入队、「压缩当前会话」菜单误禁用。
+  
+  根治:删除镜像 ref,`isRunning` 改为从 `sessionRunningMap + activeSessionId`
+  computed 派生(registry 单一事实源),切换会话/新建会话/后台流收尾均自动跟随,
+  消灭「多入口镜像失同步」这一类问题;一并移除零读消费者的 `activeAbortController`
+  镜像(useTurnAbort 的 onStopped 回写钩子随之删除)。
+
 ## 0.12.1
 
 ### Patch Changes

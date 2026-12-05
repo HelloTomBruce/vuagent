@@ -1,6 +1,6 @@
 {
   "name": "@vuagent/console",
-  "version": "0.12.1",
+  "version": "0.13.0",
   "description": "Vuagent Console — the web console for a Vuagent harness server (static bundle consumed by @vuagent/cli)",
   "type": "module",
   "license": "MIT",
