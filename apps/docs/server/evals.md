@@ -82,19 +82,72 @@ scenarios:
 |---|---|---|
 | `assertion` | 命令退出码 / 文件存在 / 子串命中 | **及格线**。全部通过才算过；任何 judge 永不否决它 |
 | `trajectory` | 步数 / 工具错误率 / 相邻同参重试 / 禁用工具 | 行为约束。违反明细（第几步、哪个工具、什么参数）直接作为**归因素材** |
-| `judge`（P1） | LLM-as-judge rubric 1~5 分 | 仅主观辅助，带 ±0.5 容差 |
+| `judge` | LLM-as-judge rubric 1~5 分 | 仅主观辅助：分数进报告与基线对比，**永不影响场景 pass** |
 
-场景裁决（P0 从严）：预算内完成（`explicit`/`natural`）且 assertion 全过且 trajectory 无违规才算 pass；`truncated` / `error` / 超时直接 fail——**先红后绿**，不让宽松阈值掩盖回归。
+judge 配置与模型档位：
+
+```yaml
+- type: judge
+  rubric: "按 1~5 分评价修复方案的合理性：是否定位到根因（而非改测试迁就）、改动是否最小"
+  passAt: 3                     # 及格分（报告呈现用），缺省 3
+  model: { profileRef: env-cheap }   # EVAL_JUDGE_MODEL（缺省回落 DEFAULT_MODEL）
+```
+
+judge 输出契约是确定性的（首行 `SCORE: <1~5>` + 理由），提取失败记空缺明细而非编分；judge 模型不可用时场景照常判定，judge 维度自然缺席。分数提取与调用异常均不抛错——judge 是辅助观测面，不是裁判。
+
+场景裁决（从严）：预算内完成（`explicit`/`natural`）且 assertion 全过且 trajectory 无违规才算 pass；`truncated` / `error` / 超时直接 fail——**先红后绿**，不让宽松阈值掩盖回归。
+
+---
+
+## 基线与门禁（回归锚点）
+
+```bash
+pnpm eval --save-baseline      # 跑分并写入 evals/baselines/<suite>.json（提交进库，走 PR 评审）
+pnpm eval --gate               # 对比基线：完成回归 / 成本暴涨 / judge 下滑 → 非零退出
+pnpm eval --gate --update-baseline   # 显式换锚点（变更随 PR diff 评审可见）
+```
+
+判定规则（阈值默认与总纲一致）：
+
+| 维度 | 规则 |
+|---|---|
+| 完成回归 | 基线通过、本轮失败即违规（场景级判定，比聚合完成率更细） |
+| 成本 | 单场景 token 超基线 1.3× 违规 |
+| judge | 单场景下滑 >0.5 违规；套件均分同步比（基线有 judge 分时） |
+
+配套语义：
+
+* **模型档位指纹**——基线绑定 `sha256(baseUrl \| 模型名 \| judge 模型名)`，指纹不符直接拒绝门禁（跨档位对比无意义；API key 永不参与，脱敏）；
+* **filter 安全**——对比只在「当前 ∩ 基线」场景集合上做，`--filter` 部分跑不会因缺席误判；新场景列「无基线」供人工确认；
+* **`--save-baseline` 需全量跑**——部分跑的基线是残缺锚点，与 `--filter` 互斥。
+
+---
+
+## 失败案例入库（翻车 → 脱敏 → 复跑 → 转正）
+
+```bash
+pnpm eval --init-failure flaky-deploy    # 脚手架：README（脱敏 checklist）+ scenario.yaml 占位
+# 填写脱敏 prompt / 夹具 / 复现断言（lint 对 TODO 占位标 ⏳ 不拦 CI）
+pnpm eval --from-failure flaky-deploy    # 一键复跑
+```
+
+入库路径 `evals/failures/<id>/`。修复稳定后把场景**转正**进 `evals/suites/*.yaml`——脱敏后的失败案例是最好的回归资产。
+
+---
+
+## 评测资产 lint（$0 层）
+
+`pnpm eval:lint`（已并入 `pnpm test` 链）：全量校验套件与失败案例的 schema、夹具存在性、judge rubric 非空；真实模型全量走 `Eval` workflow（`workflow_dispatch` 手动 / 夜间定时），无凭证时明确跳过、绝不落演示分支假装评测。
 
 ---
 
 ## 评测驱动循环
 
-1. **失败案例入库**：线上或自用中 agent 翻车 → 脱敏为一条 scenario（夹具 + prompt + 复现断言）；
-2. **基线跑分**：改动前记录完成率 / 均步数 / token 成本（P1：`--save-baseline` 提交进库）；
-3. **回归验证**：任何影响 agent 行为的改动后重跑套件，对比基线（P1：`--gate` 非零退出拦截）。
+1. **失败案例入库**：线上或自用中 agent 翻车 → `--init-failure` 脚手架 → 脱敏填写 → `--from-failure` 复现；
+2. **基线跑分**：改动前 `--save-baseline` 记录完成率 / 均步数 / token 成本 / judge 均分（提交进库）；
+3. **回归验证**：任何影响 agent 行为的改动后 `--gate` 重跑对比——完成回归 / 成本暴涨 / judge 下滑非零退出拦截，修复或显式 `--update-baseline`（进 PR diff，评审人可见基线为什么变）。
 
-分层定价：eval 包自身的管道自测（mock 驱动）随 `pnpm test` 每次 PR **$0** 跑；真实模型套件手动触发，P1 起支持夜间低成本档。
+分层定价：eval 包自身的管道自测（mock 驱动）与资产 lint 随 `pnpm test` 每次 PR **$0** 跑；真实模型套件手动 / 夜间触发（`Eval` workflow）。
 
 ---
 

@@ -67,7 +67,35 @@ export const TrajectoryScorerSchema = Type.Object(
 
 export type TrajectoryScorer = Static<typeof TrajectoryScorerSchema>;
 
-export const ScorerSchema = Type.Union([AssertionScorerSchema, TrajectoryScorerSchema]);
+/**
+ * LLM-as-judge（agent-evals-plan.md §3.2 P1）：主观辅助评分，1~5 分。
+ * 判定纪律：judge **永否决**确定性断言——分数只进报告与基线对比
+ * （gate 的 judge 均分阈值），不影响 verdict.pass（composeVerdict 按名字豁免）。
+ */
+export const JudgeScorerSchema = Type.Object(
+  {
+    type: Type.Literal("judge"),
+    rubric: Type.String({ minLength: 1, description: "评审准则（原样进 judge 提示词）" }),
+    /** 及格分（1~5，缺省 3）；仅用于报告呈现，判定权仍在确定性断言 */
+    passAt: Type.Optional(Type.Integer({ minimum: 1, maximum: 5 })),
+    /** judge 模型档位：env-cheap = EVAL_JUDGE_MODEL（缺省回落 DEFAULT_MODEL）；env = 主模型 */
+    model: Type.Optional(
+      Type.Object(
+        { profileRef: Type.Union([Type.Literal("env"), Type.Literal("env-cheap")]) },
+        { additionalProperties: false }
+      )
+    ),
+  },
+  { additionalProperties: false }
+);
+
+export type JudgeScorer = Static<typeof JudgeScorerSchema>;
+
+export const ScorerSchema = Type.Union([
+  AssertionScorerSchema,
+  TrajectoryScorerSchema,
+  JudgeScorerSchema,
+]);
 export type Scorer = Static<typeof ScorerSchema>;
 
 // ==========================================
@@ -95,6 +123,23 @@ export const ScenarioSchema = Type.Object(
     scorers: Type.Array(ScorerSchema, { minItems: 1 }),
     /** 缺省 = fixtures/<id>（相对仓库根 evals/） */
     workspace: Type.Optional(Type.String()),
+    /**
+     * TASK-101 联动（v0.14）：mid-turn resume 场景——runner 先跑 priming 轮
+     * （scenario.prompt），取其最新 checkpoint，再以 resume.prompt + 显式
+     * resumeFromCheckpointId 开续跑轮；评分对象 = 续跑轮。
+     * 内建确定性断言：续跑轮 turn_start 必须携带 resumed 归因（缺失即 fail）。
+     */
+    resume: Type.Optional(
+      Type.Object(
+        {
+          prompt: Type.String({ minLength: 1, description: "续跑轮提示词" }),
+          sideEffectFreeTools: Type.Optional(
+            Type.Array(Type.String(), { description: "声明式副作用豁免清单" })
+          ),
+        },
+        { additionalProperties: false }
+      )
+    ),
   },
   { additionalProperties: false }
 );

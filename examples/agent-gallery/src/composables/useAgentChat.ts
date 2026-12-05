@@ -1,292 +1,181 @@
-import { nextTick, ref, useTemplateRef } from "vue";
-import { useStickToBottom } from "@vuagent/ui";
+import { computed, ref, type Ref } from "vue";
+import { formFieldErrors, useAgentChat as useRuntimeChat } from "@vuagent/ui";
+import type { AgentSuspension, ChatMessage } from "@vuagent/ui";
 
-export interface MessageCard {
+/**
+ * 场景画廊聊天引擎（v0.14 起为官方 runtime 薄封装）：
+ * 此前本文件手写了 292 行 SSE 消费/挂起处理/表单回填——与 @vuagent/ui 的
+ * useAgentChat 流式状态机构成双实现，接入方看着画廊学到的是「你得自己写一套」。
+ * 迁移后：事件消费 / 卡片生命周期 / HITL 信封回传 / 422 fieldErrors 回显
+ * 全部由官方 runtime 承担，本文件只剩场景语义（多场景会话隔离 + 演练编排）。
+ * ——这正是画廊作为「接入证明书」的验收口径：接入方照抄本文件即可获得
+ * 官方 runtime 的全部能力（渐进卡片 / 思考链 / 信封预校验 / 在途去重）。
+ */
+
+/** 组件块落定的卡片（componentName 来自 tool_call_result 的 render 结果） */
+export interface GalleryCard {
   id: string;
   component: string;
   props: Record<string, any>;
 }
 
-export interface PendingApproval {
-  id: string;
-  title: string;
-  detail: string;
-  risk: "low" | "medium" | "high";
-}
-
-/** L2 表单挂起（ui_form）：actionId + 模型给出的表单参数（title/fields 等） */
-export interface PendingForm {
-  id: string;
-  args: Record<string, any>;
-}
-
-export interface ChatTurn {
+export interface GalleryTurn {
   id: string;
   role: "user" | "assistant";
   text: string;
-  thought?: string;
-  showThought?: boolean;
-  cards: MessageCard[];
-  approval?: PendingApproval;
-  approvalDecided?: "approved" | "denied";
-  form?: PendingForm;
-  /** pending 待填 / done 已提交 / cancelled 用户放弃 */
-  formStatus?: "pending" | "done" | "cancelled";
-  /** server 422 回填的逐字段错误（重填闭环：表单保持可编辑） */
-  formErrors?: Record<string, string>;
+  thought: string;
+  cards: GalleryCard[];
 }
 
-export interface AgentChatOptions {
+export interface GalleryChatOptions {
   /** 切换场景后的初始欢迎语 */
   greeting?: string;
 }
 
-/**
- * 场景画廊共享聊天引擎：SSE 消费 / Generative UI 卡片挂载 / HITL 审批决策。
- * 全场景复用同一实例；切换场景时 switchScene 重置会话（sessionId 按场景前缀隔离）。
- */
-export function useAgentChat(options: AgentChatOptions = {}) {
+type MessageBlockOf = NonNullable<ChatMessage["blocks"]>[number];
+
+export function useGalleryChat(options: GalleryChatOptions = {}) {
   const sceneId = ref<string>("cloudops");
-  const turns = ref<ChatTurn[]>([]);
-  const composerText = ref("");
-  const isStreaming = ref(false);
   const sessionId = ref(`gallery-${sceneId.value}-${Date.now()}`);
-  const chatScrollRef = useTemplateRef<HTMLElement>("chatScrollRef");
-  const { scrollToBottom } = useStickToBottom(chatScrollRef);
+  const composerText = ref("");
 
-  function pushAssistant(text: string) {
-    turns.value.push({ id: `asst-${Date.now()}`, role: "assistant", text, cards: [] });
+  // 官方 runtime：流式状态机 / 卡片四态 / 挂起面 / 信封回传全部内建
+  const chat = useRuntimeChat();
+
+  function seedGreeting(text?: string) {
+    if (!text) return;
+    chat.setMessages([
+      {
+        id: "asst-greeting",
+        role: "assistant",
+        blocks: [{ id: "blk-greeting", kind: "text", content: text }],
+        createdAt: Date.now(),
+      },
+    ]);
   }
+  seedGreeting(options.greeting);
 
-  function reset(greeting?: string) {
-    turns.value = [];
+  /** 视图模型：官方 blocks → 画廊 turn（文本/思考链拼接 + 落定卡片） */
+  const turns = computed<GalleryTurn[]>(() =>
+    chat.messages.value.map((m) => {
+      const blocks = m.blocks ?? [];
+      return {
+        id: m.id,
+        role: m.role === "user" ? "user" : "assistant",
+        // 用户消息：runtime 在 content 上携带原文（无 blocks）；
+        // 助手消息：正文以 text 块承载——两条路径都要取，缺一即气泡空白
+        text:
+          m.role === "user"
+            ? (m.content ?? "")
+            : blocks
+                .filter((b): b is Extract<MessageBlockOf, { kind: "text" }> => b.kind === "text")
+                .map((b) => b.content)
+                .join(""),
+        thought: blocks
+          .filter((b): b is Extract<MessageBlockOf, { kind: "thought" }> => b.kind === "thought")
+          .map((b) => b.content)
+          .join(""),
+        cards: blocks
+          .filter(
+            (b): b is Extract<MessageBlockOf, { kind: "component" }> =>
+              b.kind === "component" && b.status === "done"
+          )
+          .map((b) => ({
+            id: b.toolCallId,
+            component: b.componentName,
+            props: (b.result ?? {}) as Record<string, any>,
+          })),
+      };
+    })
+  );
+
+  /** 发送：permission "review" 开启高危操作阻断审批（HITL 演示的前置） */
+  async function send(customPrompt?: string) {
+    const prompt = (customPrompt || composerText.value).trim();
+    if (!prompt || chat.isStreaming.value) return;
     composerText.value = "";
-    sessionId.value = `gallery-${sceneId.value}-${Date.now()}`;
-    isStreaming.value = false;
-    if (greeting) pushAssistant(greeting);
+    try {
+      await chat.sendMessage(prompt, { sessionId: sessionId.value, permission: "review" });
+    } catch (err) {
+      pushAssistant(`⚠️ 执行异常: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }
 
-  /** 切换场景：会话与消息流整体重置，避免上下文串味 */
+  /** 切换场景：会话与消息流整体重置（sessionId 按场景前缀隔离，避免上下文串味） */
   function switchScene(nextId: string, greeting?: string) {
     if (sceneId.value === nextId) return;
     sceneId.value = nextId;
-    reset(greeting);
+    sessionId.value = `gallery-${nextId}-${Date.now()}`;
+    chat.clearMessages();
+    seedGreeting(greeting);
   }
 
-  /** 发送 Prompt 驱动 Harness Server（permission: "review" 开启高危操作阻断审批） */
-  async function send(customPrompt?: string) {
-    const prompt = (customPrompt || composerText.value).trim();
-    if (!prompt || isStreaming.value) return;
-
-    composerText.value = "";
-    turns.value.push({ id: `user-${Date.now()}`, role: "user", text: prompt, cards: [] });
-
-    const assistantTurn: ChatTurn = {
-      id: `asst-${Date.now()}`,
+  /** 追加一条助手提示（错误兜底 / 提交回执等纯文本面） */
+  function pushAssistant(text: string) {
+    chat.messages.value.push({
+      id: `asst-note-${Date.now()}`,
       role: "assistant",
-      text: "",
-      thought: "",
-      showThought: true,
-      cards: [],
-    };
-    turns.value.push(assistantTurn);
-    // 关键（TASK-001 教训在画廊的复现）：push 之后必须从 reactive 数组回取**代理对象**，
-    // 后续 SSE 事件全部变更代理——直接改 raw 引用绕过依赖追踪，suspended 挂起后
-    // 没有任何后续渲染触发点，表单/审批卡会永远不出现（界面停在「正在分析中」）。
-    const trackedTurn = turns.value[turns.value.length - 1] as ChatTurn;
-    isStreaming.value = true;
-    await nextTick();
-    scrollToBottom({ force: true });
+      blocks: [{ id: `blk-${Date.now()}`, kind: "text", content: text }],
+      createdAt: Date.now(),
+    });
+  }
 
+  /** 表单提交（L2 submit 信封）：422 fieldErrors 由 runtime 落 store，模板直读 formFieldErrors */
+  async function submitForm(actionId: string, values: Record<string, unknown>, editedFields: string[]) {
     try {
-      const res = await fetch("/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt, sessionId: sessionId.value, permission: "review" }),
+      await chat.submitAction(actionId, {
+        kind: "submit",
+        values,
+        meta: { editedFields },
       });
-
-      if (!res.ok) {
-        const errJson = await res.json().catch(() => ({}));
-        throw new Error(errJson.error || `请求失败 [${res.status}]`);
+    } catch (err) {
+      if ((err as { name?: string })?.name !== "UIActionLocalValidationError") {
+        pushAssistant(`⚠️ 表单提交失败，请重试。`);
       }
-
-      const reader = res.body?.getReader();
-      if (!reader) throw new Error("无法读取服务端 SSE 流");
-
-      const decoder = new TextDecoder("utf-8");
-      let buffer = "";
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-
-        buffer += decoder.decode(value, { stream: true });
-        const normalized = buffer.replace(/\r\n|\r/g, "\n");
-        const parts = normalized.split("\n\n");
-        buffer = parts.pop() ?? "";
-
-        for (const block of parts) {
-          for (const line of block.split("\n")) {
-            if (!line.startsWith("data:")) continue;
-            const jsonStr = line.replace(/^data:\s*/, "").trim();
-            if (!jsonStr || jsonStr === "[DONE]") continue;
-            try {
-              handleEvent(JSON.parse(jsonStr), trackedTurn);
-            } catch {
-              /* 忽略不完整 SSE 片段 */
-            }
-          }
-        }
-      }
-    } catch (err: any) {
-      trackedTurn.text += `\n\n⚠️ 执行异常: ${err.message || String(err)}`;
-    } finally {
-      isStreaming.value = false;
-      await nextTick();
-      scrollToBottom({ force: true });
     }
   }
 
-  /** 消费服务端事件：文本/思考增量、卡片挂载、审批挂起与唤醒 */
-  function handleEvent(event: any, turn: ChatTurn) {
-    switch (event.type) {
-      case "text_delta":
-        turn.text += event.delta || "";
-        break;
-
-      case "thought_delta":
-        turn.thought = (turn.thought || "") + (event.delta || "");
-        break;
-
-      case "tool_call_result":
-      case "tool_result": {
-        const raw = event.data || event.result || event.output;
-        if (raw && typeof raw === "object" && raw.rendered && raw.component) {
-          const exists = turn.cards.some((c) => c.component === raw.component);
-          if (!exists) {
-            turn.cards.push({
-              id: `card-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-              component: raw.component,
-              props: raw.props || {},
-            });
-          }
-        }
-        break;
-      }
-
-      case "suspended":
-      case "action_suspended":
-        // ui_form（L2 值采集）挂起：渲染表单卡而非审批卡——回传统一走信封
-        if (event.toolName === "ui_form") {
-          turn.form = { id: event.actionId, args: event.args || {} };
-          turn.formStatus = "pending";
-          break;
-        }
-        turn.approval = {
-          id: event.actionId,
-          title: `高危操作安全审批：${event.toolName || "操作"} 申请执行`,
-          detail: JSON.stringify(event.args || event.payload || {}, null, 2),
-          risk: "high",
-        };
-        break;
-
-      case "resumed":
-      case "action_resumed":
-        if (turn.form && turn.formStatus === "pending") turn.formStatus = "done";
-        turn.approvalDecided = "approved";
-        break;
-
-      case "error":
-        turn.text += `\n\n❌ 执行失败：${event.message || "未知错误"}`;
-        break;
-
-      case "turn_finish":
-        isStreaming.value = false;
-        break;
+  /** 放弃表单：cancel 信封（放弃 ≠ 失败，模型按用户意图继续） */
+  async function cancelForm(actionId: string) {
+    try {
+      await chat.submitAction(actionId, { kind: "cancel", reason: "用户放弃填写" });
+    } catch {
+      pushAssistant(`⚠️ 放弃操作提交失败，请重试。`);
     }
-    nextTick(() => scrollToBottom());
   }
 
-  /** 提交审批决策：POST /api/action/:id 唤醒挂起的服务端执行链（或按拒绝语义终止） */
-  async function decide(turn: ChatTurn, approved: boolean, reason?: string) {
-    if (!turn.approval) return;
-    const actionId = turn.approval.id;
-    turn.approvalDecided = approved ? "approved" : "denied";
-    const note = reason || (approved ? "人工审批确认放行" : "高危操作已驳回");
-
+  /** 审批决策：approve/deny → submit 信封（server 将 values.approved 归一为审批语义） */
+  async function decide(actionId: string, approved: boolean, reason?: string) {
     try {
-      const res = await fetch(`/api/action/${actionId}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ approved, reason: note, note }),
+      await chat.submitAction(actionId, {
+        kind: "submit",
+        values: {
+          approved,
+          reason: reason || (approved ? "人工审批确认放行" : "高危操作已驳回"),
+        },
       });
-      if (res.ok && approved) {
+      if (approved) {
         pushAssistant("✅ 已批准，agent 正在继续执行，结果会以卡片形式挂到本轮消息下方。");
       }
-    } catch (err) {
-      console.error("提交审批决策异常:", err);
+    } catch {
+      pushAssistant(`⚠️ 审批决策提交失败，请重试。`);
     }
   }
-
-  /**
-   * 提交表单（L2 信封通道）：submit 携带 values + editedFields；
-   * server 422 + fieldErrors（校验失败）时回填到表单就地修正——不唤醒即不算终态，
-   * 表单保持可编辑，用户修正后重提交。
-   */
-  async function submitForm(turn: ChatTurn, values: Record<string, unknown>, editedFields: string[]) {
-    if (!turn.form) return;
-    turn.formErrors = undefined;
-    try {
-      const res = await fetch(`/api/action/${turn.form.id}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ kind: "submit", values, meta: { editedFields } }),
-      });
-      if (res.ok) {
-        turn.formStatus = "done";
-        return;
-      }
-      if (res.status === 422) {
-        const body = (await res.json().catch(() => null)) as { fieldErrors?: Record<string, string> } | null;
-        if (body?.fieldErrors && Object.keys(body.fieldErrors).length > 0) {
-          turn.formErrors = body.fieldErrors;
-          return;
-        }
-      }
-      pushAssistant(`⚠️ 表单提交失败（HTTP ${res.status}），请重试。`);
-    } catch (err) {
-      console.error("提交表单异常:", err);
-    }
-  }
-
-  /** 放弃表单：cancel 是一等公民（放弃 ≠ 失败），模型按用户意图继续而非重试 */
-  async function cancelForm(turn: ChatTurn) {
-    if (!turn.form) return;
-    try {
-      const res = await fetch(`/api/action/${turn.form.id}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ kind: "cancel" }),
-      });
-      if (res.ok) turn.formStatus = "cancelled";
-    } catch (err) {
-      console.error("取消表单异常:", err);
-    }
-  }
-
-  reset(options.greeting);
 
   return {
     sceneId,
-    turns,
-    composerText,
-    isStreaming,
     sessionId,
-    chatScrollRef,
+    composerText,
+    /** 官方 runtime 的挂起面（suspended/resumed；审批/表单卡渲染数据源） */
+    suspensions: chat.suspensions as Ref<AgentSuspension[]>,
+    isStreaming: chat.isStreaming,
+    turns,
+    /** runtime form-errors store（422 就地回显；按 actionId 读取） */
+    formFieldErrors,
     send,
-    decide,
+    switchScene,
     submitForm,
     cancelForm,
-    switchScene,
+    decide,
   };
 }

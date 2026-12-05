@@ -29,6 +29,9 @@ export function composeVerdict(input: {
 
   const assertionFailed = input.scorerOutcomes.some((o) => o.scorer === "assertion" && !o.passed);
   const trajectoryFailed = input.scorerOutcomes.some((o) => o.scorer === "trajectory" && !o.passed);
+  // judge 显式豁免（判定纪律）：主观辅助分只进报告与基线，永不否决确定性断言——
+  // 这里不读 judge outcome 的 passed，只透传分数供报告/门禁消费
+  const judgeOutcome = input.scorerOutcomes.find((o) => o.scorer === "judge");
   if (pass && (assertionFailed || trajectoryFailed)) {
     pass = false;
     failReason = "scorer";
@@ -45,6 +48,7 @@ export function composeVerdict(input: {
     totalTokens: input.totalTokens,
     durationMs: input.durationMs,
     content: input.content?.slice(0, 4096),
+    ...(judgeOutcome?.score !== undefined ? { judgeScore: judgeOutcome.score } : {}),
     scorerOutcomes: input.scorerOutcomes,
     trajectoryDetails:
       input.scorerOutcomes.find((o) => o.scorer === "trajectory")?.details ?? [],

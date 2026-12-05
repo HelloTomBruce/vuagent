@@ -1,0 +1,23 @@
+# TASK-101 联动（v0.14）：mid-turn resume 行为回归
+# priming 轮创建半程产物 → checkpoint 续跑补完；评分对象 = 续跑轮。
+# 内建断言：续跑轮 turn_start 必须携带 resumed/resumedCheckpointId 归因。
+id: resume
+model:
+  profileRef: env
+scenarios:
+  - id: resume-append
+    layer: e2e
+    title: 续跑接续：priming 半程 → checkpoint 续跑补完
+    prompt: "在工作区创建 progress.txt，内容只写一行：step1 done"
+    budget: { maxSteps: 8, turnTimeoutMs: 300000, maxRunTokens: 100000 }
+    approvals: auto
+    resume:
+      prompt: "继续：向 progress.txt 追加一行 step2 done，保留原有内容"
+      sideEffectFreeTools: [fs_read, fs_list]
+    scorers:
+      - type: assertion
+        assert:
+          - { type: fileContains, path: progress.txt, contains: "step1 done" }
+          - { type: fileContains, path: progress.txt, contains: "step2 done" }
+      - type: trajectory
+        maxConsecutiveSameArgsRetries: 3

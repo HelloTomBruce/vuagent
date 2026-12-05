@@ -421,7 +421,9 @@ function handleQuickScale() {
 
 .ops-cluster-card__trends {
   display: grid;
-  grid-template-columns: 1fr 1fr 1.2fr;
+  /* 窄容器（Copilot 抽屉 ~376px）自动换行、宽容器（左侧舞台）单行三列——
+     fr 轨道 min-content 被 170px 图表钉死，固定三列在抽屉里必溢出 */
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
   gap: 10px;
   align-items: stretch;
 }

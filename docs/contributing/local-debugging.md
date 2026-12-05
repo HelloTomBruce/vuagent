@@ -52,6 +52,20 @@ pnpm cli:smoke --keep   # 保留临时目录（排查用，会打印路径）
 `import "@vuagent/ui/tokens.css"` 删掉 → `pnpm --filter @vuagent/console build` →
 `pnpm cli:smoke` 会在「样式不自足」处失败。也就是说 0.7.0 的缺陷现在本地就拦住。
 
+## 3.5 宿主集成视角冒烟：`pnpm gallery:smoke`（v0.14 起进门禁）
+
+```bash
+pnpm gallery:smoke       # <1 秒（需 ui 已 build，CI 门禁链排在 build 之后）
+```
+
+做的事：以 npm 发布面入口（`publishConfig.main` = dist）导入 `@vuagent/ui`，把
+「接入三步」变成可执行断言——公开导出面齐全 → agent registry 注册/读取 →
+useAgentChat 跑 Harness 词表全事件链（thought 块 / text 块 / 组件四态 +
+rendered 组件名替换 / suspended → submitAction 信封 → resumed 归因）。
+
+抓什么：runtime 导出面被误删、词表迁移漂移、挂起面回归——
+npm 通道宿主接入的第一公里由本门禁看护（与 cli:smoke 的 console 通道对称）。
+
 ## 4. 验证「已发布产物」：`pnpm smoke:published`（发布后门禁）
 
 ```bash

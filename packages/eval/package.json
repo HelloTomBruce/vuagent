@@ -6,7 +6,8 @@
   "type": "module",
   "scripts": {
     "eval": "tsx scripts/eval.mts",
-    "test": "vitest run",
+    "lint": "tsx scripts/lint.mts",
+    "test": "vitest run && npm run lint",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

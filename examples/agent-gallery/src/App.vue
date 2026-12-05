@@ -10,12 +10,13 @@ import {
   getCardComponent,
 } from "@vuagent/ui";
 import { SCENES } from "./scenes";
-import { useAgentChat } from "./composables/useAgentChat";
+import { useGalleryChat } from "./composables/useAgentChat";
+import type { AgentSuspension } from "@vuagent/ui";
 
 const activeSceneId = ref(SCENES[0].id);
 const activeScene = computed(() => SCENES.find((s) => s.id === activeSceneId.value)!);
 
-const chat = useAgentChat({ greeting: SCENES[0].greeting });
+const chat = useGalleryChat({ greeting: SCENES[0].greeting });
 
 function switchScene(id: string) {
   const scene = SCENES.find((s) => s.id === id);
@@ -25,6 +26,24 @@ function switchScene(id: string) {
 }
 
 const isDrawerOpen = ref(true);
+
+/** 思考链折叠态（按 turn id 记忆；runtime 思考链来自 thought 独立块） */
+const thoughtExpanded = ref<Record<string, boolean>>({});
+
+/** 挂起卡 → VaApprovalCard 的 decided 归一（pending 保持未决展示） */
+function decidedOf(s: AgentSuspension): "approved" | "denied" | undefined {
+  if (s.status === "submitted" || s.status === "approved") return "approved";
+  if (s.status === "denied") return "denied";
+  return undefined;
+}
+
+/** 表单收尾提示（对齐旧 formStatus 语义：done / cancelled） */
+function formNoteOf(s: AgentSuspension): string | undefined {
+  if (s.status === "submitted" || s.status === "approved") return "✅ 表单已提交，agent 正在继续执行";
+  if (s.status === "cancelled") return "已放弃本次填写";
+  if (s.status === "timeout") return "挂起超时已关闭";
+  return undefined;
+}
 </script>
 
 <template>
@@ -106,13 +125,14 @@ const isDrawerOpen = ref(true);
           <VaAssistantTurn
             v-else
             :content="turn.text"
-            :thought="turn.thought"
-            :thought-expanded="turn.showThought"
+            :thought="turn.thought || undefined"
+            :thought-expanded="thoughtExpanded[turn.id] ?? true"
             :streaming="chat.isStreaming.value && turn === chat.turns.value[chat.turns.value.length - 1]"
-            @update:thought-expanded="(val: boolean) => (turn.showThought = val)"
+            @update:thought-expanded="(val: boolean) => (thoughtExpanded[turn.id] = val)"
           >
             <div v-if="turn.cards.length" class="drawer__cards">
-              <!-- 卡片内交互回传：卡片 emit quick(prompt) 直接驱动下一轮 agent 调用 -->
+              <!-- 卡片内交互回传：卡片 emit quick(prompt) 直接驱动下一轮 agent 调用；
+                   componentName 来自 runtime 的 tool_call_result render 结果，展示分发走 card registry -->
               <component
                 :is="getCardComponent(card.component)"
                 v-for="card in turn.cards"
@@ -121,35 +141,45 @@ const isDrawerOpen = ref(true);
                 @quick="(prompt: string) => chat.send(prompt)"
               />
             </div>
-
-            <div v-if="turn.form" class="drawer__approval">
-              <!-- L2 表单卡（ui_form）：提交/取消走交互信封；422 fieldErrors 就地回填重填 -->
-              <VaForm
-                :title="turn.form.args.title"
-                :description="turn.form.args.description"
-                :fields="Array.isArray(turn.form.args.fields) ? turn.form.args.fields : []"
-                :submit-label="turn.form.args.submitLabel || '提交'"
-                :disabled="turn.formStatus !== 'pending'"
-                :field-errors="turn.formErrors"
-                @submit="(values: Record<string, unknown>, edited: string[]) => chat.submitForm(turn, values, edited)"
-                @cancel="() => chat.cancelForm(turn)"
-              />
-              <p v-if="turn.formStatus === 'done'" class="drawer__form-note">✅ 表单已提交，agent 正在继续执行</p>
-              <p v-else-if="turn.formStatus === 'cancelled'" class="drawer__form-note">已放弃本次填写</p>
-            </div>
-
-            <div v-if="turn.approval" class="drawer__approval">
-              <VaApprovalCard
-                :title="turn.approval.title"
-                :detail="turn.approval.detail"
-                :risk="turn.approval.risk"
-                :decided="turn.approvalDecided === 'approved' ? 'approved' : turn.approvalDecided === 'denied' ? 'denied' : undefined"
-                @approve="() => chat.decide(turn, true)"
-                @deny="(reason?: string) => chat.decide(turn, false, reason)"
-              />
-            </div>
           </VaAssistantTurn>
         </template>
+
+        <!-- HITL 挂起面（runtime suspensions）：按 runtime 归类的 kind 分轨渲染——
+             approval（L1 审批闸）/ form（L2 表单）/ collab（L3 协作，画廊以提示条呈现，
+             不误渲染成审批卡）；kind 由 runtime 按 agent registry 交互声明归一 -->
+        <div v-if="chat.suspensions.value.length" class="drawer__suspensions">
+          <template v-for="s in chat.suspensions.value" :key="s.actionId">
+            <div v-if="s.kind === 'form'" class="drawer__approval">
+              <!-- L2 表单卡：提交/取消走交互信封；422 fieldErrors 由 runtime store 就地回填 -->
+              <VaForm
+                :title="(s.args as any).title"
+                :description="(s.args as any).description"
+                :fields="Array.isArray((s.args as any).fields) ? (s.args as any).fields : []"
+                :submit-label="(s.args as any).submitLabel || '提交'"
+                :disabled="s.status !== 'pending'"
+                :field-errors="chat.formFieldErrors.get(s.actionId)"
+                @submit="(values: Record<string, unknown>, edited: string[]) => chat.submitForm(s.actionId, values, edited)"
+                @cancel="() => chat.cancelForm(s.actionId)"
+              />
+              <p v-if="formNoteOf(s)" class="drawer__form-note">{{ formNoteOf(s) }}</p>
+            </div>
+
+            <p v-else-if="s.kind === 'collab'" class="drawer__form-note">
+              协作计划挂起中（{{ s.toolName }}）：在计划卡上完成确认/放弃后 agent 继续
+            </p>
+
+            <div v-else class="drawer__approval">
+              <VaApprovalCard
+                :title="`高危操作安全审批：${s.toolName} 申请执行`"
+                :detail="JSON.stringify(s.args, null, 2)"
+                risk="high"
+                :decided="decidedOf(s)"
+                @approve="() => chat.decide(s.actionId, true)"
+                @deny="(reason?: string) => chat.decide(s.actionId, false, reason)"
+              />
+            </div>
+          </template>
+        </div>
       </div>
 
       <!-- 输入区 -->
@@ -176,7 +206,7 @@ const isDrawerOpen = ref(true);
   top: 52px;
   right: 0;
   bottom: 0;
-  width: 500px;
+  width: 560px;
   max-width: 92vw;
   background: #ffffff;
   border-left: 1px solid var(--gv-border);
@@ -213,11 +243,16 @@ const isDrawerOpen = ref(true);
 .chip:disabled { opacity: 0.5; cursor: not-allowed; }
 
 .drawer__messages {
-  flex: 1; overflow-y: auto; padding: 14px;
+  flex: 1; overflow-y: auto; overflow-x: hidden; padding: 14px;
   display: flex; flex-direction: column; gap: 14px; background: #fdfdfd;
 }
 .drawer__cards { display: flex; flex-direction: column; gap: 8px; }
+/* 卡片可收缩（flex/grid 子项默认 min-width:auto 不收缩）+ 表格类内容横向滚动兜底 */
+.drawer__cards > * { min-width: 0; max-width: 100%; }
+.drawer__cards :deep(table),
+.drawer__cards :deep(.tbl) { display: block; max-width: 100%; overflow-x: auto; }
 .drawer__approval { margin-top: 4px; }
+.drawer__suspensions { display: flex; flex-direction: column; gap: 10px; }
 
 .drawer__footer { border-top: 1px solid var(--gv-border); padding: 10px 14px 8px; background: #fff; }
 .drawer__session {

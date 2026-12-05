@@ -39,6 +39,11 @@ jobs:
       - name: Console CSS self-containment gate
         run: pnpm check:console-css
 
+      # v0.14 接入面收敛门禁：宿主集成视角冒烟——公开导出面 / agent registry /
+      # Harness 全事件链（thought 块 / 组件四态+rendered 替换 / 挂起面+信封回传）
+      - name: Gallery runtime smoke gate
+        run: pnpm gallery:smoke
+
       - name: Generate registry & llms.txt
         run: |
           pnpm registry

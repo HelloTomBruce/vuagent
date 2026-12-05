@@ -9,6 +9,7 @@ import {
 import { EvalAutoApproveHub } from "./eval-action-hub.js";
 import { runAssertionScorer } from "./scorers/assertion.js";
 import { runTrajectoryScorer } from "./scorers/trajectory.js";
+import { runJudgeScorer, resolveJudgeModel } from "./scorers/judge.js";
 import { composeVerdict } from "./verdict.js";
 import type { ScenarioVerdict, ScorerOutcome } from "./types.js";
 import type { Scenario, Suite } from "./schema.js";
@@ -18,6 +19,12 @@ export interface RunScenarioOptions {
   fixturesRoot: string;
   /** 自测注入的模型驱动；缺省走 server env 兜底档案（真实模型） */
   modelDriver?: IModelDriver;
+  /**
+   * judge 评分驱动（LLM-as-judge，P1）：与主模型驱动分离注入——
+   * 自测注入 mock（$0）；真实路径由 CLI 从 env 构造（同源兜底链，不私接 API）。
+   * 缺省未注入且场景带 judge 时：judge 明细记「不可用」，不影响 pass。
+   */
+  judgeDriver?: IModelDriver;
   /** verbose：事件流打到 stdout（调试用） */
   verbose?: boolean;
   /**
@@ -31,6 +38,11 @@ export interface RunScenarioOptions {
    * 在开轮前 patch 进 harness 配置中心——三臂对比的臂切换通道。
    */
   executionPatch?: Record<string, unknown>;
+  /**
+   * 场景自定义工具（$0 自测注入 / 真实套件挂场景工具）——透传
+   * createHarnessServer.customTools，与生产同一条注册链路。
+   */
+  customTools?: NonNullable<Parameters<typeof createHarnessServer>[0]>["customTools"];
 }
 
 export interface RunScenarioResult {
@@ -71,7 +83,29 @@ export async function runScenario(
     opts.fixturesRoot,
     scenario.workspace ?? path.join("fixtures", scenario.id)
   );
-  const workDir = await prepareWorkspaceFromPristine(pristineDir);
+  let workDir: string;
+  try {
+    workDir = await prepareWorkspaceFromPristine(pristineDir);
+  } catch (err) {
+    // 夹具缺失/不可读：转场景级 fail（lint 层已拦，这里是运行期兜底，不炸 CLI）
+    return {
+      verdict: {
+        id: scenario.id,
+        title: scenario.title,
+        pass: false,
+        failReason: "error",
+        stepCount: 0,
+        scorerOutcomes: [],
+        trajectoryDetails: [
+          `夹具不可用: ${pristineDir}（${err instanceof Error ? err.message : String(err)}）`,
+        ],
+        autoApprovals: 0,
+      },
+      events: [],
+      sessionArchives: [],
+      contextToolCalls: { status: 0, archive: 0, recall: 0 },
+    };
+  }
   const fixtureDir = workDir; // agent 的工作区是 tmp 副本，pristine 永不被污染
 
   const hub: EvalAutoApproveHub = new EvalAutoApproveHub();
@@ -79,6 +113,7 @@ export async function runScenario(
     storageDriver: new MemoryStorageDriver(),
     actionHub: hub,
     ...(opts.modelDriver ? { modelDriver: opts.modelDriver } : {}),
+    ...(opts.customTools ? { customTools: opts.customTools } : {}),
   });
   // TASK-108 三臂通道：开轮前 patch execution 命名空间（agent-loop 每轮重读配置，
   // 运行中改档即时生效——此处开轮前一次性写入即可）
@@ -176,6 +211,85 @@ export async function runScenario(
       await harness.executionHub.waitForDrain(session.id, 5_000).catch(() => {});
     }
 
+    // TASK-101 联动：resume 场景 → priming 轮完成后，取最新 checkpoint 开续跑轮，
+    // 评分对象切到续跑轮（turn2）；内建确定性断言 = turn_start 必须携带 resumed 归因
+    let resumeAttributed = true;
+    if (scenario.resume) {
+      const primingEntity = await harness.sessionRepo.get(session.id);
+      const primingTurn = primingEntity?.turns[primingEntity.turns.length - 1];
+      const cpId = primingTurn?.checkpoints?.[primingTurn.checkpoints.length - 1]?.id;
+      if (!cpId) {
+        return {
+          verdict: {
+            id: scenario.id,
+            title: scenario.title,
+            pass: false,
+            failReason: "error",
+            stepCount: 0,
+            scorerOutcomes: [],
+            trajectoryDetails: ["resume 场景失败：priming 轮无可用 checkpoint"],
+            autoApprovals: hub.autoApprovals,
+          },
+          events,
+          ...emptyContextMetrics,
+        };
+      }
+      const events2: unknown[] = [];
+      try {
+        await harness.executionHub.startOrAttachTurn(
+          {
+            sessionId: session.id,
+            workspaceId: ws.id,
+            prompt: scenario.resume.prompt,
+            permission: "auto",
+            maxSteps: scenario.budget.maxSteps,
+            timeoutMs: scenario.budget.turnTimeoutMs,
+            maxRunTokens: scenario.budget.maxRunTokens,
+            resumeFromCheckpointId: cpId,
+            resumeSideEffectFreeTools: scenario.resume.sideEffectFreeTools,
+          },
+          (ev) => {
+            if (ev === "[DONE]") return;
+            events2.push(ev);
+            if (opts.verbose) console.log(`  [ev:resume] ${(ev as { type?: string }).type}`);
+          }
+        );
+      } catch (err) {
+        return {
+          verdict: {
+            id: scenario.id,
+            title: scenario.title,
+            pass: false,
+            failReason: "error",
+            stepCount: 0,
+            scorerOutcomes: [],
+            trajectoryDetails: [
+              `resume 轮开轮失败: ${err instanceof Error ? err.message : String(err)}`,
+            ],
+            autoApprovals: hub.autoApprovals,
+          },
+          events,
+          ...emptyContextMetrics,
+        };
+      }
+      const drained2 = await harness.executionHub.waitForDrain(
+        session.id,
+        scenario.budget.turnTimeoutMs + 5_000
+      );
+      if (!drained2) {
+        harness.executionHub.abort(session.id, "user");
+        await harness.executionHub.waitForDrain(session.id, 5_000).catch(() => {});
+      }
+      // 内建断言：续跑轮 turn_start 携带 resumed 归因（缺失 = fail）
+      const turnStart2 = events2.find((e) => (e as { type?: string }).type === "turn_start") as {
+        resumed?: boolean;
+        resumedCheckpointId?: string;
+      } | undefined;
+      resumeAttributed =
+        turnStart2?.resumed === true && turnStart2?.resumedCheckpointId === cpId;
+      events.push(...events2);
+    }
+
     const sessionEntity = await harness.sessionRepo.get(session.id);
     const turn = sessionEntity?.turns[sessionEntity.turns.length - 1];
     if (!turn) {
@@ -229,6 +343,25 @@ export async function runScenario(
     for (const scorer of scenario.scorers) {
       if (scorer.type === "assertion") {
         outcomes.push(await runAssertionScorer(scorer, fixtureDir));
+      } else if (scorer.type === "judge") {
+        if (opts.judgeDriver) {
+          outcomes.push(
+            await runJudgeScorer(
+              scorer,
+              { scenarioPrompt: scenario.prompt, agentContent: turn.content ?? "" },
+              opts.judgeDriver,
+              resolveJudgeModel(scorer.model?.profileRef)
+            )
+          );
+        } else {
+          // judge 不可用 ≠ 场景失败（判定纪律）：记明细，score 空缺，
+          // 报告与 gate 的 judge 维度自然缺席
+          outcomes.push({
+            scorer: "judge",
+            passed: false,
+            details: ["judge 不可用：未注入 judgeDriver 且未配置 OPENAI_API_KEY"],
+          });
+        }
       } else {
         outcomes.push(runTrajectoryScorer(scorer, trajEvents, turn.stepCount));
       }
@@ -250,6 +383,14 @@ export async function runScenario(
     if (!drained) {
       verdict.pass = false;
       verdict.failReason = "budget-timeout";
+    }
+    // resume 场景内建断言：续跑归因缺失 → fail（确定性，先红后绿）
+    if (scenario.resume && !resumeAttributed && verdict.pass) {
+      verdict.pass = false;
+      verdict.failReason = "scorer";
+      verdict.trajectoryDetails.push(
+        "resume 归因缺失：续跑轮 turn_start 未携带 resumed/resumedCheckpointId"
+      );
     }
     return { verdict, events, sessionArchives, contextToolCalls };
   } finally {
