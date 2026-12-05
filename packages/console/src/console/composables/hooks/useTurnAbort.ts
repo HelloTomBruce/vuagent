@@ -10,8 +10,6 @@ import type { useSessionRunRegistry } from "./useSessionRunRegistry";
 export interface UseTurnAbortDeps {
   getActiveSessionId: () => string;
   registry: ReturnType<typeof useSessionRunRegistry>;
-  /** 活跃会话镜像态回写（isRunning / activeAbortController 由调用方持有） */
-  onStopped: () => void;
 }
 
 export function useTurnAbort(deps: UseTurnAbortDeps) {
@@ -20,6 +18,8 @@ export function useTurnAbort(deps: UseTurnAbortDeps) {
    * 1. 通知服务端中止执行回环（aborted 事件经流送达）；
    * 2. 登记表标记停止；
    * 3. 本地 abort 兜底断开（事件已送达后的兜底手段）。
+   *
+   * isRunning 为 registry 派生值，markStopped 后自动翻转，无镜像回写步骤。
    */
   async function stopExecution(): Promise<void> {
     const currentSessionId = deps.getActiveSessionId();
@@ -32,7 +32,6 @@ export function useTurnAbort(deps: UseTurnAbortDeps) {
       // 3. 本地 abort 兜底断开（事件已送达后的兜底手段）
       localController?.abort();
     }
-    deps.onStopped();
   }
 
   return { stopExecution };

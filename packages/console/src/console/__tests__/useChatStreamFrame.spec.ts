@@ -18,6 +18,7 @@ vi.mock("../api/client", () => ({
   abortSession: vi.fn(async () => {}),
 }));
 
+import { ref } from "vue";
 import { useChatStream } from "../composables/useChatStream";
 import type { MessageTurn } from "../types";
 
@@ -163,5 +164,55 @@ describe("useChatStream text_delta rAF 合帧（TASK-114）", () => {
       .map((t) => t.content);
     expect(contents).toContain("A1A2"); // 会话 A 文本完整
     expect(contents).toContain("B1"); // 会话 B 文本完整（未串入 A 的缓冲）
+  });
+});
+
+describe("isRunning 派生语义（registry 单一事实源，防镜像失同步回归）", () => {
+  it("新建会话视图（activeId 为空）永远 false；跟随 registry 记帐与激活会话变化", () => {
+    // 契约：getActiveSessionId 必须响应式读取（Console.vue 传 () => activeSessionId.value），
+    // 派生 computed 依赖它感知会话切换；非响应式 getter 会静默 stale
+    const activeSessionId = ref("");
+    const chat = useChatStream({
+      getActiveSessionId: () => activeSessionId.value,
+      refreshSessions: async () => {},
+      scrollToBottom: () => {},
+    });
+    // 回归背景：曾经的镜像 ref 在「会话流式中切新建会话」时残留 true，
+    // 新视图 Composer 被禁用且后台流收尾无法复位（""≠目标）。派生后语义钉死：
+    // activeId 为空 → 无论 registry 里谁在跑，isRunning 恒为 false
+    chat.sessionRunningMap.set("sess-a", true);
+    expect(chat.isRunning.value).toBe(false);
+
+    // 切到空闲会话 → false
+    activeSessionId.value = "sess-b";
+    expect(chat.isRunning.value).toBe(false);
+
+    // 切到运行中会话 → true（selectSession 秒级恢复路径语义，无需手工回写）
+    activeSessionId.value = "sess-a";
+    expect(chat.isRunning.value).toBe(true);
+
+    // 后台流收尾（markStopped / map 归 false）→ 派生自动翻转
+    chat.sessionRunningMap.set("sess-a", false);
+    expect(chat.isRunning.value).toBe(false);
+  });
+
+  it("流式连接建立即运行：markRunning 同步生效；流收尾自动归位（无需镜像回写）", async () => {
+    openChatStream.mockResolvedValue(
+      sseResponse(['data: {"type":"text_delta","delta":"x"}\n\ndata: [DONE]\n\n'])
+    );
+    const activeSessionId = ref("");
+    const chat = useChatStream({
+      getActiveSessionId: () => activeSessionId.value,
+      refreshSessions: async () => {},
+      scrollToBottom: () => {},
+    });
+    // 模拟 handleSend：先切激活会话再发起流
+    activeSessionId.value = "sess-new";
+    chat.sendPrompt("hello", { sessionId: "sess-new", workspaceId: "w", permission: "auto" });
+    // markRunning 在 connectToSessionStream 顶部同步执行
+    expect(chat.isRunning.value).toBe(true);
+    await new Promise((r) => setTimeout(r, 10));
+    // 流收尾 markStopped → 派生自动归位
+    expect(chat.isRunning.value).toBe(false);
   });
 });

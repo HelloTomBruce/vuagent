@@ -3,9 +3,11 @@
  * 组合五个可复用 hooks（SSE 消费 / 会话运行登记表 / 上下文仪表 / 计划条 / 中止编排），
  * 保留事件分发与活跃会话镜像态。事件归约逻辑在 stream/reducer.ts（纯函数，可单测）。
  *
- * 公开 API 与抽取前逐成员一致（Console.vue / useSessions 零改动）。
+ * 公开 API 与抽取前逐成员一致（Console.vue / useSessions 零改动）；
+ * 0.12.x 派生化重构：isRunning 由 Ref 改为 ComputedRef（registry 单一事实源），
+ * 移除零读消费者的 activeAbortController。
  */
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { createDeltaBuffer } from "@vuagent/ui";
 import type { DeltaBuffer } from "@vuagent/ui";
 import { openChatStream, openSessionStream } from "../api/client";
@@ -56,9 +58,14 @@ export function useChatStream(options: ChatStreamOptions) {
   const gauge = useContextGauge(options.getActiveSessionId);
   const plan = useAgentPlanState();
 
-  // 活跃会话镜像态：registry 按会话记帐，这两个 ref 只镜像「当前正查看的会话」
-  const isRunning = ref(false);
-  const activeAbortController = ref<AbortController | null>(null);
+  // 活跃会话运行态：registry 是单一事实源，isRunning 为派生值——
+  // 会话记帐（sessionRunningMap）与激活会话（activeSessionId）任一变化自动跟随，
+  // 切换会话/新建会话/后台流收尾均无需手工回写镜像，根治多入口镜像失同步
+  // （曾经的镜像 ref 在「流式中切新建会话」时残留 true，导致新视图 Composer 锁死）
+  const isRunning = computed(() => {
+    const id = options.getActiveSessionId();
+    return id !== "" && registry.sessionRunningMap.get(id) === true;
+  });
 
   function isActiveSession(targetSessionId?: string) {
     return registry.isActiveSession(targetSessionId);
@@ -154,10 +161,6 @@ export function useChatStream(options: ChatStreamOptions) {
   ) {
     const abortCtrl = new AbortController();
     registry.markRunning(targetSessionId, abortCtrl);
-    if (options.getActiveSessionId() === targetSessionId) {
-      isRunning.value = true;
-      activeAbortController.value = abortCtrl;
-    }
 
     const startTime = Date.now();
     resetTurnDeltaBuffer(targetTurn); // 新连接新缓冲（同 turn 对象可能被重连复用）
@@ -190,9 +193,8 @@ export function useChatStream(options: ChatStreamOptions) {
       targetTurn.isStreaming = false;
       targetTurn.thoughtDuration = Math.round((Date.now() - startTime) / 100) / 10;
       registry.markStopped(targetSessionId);
+      // isRunning 为派生值，markStopped 后自动翻转；回底仅限当前查看的会话
       if (options.getActiveSessionId() === targetSessionId) {
-        isRunning.value = false;
-        activeAbortController.value = null;
         options.scrollToBottom();
       }
       await options.refreshSessions();
@@ -247,14 +249,11 @@ export function useChatStream(options: ChatStreamOptions) {
     });
   }
 
-  // 中止编排（R1 顺序知识固化在 useTurnAbort）：镜像态收尾由 onStopped 回写
+  // 中止编排（R1 顺序知识固化在 useTurnAbort）：isRunning 为派生值，
+  // markStopped 后自动翻转，无需镜像回写
   const { stopExecution } = useTurnAbort({
     getActiveSessionId: options.getActiveSessionId,
     registry,
-    onStopped: () => {
-      isRunning.value = false;
-      activeAbortController.value = null;
-    },
   });
 
   return {
@@ -265,7 +264,6 @@ export function useChatStream(options: ChatStreamOptions) {
     completedStepsCount: plan.completedStepsCount,
     currentRunningStep: plan.currentRunningStep,
     isRunning,
-    activeAbortController,
     contextUsed: gauge.contextUsed,
     contextLimit: gauge.contextLimit,
     sessionTokensUsed: gauge.sessionTokensUsed,
@@ -275,7 +273,6 @@ export function useChatStream(options: ChatStreamOptions) {
     cacheTurns: registry.cacheTurns,
     getCachedTurns: registry.getCachedTurns,
     sessionRunningMap: registry.sessionRunningMap,
-    sessionAbortControllers: registry.sessionAbortControllers,
     resetTurns,
     sendPrompt,
     connectToSessionStream,

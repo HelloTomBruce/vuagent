@@ -18,7 +18,7 @@ beforeEach(() => {
 });
 
 describe("useTurnAbort 顺序编排（TASK-113，R1 修复知识固化）", () => {
-  it("先通知服务端中止 → 标记停止 → 本地兜底断开 → onStopped 镜像回写", async () => {
+  it("先通知服务端中止 → 标记停止 → 本地兜底断开（顺序链钉死）", async () => {
     const eventOrder: string[] = [];
     const getActiveSessionId = () => "sess-active";
     const registry = useSessionRunRegistry(getActiveSessionId);
@@ -26,36 +26,31 @@ describe("useTurnAbort 顺序编排（TASK-113，R1 修复知识固化）", () =
     registry.markRunning("sess-active", localController);
     const abortSpy = vi.spyOn(localController, "abort");
     localController.signal.addEventListener("abort", () => eventOrder.push("local-abort"));
-
-    const { stopExecution } = useTurnAbort({
-      getActiveSessionId,
-      registry,
-      onStopped: () => eventOrder.push("onStopped"),
+    // markStopped 参与顺序链观测（isRunning 派生依赖此调用翻转）
+    const originalMarkStopped = registry.markStopped;
+    vi.spyOn(registry, "markStopped").mockImplementation((id: string) => {
+      eventOrder.push("mark-stopped");
+      originalMarkStopped(id);
     });
+
+    const { stopExecution } = useTurnAbort({ getActiveSessionId, registry });
     await stopExecution();
 
     // R1 顺序：服务端通知先落账（aborted 事件经流送达的保证）
     expect(serverCalls[0]).toBe("server-abort");
     expect(serverCalls.length).toBe(1);
-    // 本地兜底断开仍发生（控制器引用取回先于 markStopped 的删除）
+    // 顺序链：标记停止 → 本地兜底断开（控制器引用取回先于 markStopped 的删除）
+    expect(eventOrder).toEqual(["mark-stopped", "local-abort"]);
     expect(abortSpy).toHaveBeenCalledTimes(1);
     expect(registry.sessionRunningMap.get("sess-active")).toBe(false);
     expect(registry.getAbortController("sess-active")).toBeUndefined();
-    expect(eventOrder).toContain("onStopped");
   });
 
-  it("无激活会话：跳过服务端通知，仅镜像回写", async () => {
-    let stopped = false;
+  it("无激活会话：跳过服务端通知，registry 不受影响", async () => {
     const registry = useSessionRunRegistry(() => "");
-    const { stopExecution } = useTurnAbort({
-      getActiveSessionId: () => "",
-      registry,
-      onStopped: () => {
-        stopped = true;
-      },
-    });
+    const { stopExecution } = useTurnAbort({ getActiveSessionId: () => "", registry });
     await stopExecution();
-    expect(stopped).toBe(true);
     expect(serverCalls).toHaveLength(0); // 服务端通知不应被调用
+    expect(registry.sessionRunningMap.size).toBe(0);
   });
 });

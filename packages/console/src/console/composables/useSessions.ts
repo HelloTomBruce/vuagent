@@ -118,9 +118,7 @@ export function useSessions(options: SessionsOptions) {
     const cachedTurns = isCurrentlyStreaming ? chat.getCachedTurns(session.id) : undefined;
     if (cachedTurns) {
       chat.chatTurns.value = cachedTurns;
-      chat.isRunning.value = true;
-      chat.activeAbortController.value =
-        chat.sessionAbortControllers.get(session.id) || null;
+      // isRunning/中止控制器均为 registry 派生，切换激活会话后自动跟随，无需回写
       // 切换到正在流式的会话：强制回底
       options.scrollToBottom({ force: true });
       return;
@@ -265,7 +263,6 @@ export function useSessions(options: SessionsOptions) {
         // 4. 服务端此会话正处于活跃运行态（支持刷新页面后断点重连继续输出）
         if (detail.isRunning) {
           chat.sessionRunningMap.set(session.id, true);
-          chat.isRunning.value = true;
 
           const activePrompt = detail.activeRun?.prompt || "正在后台执行的任务…";
           unpacked.push({
@@ -298,8 +295,8 @@ export function useSessions(options: SessionsOptions) {
             chat.chatTurns.value[chat.chatTurns.value.length - 1];
           void chat.connectToSessionStream(session.id, reactiveTurn, false);
         } else {
-          chat.sessionRunningMap.set(session.id, false);
-          chat.isRunning.value = false;
+          // 无需显式归 false：运行中会话被 LRU 淘汰豁免（cacheTurns 跳过 running），
+          // 走到这里 map 必然非 true，派生 isRunning 天然为 false
           if (unpacked.length === 0) {
             unpacked.push({
               id: `turn-seed-${session.id}`,
