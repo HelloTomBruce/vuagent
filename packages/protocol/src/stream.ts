@@ -2,7 +2,8 @@
  * @vuagent/protocol
  * Harness 标准事件流 (HarnessStreamEvent) —— 全链路单一事实来源
  * server (SSE 推送) 与 Web 前端 (流式消费) 共用此契约。
- * 旧 UIStreamEvent (events.ts) 仍为 @vuagent/ui runtime 兼容保留，新增消费请使用本契约。
+ * 旧 UIStreamEvent (events.ts) 已退役删除（v0.14：ui runtime 迁移至本词表，
+ * 满足 TASK-056 退役计划条件 1）——全链路自此单一词表。
  *
  * TASK-053：事件类型改为由 stream-schema.ts 的 TypeBox Schema Static<> 推导
  * （schema = 唯一事实来源），本文件保留事件域的守卫函数与载荷形状。

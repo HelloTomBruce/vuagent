@@ -219,6 +219,11 @@ export const TurnStartEventSchema = Type.Object({
   seq: SeqField,
   turnId: Type.String(),
   startedAt: Type.Number(),
+  /** v0.14 转正（TASK-101）：mid-turn resume 归因——本轮自 checkpoint 续跑（前端徽标数据源） */
+  resumed: Type.Optional(Type.Boolean({ description: "本轮是否为 checkpoint 续跑" })),
+  resumedCheckpointId: Type.Optional(
+    Type.String({ description: "续跑起点 checkpoint id（与 ops 台账 TURN_RESUMED 同源）" })
+  ),
 });
 
 /** TASK-054：中止控制事件（取代假 text_delta 斜体文案；reason 对齐看门狗/顶替/恢复/预算熔断标记） */

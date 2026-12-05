@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 /**
  * 协议类型同步卡口（TASK-056 引入；TASK-061 升级为声明文本级对比）：
- * 对比 @vuagent/protocol（lifecycle.ts + events.ts）导出的契约类型与
+ * 对比 @vuagent/protocol（lifecycle.ts + stream-schema.ts + interaction.ts）导出的契约类型与
  * @vuagent/ui vendored 副本（runtime/protocol-types.ts），不一致即失败。
+ * （v0.14 起比对源由已退役的 events.ts 切换为 stream-schema.ts——ui runtime
+ *   迁移 HarnessStreamEvent 词表，TASK-056 退役计划兑现。）
  *
  * 背景：@vuagent/ui 以 npm 包分发时必须自包含（零 workspace 依赖），
  * 契约类型以内联副本随包分发，历史上靠人工同步——本脚本把同步变成 CI 卡口。
@@ -14,7 +16,7 @@
  * 3. 【TASK-061】逐名声明文本对比：抽取每个导出 type/interface 的声明块，
  *    剥离注释、折叠空白后归一化比对——接口加/删字段、字段可选性变化、
  *    union 成员增删全部拦截（防护力从「名集合」提升到「文本同构」，
- *    events.ts FROZEN 头注释「类型漂移由卡口拦截」的宣言自此成立）
+ *    卡口宣言「类型漂移即拦截」自此成立——v0.14 起语料含 stream-schema.ts）
  *
  * 归一化语义：注释与空白不参与比对（两侧格式化差异不误报）；
  * 字段顺序参与比对（副本契约即「逐字同步」，顺序漂移同样应被察觉）。
@@ -266,7 +268,9 @@ if (args.includes("--self-test")) {
 
 const protocolFiles = [
   join(root, "packages/protocol/src/lifecycle.ts"),
-  join(root, "packages/protocol/src/events.ts"),
+  // v0.14：events.ts（UIStreamEvent）已退役，ui runtime 迁移至 HarnessStreamEvent——
+  // 比对源随之切换到 stream-schema.ts（事件词表唯一事实来源）
+  join(root, "packages/protocol/src/stream-schema.ts"),
   // TASK-090：UI ↔ LLM 交互契约（信封 + 组件交互能力声明）
   join(root, "packages/protocol/src/interaction.ts"),
 ];

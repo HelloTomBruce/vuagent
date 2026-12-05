@@ -9,10 +9,8 @@ import {
   PlanCollabResultSchema,
   FileTreeToolSchema,
   ApprovalActionPayloadSchema,
-  isTextDeltaEvent,
-  isComponentEvent,
+  isToolCallEvent,
   isUsageEvent,
-  type UIStreamEvent,
   type HarnessStreamEvent,
 } from "../src/index.js";
 
@@ -160,25 +158,30 @@ describe("@vuagent/protocol - TypeBox Schemas", () => {
 });
 
 describe("@vuagent/protocol - Event Type Guards", () => {
-  it("correctly identifies text_delta events", () => {
-    const event: UIStreamEvent = {
+  it("correctly identifies text_delta events（非工具调用事件）", () => {
+    const event: HarnessStreamEvent = {
       type: "text_delta",
       messageId: "msg-1",
       delta: "你好，正在为您分析...",
     };
-    expect(isTextDeltaEvent(event)).toBe(true);
-    expect(isComponentEvent(event)).toBe(false);
+    expect(isToolCallEvent(event)).toBe(false);
   });
 
-  it("correctly identifies component events", () => {
-    const event: UIStreamEvent = {
-      type: "component_start",
+  it("correctly identifies tool-call lifecycle events", () => {
+    const start: HarnessStreamEvent = {
+      type: "tool_call_start",
       messageId: "msg-1",
       toolCallId: "call-123",
-      componentName: "ui_approval_card",
+      toolName: "ui_approval_card",
     };
-    expect(isTextDeltaEvent(event)).toBe(false);
-    expect(isComponentEvent(event)).toBe(true);
+    const result: HarnessStreamEvent = {
+      type: "tool_call_result",
+      toolCallId: "call-123",
+      toolName: "ui_approval_card",
+      status: "done",
+    };
+    expect(isToolCallEvent(start)).toBe(true);
+    expect(isToolCallEvent(result)).toBe(true);
   });
 });
 
