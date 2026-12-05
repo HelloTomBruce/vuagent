@@ -528,6 +528,29 @@ function onQueueSendNow(index: number) {
   messageQueue.value.unshift(item);
 }
 
+/**
+ * 立即发送：中止当前运行并立即下发该条（空闲时等同直发）。
+ * 编排：目标项插回队首 → stopExecution → 结束沿 watch 自动下发队首（=目标项）。
+ * 下发完全复用既有结束沿机制，不手动补发——避免与 watch 双发的微任务竞态；
+ * 中止失败（服务端未受理）时降级为插队语义，由当前 run 自然结束沿下发队首。
+ */
+async function onQueueSendImmediately(index: number) {
+  const [item] = messageQueue.value.splice(index, 1);
+  if (!item) return;
+  if (!isRunning.value) {
+    void handleSend(item.text, item.id);
+    return;
+  }
+  messageQueue.value.unshift(item);
+  try {
+    await stopExecution();
+  } catch {
+    vaToaster.add({ title: "中止当前运行失败", description: "已将该条移到队首，运行结束后自动发送", kind: "warning" });
+    return;
+  }
+  vaToaster.add({ title: "已中止当前运行", description: "正在发送该条排队消息", kind: "info" });
+}
+
 function onQueueEdit(index: number, text: string) {
   if (messageQueue.value[index]) messageQueue.value[index].text = text;
 }
@@ -1506,6 +1529,7 @@ function quickFillPrompt(text: string) {
             :items="messageQueue"
             @remove="onQueueRemove"
             @send-now="onQueueSendNow"
+            @send-immediately="onQueueSendImmediately"
             @edit="onQueueEdit"
           />
           <VaComposer

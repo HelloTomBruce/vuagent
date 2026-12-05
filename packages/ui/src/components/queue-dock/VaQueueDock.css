@@ -61,6 +61,11 @@
   cursor: pointer;
 }
 .va-queuedock__op:hover:not(:disabled) { background: var(--va-bg-subtle, #efede7); color: var(--va-ink, #1a1917); }
+/* 立即发送（中止当前运行）：danger 语义变体（对齐 va-act--danger 的 hover 惯例） */
+.va-queuedock__op--danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--va-danger, #d5453c) 10%, transparent);
+  color: var(--va-danger, #d5453c);
+}
 .va-queuedock__op:focus-visible { outline: 2px solid var(--va-accent, #c2410c); outline-offset: -2px; }
 .va-queuedock__op:disabled { opacity: 0.4; cursor: default; }
 
