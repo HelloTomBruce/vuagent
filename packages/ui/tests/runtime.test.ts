@@ -51,44 +51,46 @@ describe("Agent Runtime - useAgentChat State Machine", () => {
     });
   });
 
-  it("handles component lifecycle from start to ready", () => {
+  it("handles component lifecycle from start to result（Harness 词表）", () => {
     const { messages, handleStreamEvent } = useAgentChat();
 
-    // 1. component_start
+    // 1. tool_call_start
     handleStreamEvent({
-      type: "component_start",
+      type: "tool_call_start",
       messageId: "m1",
       toolCallId: "call-1",
-      componentName: "ui_approval_card",
+      toolName: "ui_approval_card",
     });
 
     let currentBlock = messages.value[0].blocks?.[0] as any;
     expect(currentBlock.status).toBe("streaming");
     expect(currentBlock.componentName).toBe("ui_approval_card");
 
-    // 2. component_args_delta
+    // 2. tool_call_args_delta
     handleStreamEvent({
-      type: "component_args_delta",
+      type: "tool_call_args_delta",
       toolCallId: "call-1",
       partialArgs: { title: "发布生产" },
     });
     currentBlock = messages.value[0].blocks?.[0] as any;
     expect(currentBlock.args.title).toBe("发布生产");
 
-    // 3. component_executing
+    // 3. tool_call_executing
     handleStreamEvent({
-      type: "component_executing",
+      type: "tool_call_executing",
       toolCallId: "call-1",
+      toolName: "ui_approval_card",
       args: { title: "发布生产", risk: "high" },
     });
     currentBlock = messages.value[0].blocks?.[0] as any;
     expect(currentBlock.status).toBe("executing");
     expect(currentBlock.args.risk).toBe("high");
 
-    // 4. component_ready
+    // 4. tool_call_result（普通数据载荷 → result 原样落块）
     handleStreamEvent({
-      type: "component_ready",
+      type: "tool_call_result",
       toolCallId: "call-1",
+      toolName: "ui_approval_card",
       status: "done",
       data: { approved: true },
     });
@@ -97,12 +99,217 @@ describe("Agent Runtime - useAgentChat State Machine", () => {
     expect(currentBlock.result).toEqual({ approved: true });
   });
 
+  it("tool_call_result 携带 UiComponentRenderResult → componentName 替换、props 进 result", () => {
+    const { messages, handleStreamEvent } = useAgentChat();
+
+    handleStreamEvent({
+      type: "tool_call_start",
+      messageId: "m1",
+      toolCallId: "call-render",
+      toolName: "ui_metric_chart",
+    });
+    handleStreamEvent({
+      type: "tool_call_result",
+      toolCallId: "call-render",
+      toolName: "ui_metric_chart",
+      status: "done",
+      data: {
+        rendered: true,
+        component: "ClusterHealthCard",
+        props: { title: "集群健康度", score: 98 },
+      },
+    });
+
+    const block = messages.value[0].blocks?.[0] as any;
+    expect(block.status).toBe("done");
+    expect(block.componentName).toBe("ClusterHealthCard");
+    expect(block.result).toEqual({ title: "集群健康度", score: 98 });
+  });
+
+  it("thought_delta 累积为独立 thought 块；与 text 交错时块序正确", () => {
+    const { messages, handleStreamEvent } = useAgentChat();
+
+    handleStreamEvent({ type: "thought_delta", delta: "先看" });
+    handleStreamEvent({ type: "thought_delta", delta: "部署清单" });
+    handleStreamEvent({ type: "text_delta", messageId: "m1", delta: "好的，" });
+    handleStreamEvent({ type: "thought_delta", delta: "，补充" });
+    handleStreamEvent({ type: "text_delta", messageId: "m1", delta: "开始执行" });
+
+    const kinds = messages.value[0].blocks?.map((b) => b.kind);
+    expect(kinds).toEqual(["thought", "text", "thought", "text"]);
+    expect(messages.value[0].blocks?.[0]).toMatchObject({ kind: "thought", content: "先看部署清单" });
+    expect(messages.value[0].blocks?.[1]).toMatchObject({ kind: "text", content: "好的，" });
+    expect(messages.value[0].blocks?.[2]).toMatchObject({ kind: "thought", content: "，补充" });
+    expect(messages.value[0].blocks?.[3]).toMatchObject({ kind: "text", content: "开始执行" });
+  });
+
+  it("suspended/resumed → suspensions 挂起面：审批终态按 payload.approved 归因", () => {
+    const { suspensions, handleStreamEvent } = useAgentChat();
+
+    handleStreamEvent({
+      type: "suspended",
+      actionId: "act-1",
+      toolName: "bash_run",
+      args: { command: "kubectl apply" },
+      timeoutMs: 60000,
+    });
+    expect(suspensions.value).toHaveLength(1);
+    expect(suspensions.value[0]).toMatchObject({ actionId: "act-1", status: "pending", kind: "approval" });
+
+    // 重复 suspended（重连重放）去重
+    handleStreamEvent({
+      type: "suspended",
+      actionId: "act-1",
+      toolName: "bash_run",
+      args: { command: "kubectl apply" },
+      timeoutMs: 60000,
+    });
+    expect(suspensions.value).toHaveLength(1);
+
+    handleStreamEvent({ type: "resumed", actionId: "act-1", payload: { approved: true, note: "放行" } });
+    expect(suspensions.value[0].status).toBe("approved");
+    expect(suspensions.value[0].payload).toEqual({ approved: true, note: "放行" });
+  });
+
+  it("resumed 收口归因：timeout/aborted/cancel 信封各归其位", () => {
+    const { suspensions, handleStreamEvent } = useAgentChat();
+    const suspend = (id: string) =>
+      handleStreamEvent({
+        type: "suspended",
+        actionId: id,
+        toolName: "ui_form",
+        args: {},
+        timeoutMs: 30000,
+      });
+
+    suspend("t1");
+    suspend("t2");
+    suspend("t3");
+    handleStreamEvent({ type: "resumed", actionId: "t1", payload: { reason: "timeout" } });
+    handleStreamEvent({ type: "resumed", actionId: "t2", payload: { reason: "aborted" } });
+    handleStreamEvent({ type: "resumed", actionId: "t3", payload: { envelope: { kind: "cancel" } } });
+    expect(suspensions.value.map((s) => s.status)).toEqual(["timeout", "cancelled", "cancelled"]);
+  });
+
+  it("aborted → abortedReason 落值且流式态复位，跨轮不串写旧消息", () => {
+    const { isStreaming, abortedReason, messages, handleStreamEvent } = useAgentChat();
+    handleStreamEvent({ type: "turn_start", turnId: "t-1", startedAt: Date.now() });
+    expect(isStreaming.value).toBe(true);
+    handleStreamEvent({ type: "text_delta", messageId: "m1", delta: "被中止前已收文本" });
+    handleStreamEvent({ type: "aborted", reason: "token_budget" });
+    expect(abortedReason.value).toBe("token_budget");
+    expect(isStreaming.value).toBe(false);
+
+    // 中止后新开一轮：delta 必须落在新消息（不复用上一轮被中止的消息引用）
+    handleStreamEvent({ type: "turn_start", turnId: "t-2", startedAt: Date.now() });
+    handleStreamEvent({ type: "text_delta", messageId: "m2", delta: "新轮文本" });
+    expect(messages.value).toHaveLength(2);
+    expect(messages.value[0].blocks?.map((b) => (b as any).content)).toEqual(["被中止前已收文本"]);
+    expect(messages.value[1].blocks?.map((b) => (b as any).content)).toEqual(["新轮文本"]);
+  });
+
+  it("error 终结轮次：复位引用，下一轮 delta 落新消息（跨轮不串写）", () => {
+    const { isStreaming, messages, handleStreamEvent } = useAgentChat();
+    handleStreamEvent({ type: "turn_start", turnId: "t-e1", startedAt: Date.now() });
+    handleStreamEvent({ type: "text_delta", messageId: "m1", delta: "出错前文本" });
+    handleStreamEvent({ type: "error", message: "boom" });
+    expect(isStreaming.value).toBe(false);
+
+    // 出错后新开一轮：不复用出错轮的消息引用
+    handleStreamEvent({ type: "turn_start", turnId: "t-e2", startedAt: Date.now() });
+    handleStreamEvent({ type: "text_delta", messageId: "m2", delta: "重试轮文本" });
+    expect(messages.value).toHaveLength(2);
+    expect(messages.value[0].blocks?.map((b) => (b as any).content)).toEqual(["出错前文本"]);
+    expect(messages.value[1].blocks?.map((b) => (b as any).content)).toEqual(["重试轮文本"]);
+  });
+
+  it("suspensions.kind 归类：registry 声明 L2→form / L3→collab / 其余→approval", () => {
+    const { suspensions, handleStreamEvent } = useAgentChat();
+    // ui_form（内置 L2）→ form
+    handleStreamEvent({ type: "suspended", actionId: "k1", toolName: "ui_form", args: {}, timeoutMs: 1000 });
+    // ui_agent_plan（内置 L3）→ collab
+    handleStreamEvent({ type: "suspended", actionId: "k2", toolName: "ui_agent_plan", args: {}, timeoutMs: 1000 });
+    // bash_run（registry 无声明 = 审批闸工具）→ approval
+    handleStreamEvent({ type: "suspended", actionId: "k3", toolName: "bash_run", args: {}, timeoutMs: 1000 });
+    expect(suspensions.value.map((s) => s.kind)).toEqual(["form", "collab", "approval"]);
+  });
+
+  it("sendMessage 透传 resume 字段进 /api/chat 请求体（仅显式携带时）", async () => {
+    const sseBody = (events: unknown[]) =>
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          const enc = new TextEncoder();
+          for (const e of events) controller.enqueue(enc.encode(`data: ${JSON.stringify(e)}\n\n`));
+          controller.enqueue(enc.encode("data: [DONE]\n\n"));
+          controller.close();
+        },
+      });
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      body: sseBody([{ type: "turn_end", stepCount: 1, durationMs: 1 }]),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const { sendMessage } = useAgentChat();
+      await sendMessage("继续完成", {
+        resumeFromCheckpointId: "cp-9",
+        resumeSideEffectFreeTools: ["fs_read", "fs_list"],
+      });
+      expect(JSON.parse(fetchMock.mock.calls[0][1].body as string)).toMatchObject({
+        prompt: "继续完成",
+        resumeFromCheckpointId: "cp-9",
+        resumeSideEffectFreeTools: ["fs_read", "fs_list"],
+      });
+
+      // 不携带 resume → 请求体无该字段（undefined 不会被 JSON.stringify 序列化）
+      const { sendMessage: send2 } = useAgentChat();
+      await send2("普通轮", {});
+      const body2 = JSON.parse(fetchMock.mock.calls[1][1].body as string);
+      expect("resumeFromCheckpointId" in body2).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("turn_start.resumedCheckpointId → 续跑归因数据面（徽标数据源）", () => {
+    const { resumedFromCheckpointId, isStreaming, handleStreamEvent } = useAgentChat();
+    handleStreamEvent({
+      type: "turn_start",
+      turnId: "t-r1",
+      startedAt: Date.now(),
+      resumed: true,
+      resumedCheckpointId: "cp-42",
+    });
+    expect(isStreaming.value).toBe(true);
+    expect(resumedFromCheckpointId.value).toBe("cp-42");
+
+    // 常规轮（无归因字段）→ null
+    handleStreamEvent({ type: "turn_end", stepCount: 1, durationMs: 10 });
+    handleStreamEvent({ type: "turn_start", turnId: "t-r2", startedAt: Date.now() });
+    expect(resumedFromCheckpointId.value).toBeNull();
+  });
+
+  it("usage 事件进 lastUsage 并触发 onUsage", () => {
+    const onUsage = vi.fn();
+    const { lastUsage, handleStreamEvent } = useAgentChat({ onUsage });
+    const usage = {
+      type: "usage" as const,
+      promptTokens: 320,
+      completionTokens: 80,
+      totalTokens: 400,
+    };
+    handleStreamEvent(usage);
+    expect(lastUsage.value).toEqual(usage);
+    expect(onUsage).toHaveBeenCalledWith(usage);
+  });
+
   it("replays mock events sequentially", async () => {
     const { messages, isStreaming, playMockEvents } = useAgentChat();
 
     await playMockEvents([
       { type: "text_delta", messageId: "m1", delta: "Task starting..." },
-      { type: "turn_end" },
+      { type: "turn_end", stepCount: 1, durationMs: 100 },
     ], 5);
 
     expect(isStreaming.value).toBe(false);
@@ -290,8 +497,8 @@ describe("Agent Runtime - submitAction 信封通道（TASK-090）", () => {
     toolCallId: string,
     componentName: string,
   ) => {
-    chat.handleStreamEvent({ type: "component_start", messageId: "m1", toolCallId, componentName });
-    chat.handleStreamEvent({ type: "component_executing", toolCallId, args: {} });
+    chat.handleStreamEvent({ type: "tool_call_start", messageId: "m1", toolCallId, toolName: componentName });
+    chat.handleStreamEvent({ type: "tool_call_executing", toolCallId, toolName: componentName, args: {} });
   };
 
   const blockOf = (chat: ReturnType<typeof useAgentChat>, toolCallId: string) =>
@@ -417,8 +624,8 @@ describe("Agent Runtime - deriveResultSchema 派生钩子与 422 重填闭环（
     componentName: string,
     args: Record<string, unknown> = {},
   ) => {
-    chat.handleStreamEvent({ type: "component_start", messageId: "m1", toolCallId, componentName });
-    chat.handleStreamEvent({ type: "component_executing", toolCallId, args });
+    chat.handleStreamEvent({ type: "tool_call_start", messageId: "m1", toolCallId, toolName: componentName });
+    chat.handleStreamEvent({ type: "tool_call_executing", toolCallId, toolName: componentName, args });
   };
 
   it("deriveResultSchema 按挂起 args 派生：本地校验用派生 Schema（required 来自 args）", async () => {
@@ -492,8 +699,8 @@ describe("Agent Runtime - patch 信封不乐观更新（评审 C-1 回归）", (
     toolCallId: string,
     componentName: string,
   ) => {
-    chat.handleStreamEvent({ type: "component_start", messageId: "m1", toolCallId, componentName });
-    chat.handleStreamEvent({ type: "component_executing", toolCallId, args: {} });
+    chat.handleStreamEvent({ type: "tool_call_start", messageId: "m1", toolCallId, toolName: componentName });
+    chat.handleStreamEvent({ type: "tool_call_executing", toolCallId, toolName: componentName, args: {} });
   };
 
   const blockOf = (chat: ReturnType<typeof useAgentChat>, toolCallId: string) =>

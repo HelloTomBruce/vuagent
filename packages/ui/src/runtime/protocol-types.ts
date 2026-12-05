@@ -6,14 +6,17 @@
  * @sinclair/typebox 的依赖声明，发布后宿主会解析到一个 npm 上不存在的
  * workspace 包，导致 `npm i @vuagent/ui` 直接失败。内联类型让发布包
  * 零外部依赖（peer 仅 vue），契约语义与 @vuagent/protocol 保持一致，
- * 两端类型演进时需人工同步（见 packages/protocol/src/lifecycle.ts / events.ts /
- * interaction.ts），同步由 scripts/check-protocol-sync.mjs 卡口机械把关。
+ * 两端类型演进时需人工同步（见 packages/protocol/src/lifecycle.ts /
+ * stream-schema.ts / interaction.ts），同步由 scripts/check-protocol-sync.mjs 卡口机械把关。
  *
- * TASK-090：追加 vendor 交互契约类型（protocol/src/interaction.ts）——
+ * v0.14：UIStreamEvent 词表退役（TASK-056 退役计划条件 1 兑现），runtime
+ * useAgentChat 迁移至 HarnessStreamEvent（server SSE 直发词表，全链路单一
+ * 事实来源 stream-schema.ts）。HarnessStreamEvent / UsageContextPart /
+ * HarnessStreamEventType 在 protocol 侧是 Static<>/keyof 计算类型，此处按
+ * Schema 语义展开为字面声明（卡口对计算类型做名集合比对，形状保真由
+ * protocol 侧 Schema 测试与本包事件快照测试双侧兜底）。
+ * TASK-090：vendor 交互契约类型（protocol/src/interaction.ts）——
  * 信封（UIActionEnvelope）与交互能力声明（UIComponentInteraction）。
- * 协议侧 ActionMeta/UIActionEnvelope 是 Static<typeof Schema> 计算类型，
- * 此处按 Schema 语义展开为字面声明（卡口对计算类型做名集合比对，
- * 形状保真由 protocol 侧 Schema 测试与本包信封快照测试双侧兜底）。
  */
 
 /**
@@ -56,6 +59,11 @@ export type MessageBlock =
     }
   | {
       id: string;
+      kind: "thought";
+      content: string;
+    }
+  | {
+      id: string;
       kind: "component";
       toolCallId: string;
       componentName: string;
@@ -65,70 +73,169 @@ export type MessageBlock =
       error?: string;
     };
 
+// ==========================================
+// HarnessStreamEvent（vendored 自 protocol/src/stream-schema.ts，v0.14）
+// server (SSE 推送) 与前端 (流式消费) 共用的 18 事件契约。
+// ==========================================
+
+/** usage 事件的上下文分段（窗口占用口径的分段格子） */
+export type UsageContextPart = {
+  id: string;
+  label: string;
+  tokens: number;
+  kind: "system" | "history" | "tools";
+};
+
+/** traj 信封内联的轨迹事件形状（匿名内联于 HarnessStreamEvent 的 traj 成员） */
+
 /**
- * 前端 UI 消费的归一化流式事件协议 (UIStreamEvent)
+ * Harness 标准事件流（18 事件判别联合）。
+ * 字面展开对应 stream-schema.ts 的 TypeBox 定义——schema 是唯一事实来源，
+ * 本副本仅类型使用；漂移由 check-protocol-sync 卡口（名集合层）+ 事件快照测试兜底。
  */
-export type UIStreamEvent =
-  /**
-   * 文本流式增量：助手普通的流式文字回复
-   */
+export type HarnessStreamEvent =
+  | { type: "thought_delta"; seq?: number; messageId?: string; delta: string }
+  | { type: "text_delta"; seq?: number; messageId: string; delta: string }
   | {
-      type: "text_delta";
+      type: "ui_agent_plan";
+      seq?: number;
+      title: string;
+      steps: Array<{
+        id: string;
+        title: string;
+        status: "pending" | "running" | "done" | "error";
+        duration?: number;
+        startedAt?: number;
+      }>;
+    }
+  | {
+      type: "ui_code_diff";
+      seq?: number;
+      file: string;
+      oldCode: string;
+      newCode: string;
+      additions?: number;
+      deletions?: number;
+    }
+  | {
+      type: "ui_terminal_log";
+      seq?: number;
+      title?: string;
+      lines: Array<{
+        text: string;
+        kind?: "cmd" | "stdout" | "stderr" | "ok" | "warn";
+      }>;
+    }
+  | {
+      type: "ui_metric_chart";
+      seq?: number;
+      title?: string;
+      points: Array<{ time: string; value: number }>;
+    }
+  | {
+      type: "tool_call_start";
+      seq?: number;
       messageId: string;
-      delta: string;
-    }
-  /**
-   * 组件生命周期开始：大模型发起某 UI 工具调用
-   */
-  | {
-      type: "component_start";
-      messageId: string;
       toolCallId: string;
-      componentName: string;
+      toolName: string;
     }
-  /**
-   * 组件参数流式增量：大模型吐出的半截 JSON 被服务端或前端容错解析出的局部 Props
-   */
   | {
-      type: "component_args_delta";
+      type: "tool_call_args_delta";
+      seq?: number;
       toolCallId: string;
-      partialArgs: Record<string, any>;
+      partialArgs: Record<string, unknown>;
     }
-  /**
-   * 组件执行/交互就绪阶段：参数已生成完毕
-   * 对于 HITL 交互类组件，此事件代表已进入等待人工交互的挂起态
-   */
   | {
-      type: "component_executing";
+      type: "tool_call_executing";
+      seq?: number;
       toolCallId: string;
-      componentName?: string;
-      args: Record<string, any>;
+      toolName: string;
+      args: Record<string, unknown>;
     }
-  /**
-   * 组件完成态：工具执行完成或用户已提交人工交互，或发生错误
-   */
   | {
-      type: "component_ready";
+      type: "tool_call_result";
+      seq?: number;
       toolCallId: string;
-      componentName?: string;
+      toolName: string;
       status: "done" | "error";
-      data?: any;
+      data?: unknown;
       error?: string;
     }
-  /**
-   * 本轮对话流式生成完毕
-   */
   | {
-      type: "turn_end";
+      type: "usage";
+      seq?: number;
+      promptTokens: number;
+      completionTokens: number;
+      totalTokens: number;
+      contextWindow?: number;
+      parts?: UsageContextPart[];
+      reasoningTokens?: number;
+      cachedTokens?: number;
+      cacheCreationTokens?: number;
     }
-  /**
-   * 对话或通道级异常
-   */
   | {
-      type: "error";
-      code?: string;
-      message: string;
-    };
+      type: "suspended";
+      seq?: number;
+      actionId: string;
+      toolName: string;
+      args: Record<string, unknown>;
+      timeoutMs: number;
+    }
+  | {
+      type: "traj";
+      seq?: number;
+      event: {
+        id: string;
+        at: number;
+        endAt?: number;
+        lane: "input" | "model" | "tool";
+        role: "user" | "assistant" | "tool" | "system" | "context";
+        title: string;
+        detail?: string;
+        result?: string;
+        turn: number;
+        durationMs?: number;
+      };
+    }
+  | { type: "resumed"; seq?: number; actionId: string; payload: unknown }
+  | { type: "turn_end"; seq?: number; stepCount: number; durationMs: number }
+  | {
+      type: "turn_start";
+      seq?: number;
+      turnId: string;
+      startedAt: number;
+      /** v0.14 转正（TASK-101）：mid-turn resume 归因——本轮自 checkpoint 续跑 */
+      resumed?: boolean;
+      resumedCheckpointId?: string;
+    }
+  | {
+      type: "aborted";
+      seq?: number;
+      turnId?: string;
+      reason: "user" | "timeout" | "preempt" | "process_restart" | "token_budget";
+    }
+  | { type: "error"; seq?: number; message: string; code?: string };
+
+/** 全部事件名联合（keyof HarnessStreamEventSchemas 的字面展开） */
+export type HarnessStreamEventType =
+  | "thought_delta"
+  | "text_delta"
+  | "ui_agent_plan"
+  | "ui_code_diff"
+  | "ui_terminal_log"
+  | "ui_metric_chart"
+  | "tool_call_start"
+  | "tool_call_args_delta"
+  | "tool_call_executing"
+  | "tool_call_result"
+  | "usage"
+  | "suspended"
+  | "traj"
+  | "resumed"
+  | "turn_end"
+  | "turn_start"
+  | "aborted"
+  | "error";
 
 // ==========================================
 // UI ↔ LLM 交互契约（vendored 自 protocol/src/interaction.ts，TASK-090）
@@ -223,4 +330,9 @@ export interface UIComponentInteraction {
    * 超时不允许映射为 submit（半成品值不得当作用户意图，设计文档 §6）。
    */
   timeoutMeaning?: "cancel" | "deny";
+}
+/** 事件契约校验失败详情（protocol 侧字面接口，卡口文本级比对；置于文件尾对齐其 EOF 终止边界） */
+export interface StreamEventValidationError {
+  path: string;
+  message: string;
 }

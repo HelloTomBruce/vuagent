@@ -8,6 +8,8 @@ import type {
   ActionMeta,
   AgentComponentBaseProps,
   AgentComponentStatus,
+  HarnessStreamEvent,
+  HarnessStreamEventType,
   MessageBlock,
   UIActionCancelEnvelope,
   UIActionEnvelope,
@@ -16,13 +18,14 @@ import type {
   UIActionSubmitEnvelope,
   UIComponentInteraction,
   UIInteractionLevel,
-  UIStreamEvent,
 } from "./protocol-types";
 
 export type {
   ActionMeta,
   AgentComponentBaseProps,
   AgentComponentStatus,
+  HarnessStreamEvent,
+  HarnessStreamEventType,
   MessageBlock,
   UIActionCancelEnvelope,
   UIActionEnvelope,
@@ -31,7 +34,6 @@ export type {
   UIActionSubmitEnvelope,
   UIComponentInteraction,
   UIInteractionLevel,
-  UIStreamEvent,
 };
 
 export interface CustomProviderConfig {

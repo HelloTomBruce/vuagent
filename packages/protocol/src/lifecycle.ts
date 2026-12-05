@@ -50,6 +50,11 @@ export type MessageBlock =
     }
   | {
       id: string;
+      kind: "thought";
+      content: string;
+    }
+  | {
+      id: string;
       kind: "component";
       toolCallId: string;
       componentName: string;

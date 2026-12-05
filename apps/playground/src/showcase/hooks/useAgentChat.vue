@@ -14,7 +14,7 @@ async function play() {
       { type: "text_delta", messageId: "m1", delta: "发布成功后版本会进入 " },
       { type: "text_delta", messageId: "m1", delta: "registry 的 validate 阶段，" },
       { type: "text_delta", messageId: "m1", delta: "期间 npm view 与安装都解析不到。" },
-      { type: "turn_end" },
+      { type: "turn_end", stepCount: 1, durationMs: 420 },
     ],
     140,
   );

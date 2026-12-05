@@ -122,8 +122,9 @@ const emit = defineEmits(["update:visible"]);
 
 const inputPrompt = ref("");
 
-// 初始化流式状态机
-const { messages, isStreaming, sendMessage, currentAssistantMsg } = useAgentChat({
+// 初始化流式状态机（消费 server 直发的 HarnessStreamEvent 词表：
+// 文本/思考链/卡片生命周期/HITL 挂起面全部内建）
+const { messages, isStreaming, suspensions, sendMessage, submitAction } = useAgentChat({
   apiBaseUrl: "http://localhost:6880",
   sessionId: "copilot_drawer_session",
   onError: (err) => {
@@ -131,7 +132,7 @@ const { messages, isStreaming, sendMessage, currentAssistantMsg } = useAgentChat
   },
 });
 
-// 发送用户指令
+// 发送用户指令（permission: "review" 开启高危操作阻断审批）
 async function handleSend() {
   if (!inputPrompt.value.trim() || isStreaming.value) return;
   const prompt = inputPrompt.value;
@@ -139,8 +140,19 @@ async function handleSend() {
 
   await sendMessage(prompt, {
     mode: "ask",
-    safety: "review", // 敏感操作开启人机审批
+    permission: "review",
   });
+}
+
+// HITL 回传：审批（L1）/ 表单（L2）统一走交互信封
+async function decide(actionId: string, approved: boolean) {
+  await submitAction(actionId, {
+    kind: "submit",
+    values: { approved, reason: approved ? "确认放行" : "已驳回" },
+  });
+}
+async function cancelForm(actionId: string) {
+  await submitAction(actionId, { kind: "cancel", reason: "放弃填写" });
 }
 </script>
 
@@ -157,23 +169,45 @@ async function handleSend() {
         <div class="avatar">{{ msg.role === 'user' ? '👤' : '🤖' }}</div>
         
         <div class="message-content">
-          <!-- 1. 文本内容渲染 -->
-          <div v-if="msg.content" class="text-bubble">{{ msg.content }}</div>
+          <!-- 0. 用户消息：runtime 在 content 上携带原文（无 blocks） -->
+          <div v-if="msg.role === 'user' && msg.content" class="text-bubble">{{ msg.content }}</div>
 
-          <!-- 2. 结构化混排块（计划、审批门、业务卡片） -->
-          <div v-if="msg.blocks && msg.blocks.length" class="blocks-container">
+          <!-- 1. 助手消息：思考链（thought 独立块）与正文（text 块）按块序渲染 -->
+          <template v-if="msg.role !== 'user'" v-for="block in msg.blocks ?? []" :key="block.id">
+            <details v-if="block.kind === 'thought'" class="thought">{{ block.content }}</details>
+            <div v-else-if="block.kind === 'text'" class="text-bubble">{{ block.content }}</div>
+
+            <!-- 2. 结构化混排块（计划、审批门、业务卡片） -->
             <VaAgentRenderer
-              v-for="block in msg.blocks"
-              :key="block.id"
+              v-else-if="block.kind === 'component'"
               :component-name="block.componentName"
               :tool-call-id="block.toolCallId"
               :args="block.args"
-              :state="block.state"
+              :status="block.status"
+              :result="block.result"
               api-base-url="http://localhost:6880"
             />
-          </div>
+          </template>
         </div>
       </div>
+    </div>
+
+    <!-- 3. HITL 挂起面（suspended/resumed）：按 runtime 归类的 kind 分轨渲染——
+         approval（审批闸）/ form（表单，L2）/ collab（协作，L3）。
+         kind 由 runtime 按 agent registry 的交互声明归一，宿主无需自行按 toolName 猜 -->
+    <div v-if="suspensions.length" class="suspensions">
+      <VaApprovalCard
+        v-for="s in suspensions.filter(x => x.kind === 'approval')"
+        :key="s.actionId"
+        :title="`高危操作审批：${s.toolName}`"
+        :detail="JSON.stringify(s.args, null, 2)"
+        risk="high"
+        :decided="s.status === 'submitted' || s.status === 'approved' ? 'approved' : s.status === 'denied' ? 'denied' : undefined"
+        @approve="decide(s.actionId, true)"
+        @deny="decide(s.actionId, false)"
+      />
+      <!-- 表单/协作挂起：s.kind === 'form' 渲染表单卡（VaForm + formFieldErrors 回填）；
+           s.kind === 'collab' 渲染协作计划卡（确认/放弃走 submitAction 信封），此处从略 -->
     </div>
 
     <!-- 底部输入框 -->

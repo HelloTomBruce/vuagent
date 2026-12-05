@@ -94,16 +94,16 @@ describe("useAgentChat 流式 rAF 合帧", () => {
     expect(textOf(chat)).toBe("复制/截图场景需要全文");
   });
 
-  it("非 text_delta（component_start）前置 flush 保块序：text → component → text 与逐 delta 直写一致", () => {
+  it("非 text_delta（tool_call_start）前置 flush 保块序：text → component → text 与逐 delta 直写一致", () => {
     const { frames } = stubRaf();
     const chat = useAgentChat();
 
     delta(chat, "A");
     chat.handleStreamEvent({
-      type: "component_start",
+      type: "tool_call_start",
       messageId: "m1",
       toolCallId: "call-1",
-      componentName: "ui_approval_card",
+      toolName: "ui_approval_card",
     });
     // 组件块插入打断文本流：旧块缓冲已先就位，保证块序
     expect(textOf(chat)).toBe("A");

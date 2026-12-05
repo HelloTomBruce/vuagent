@@ -12,9 +12,10 @@
  *
  * @example 基本用法（类型化事件流）
  * ```ts
- * const { aborted } = await consumeSSEStream<UIStreamEvent>({
+
+ * const { aborted } = await consumeSSEStream<HarnessStreamEvent>({
  *   open: () => fetch("/api/chat", { method: "POST", body }),
- *   onEvent: (event) => reduce(event),        // event: UIStreamEvent（无类型断言）
+ *   onEvent: (event) => reduce(event),        // event: HarnessStreamEvent（无类型断言）
  *   onDone: () => finalize(),
  *   signal: controller.signal,
  * });

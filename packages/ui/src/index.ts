@@ -443,13 +443,19 @@ export {
 } from "./runtime/registry";
 export { useAgentChat } from "./runtime/useAgentChat";
 export {
+  formFieldErrors,
   setFormFieldErrors,
   clearFormFieldErrors,
   toFieldErrorRecord,
   toFieldErrorArray,
 } from "./runtime/form-errors";
 export type { EnvelopeFieldErrorItem } from "./runtime/form-errors";
-export type { ChatMessage, SendMessageOptions, UseAgentChatOptions } from "./runtime/useAgentChat";
+export type {
+  AgentSuspension,
+  ChatMessage,
+  SendMessageOptions,
+  UseAgentChatOptions,
+} from "./runtime/useAgentChat";
 // TASK-090：交互信封本地预校验（提交前拦截必败请求；server 边界复核仍是权威）
 export { UIActionLocalValidationError } from "./runtime/interaction-validation";
 // TASK-114：共享流式消费件（库 runtime 与宿主流式数据域同一实现）
@@ -472,7 +478,8 @@ export type {
   UIActionSubmitEnvelope,
   UIComponentInteraction,
   UIInteractionLevel,
-  UIStreamEvent,
+  HarnessStreamEvent,
+  HarnessStreamEventType,
 } from "./runtime/types";
 export { default as VaAgentRenderer } from "./runtime/VaAgentRenderer.vue";
 
