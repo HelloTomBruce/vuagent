@@ -146,11 +146,18 @@ export interface AgentTurnRequest {
   /** 请求级工具黑名单（与全局禁用集取并集） */
   disabledTools?: string[];
   /**
-   * TASK-101 实验原型（VUAGENT_EXPERIMENT_RESUME=1 门控，不进默认路径）：
-   * 从指定 checkpoint 快照重建历史起点续跑（resumed 归因）。语义与边界见
-   * docs/design/mid-turn-resume.md——仅程序化宿主可用，HTTP 路由不暴露该字段。
+   * TASK-101（v0.14 转正）：从指定 checkpoint 快照重建历史起点续跑。
+   * 显式 opt-in——请求不携带时零行为差异；快照缺失回落常规 history-builder
+   * 口径（不报错）。语义与边界见 docs/design/mid-turn-resume.md。
    */
   resumeFromCheckpointId?: string;
+  /**
+   * TASK-101（v0.14 转正）：声明式副作用豁免清单（重放策略）。
+   * 清单内工具在续跑中被模型重发且 (name, args) 与快照内调用一致时，
+   * 直接回放快照内原值结果、不重发给实际执行器（幂等工具的确定性重放）；
+   * 缺省空 = 全部真实重发（保守默认，诚实语义不稀释）。
+   */
+  resumeSideEffectFreeTools?: string[];
 }
 
 /** 图片附件入参：结构校验见 /api/chat 路由（张数/大小/类型白名单） */

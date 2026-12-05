@@ -162,7 +162,7 @@ export class OpsReporter {
     });
   }
 
-  /** TASK-101 实验原型：mid-turn resume 归因（VUAGENT_EXPERIMENT_RESUME 门控，不进默认路径） */
+  /** TASK-101（v0.14 转正）：mid-turn resume 归因（显式携带 resumeFromCheckpointId 即生效） */
   turnResumed(checkpointId: string): void {
     this.emit({
       type: "info",
@@ -170,7 +170,7 @@ export class OpsReporter {
       sessionId: this.ids.sessionId,
       turnId: this.ids.turnId,
       code: "TURN_RESUMED",
-      detail: `从 checkpoint ${checkpointId} 快照续跑（实验原型，诚实归因 resumed）`,
+      detail: `从 checkpoint ${checkpointId} 快照续跑（诚实归因：本轮为新轮次，历史恢复至快照边界）`,
     });
   }
 

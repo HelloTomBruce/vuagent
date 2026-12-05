@@ -1281,6 +1281,13 @@ export function createHarnessServer(options: ServerOptions = {}) {
           images: turnImages,
           // TASK-050：附件元数据（回显用，白名单校验，不参与请求构造）
           attachments: pickAttachmentMeta(body.attachments),
+          // TASK-101（v0.14 转正）：mid-turn resume——仅显式携带时生效（诚实语义：
+          // 续跑是叠加选项，缺省路径行为逐字节不变）；豁免清单随请求声明
+          resumeFromCheckpointId:
+            typeof body.resumeFromCheckpointId === "string" && body.resumeFromCheckpointId.trim()
+              ? body.resumeFromCheckpointId.trim()
+              : undefined,
+          resumeSideEffectFreeTools: pickToolNames(body.resumeSideEffectFreeTools),
         },
         { preempt }
       );

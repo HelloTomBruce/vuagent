@@ -98,6 +98,36 @@ export interface ToolStepInput {
   maxToolResultChars?: number;
   /** 轮次级附加禁用工具名集合（来自 allowedTools / disabledTools） */
   turnDisabledNames?: Set<string>;
+  /**
+   * TASK-101（v0.14 转正）：续跑重放表（键 = toolReplayKey，值 = 快照内原值结果）。
+   * 命中且该工具 ∈ 宿主豁免清单（resumeSideEffectFreeTools）→ 不重发执行器，
+   * 直接回放原值（幂等工具的确定性重放）；缺省不传 = 全部真实执行（保守默认）。
+   */
+  replayResults?: Map<string, string>;
+}
+
+/**
+ * 续跑重放表的键（TASK-101）：工具名 + 规范化参数（键递归排序后序列化，
+ * 消除模型两次吐参的键序噪声）。构建（agent-loop 从快照提取）与查询
+ * （executor 重放短路）共用同一函数——两端口径漂移即重放失效。
+ */
+export function toolReplayKey(name: string, args: unknown): string {
+  const canonical = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(canonical);
+    if (value && typeof value === "object") {
+      const record = value as Record<string, unknown>;
+      const out: Record<string, unknown> = {};
+      for (const key of Object.keys(record).sort()) out[key] = canonical(record[key]);
+      return out;
+    }
+    return value;
+  };
+  try {
+    return `${name}::${JSON.stringify(canonical(args))}`;
+  } catch {
+    // 不可序列化参数（理论不可达）：退化为原始字符串形态
+    return `${name}::${String(args)}`;
+  }
 }
 
 /** 调用链卡片（TASK-006 持久化卡片的运行时形态） */
@@ -627,6 +657,24 @@ async function runSandboxExec(
     contextHandle: deps.contextHandle,
     toolActivationHandle: deps.toolActivationHandle,
   };
+
+  // TASK-101 续跑重放短路：豁免清单内工具 + (name, args) 与快照内调用一致
+  // → 不重发执行器，回放快照原值（事件链照常发出，前端呈现与真实执行一致）
+  const replayKey = toolReplayKey(decision.call.name, decision.effectiveParsedArgs);
+  if (input.replayResults?.has(replayKey)) {
+    const replayed = input.replayResults.get(replayKey)!;
+    console.log(`[Vuagent Tool] Replay [${decision.call.name}] from resume snapshot (side-effect-free)`);
+    finalizeAndEmit(
+      deps,
+      input,
+      decision,
+      false,
+      replayed,
+      undefined,
+      0
+    );
+    return;
+  }
 
   const execRes = await deps.toolRegistry.execute(
     decision.call.name,

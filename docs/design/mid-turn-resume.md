@@ -1,6 +1,6 @@
 # Mid-turn Resume 设计（TASK-101 实验原型）
 
-> 状态：**设计 + 门控原型**，不进默认路径。原型入口：`VUAGENT_EXPERIMENT_RESUME=1` + 程序化请求携带 `resumeFromCheckpointId`（HTTP 路由不暴露该字段）。
+> 状态：**已转正（v0.14，TASK-101）**。`VUAGENT_EXPERIMENT_RESUME` 门控移除——显式携带即生效：程序化字段 + `/api/chat` 请求体 `resumeFromCheckpointId` / `resumeSideEffectFreeTools`。诚实语义不变：续跑永远是叠加选项，缺省路径行为逐字节不变。
 > 主张对齐：「诚实崩溃恢复」是产品证据链的一部分（落地页已校准该语义）——本设计的一切取舍以**不稀释诚实语义**为前提。
 
 ## 1. 目标与非目标
@@ -60,9 +60,9 @@ HITL 挂起协程是进程内 Promise（TASK-100 的 Redis 外置只持久化**�
 - partial JSON 静默修复发 `MODEL_PARTIAL_REPAIR`（warn）——不再无声吞掉格式错误；
 - 协议版本协商：`x-vuagent-protocol-version` 显式头不一致 → 426 + supported 清单（chat / stream 两路由）。
 
-## 7. 转正检查单（若实验验证通过）
+## 7. 转正检查单（v0.14 全部兑现）
 
-1. SSE 协议加 `resumed` 归因字段（protocol + stream-schema + sync 门禁 + ui reducer 徽标）；
-2. 声明式副作用豁免清单落地；
-3. /api/chat 路由暴露 resume 参数（带审批确认交互——费用面提示）；
-4. 真实端点验收挂 docs/verification.md（并入 TASK-053 遗留清单）。
+1. ✅ SSE 协议加 `resumed` 归因字段（turn_start.resumed / resumedCheckpointId：protocol stream-schema + ui vendored 同步 + check-protocol-sync 卡口 + ui runtime `resumedFromCheckpointId` 数据面）；
+2. ✅ 声明式副作用豁免清单落地（`resumeSideEffectFreeTools`：豁免工具的重发调用命中快照 (name, args) 时回放原值不重发执行器——`toolReplayKey` 规范化键口径两端共用；缺省空 = 全部真实重发 + 诚实续跑注释注入上下文）；
+3. ✅ /api/chat 路由暴露 resume 参数（费用面确认交互随宿主编排——v0.14 拍板仅 API + 文档，console 一键续跑按钮待真实使用反馈）；
+4. ⏳ 真实端点验收挂 docs/verification.md（并入 TASK-053 遗留清单——kill -9 → 重启 → 续跑 → ops 台账 + 徽标，待执行）。

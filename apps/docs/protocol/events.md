@@ -8,7 +8,7 @@
 
 | 分组 | 事件名 (`type`) | 承载的业务语义 |
 | :--- | :--- | :--- |
-| **轮次控制** | `turn_start` | 轮次开始，前端据此进入 Loading 状态 |
+| **轮次控制** | `turn_start` | 轮次开始，前端据此进入 Loading 状态；checkpoint 续跑轮携带 `resumed` 归因字段 |
 | | `turn_end` | 轮次顺利完成，包含总步数与总耗时 |
 | | `aborted` | 任务被显式中止（用户取消 / 超时 / 顶替 / 预算耗尽） |
 | | `error` | 发生不可恢复的执行异常 |
@@ -41,6 +41,25 @@
   "seq": 1
 }
 ```
+
+**续跑归因（v0.14 转正，TASK-101）**：mid-turn resume 的轮次（宿主显式携带
+`resumeFromCheckpointId` 发起）会额外携带两个可选字段——
+
+```json
+{
+  "type": "turn_start",
+  "turnId": "turn_98721390",
+  "startedAt": 1700000000000,
+  "seq": 2,
+  "resumed": true,
+  "resumedCheckpointId": "cp-turn_98721389-3"
+}
+```
+
+- `resumed: boolean`——本轮是否自 checkpoint 续跑；缺省轮次不携带（缺省路径行为不变）；
+- `resumedCheckpointId: string`——续跑起点快照 id，与 ops 台账 `TURN_RESUMED` 同源。
+
+前端消费：`useAgentChat` 的 `resumedFromCheckpointId` 响应式值（续跑轮非空），宿主据此渲染「从 checkpoint 续跑」徽标。诚实语义：续跑永远是叠加选项——崩溃默认只做诚实的 `error/process_restart` 标记，续跑必须由宿主显式发起。
 
 ### `turn_end`（轮次完成）
 当 ReAct 循环收敛且模型不再发起工具调用时发送，标志着本轮交互彻底完成：

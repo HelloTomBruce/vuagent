@@ -108,3 +108,23 @@ curl -N http://localhost:6880/api/chat -H "Content-Type: application/json" -H "O
 
 - [ ] ⏳ 待执行
 - 实测记录：
+
+---
+
+## ⏳ Mid-turn resume 真机验收（TASK-101，v0.14 转正）
+
+**背景**：`resumeFromCheckpointId` / `resumeSideEffectFreeTools` 已转正（/api/chat 直发），
+stub 全绿（tests/resume-protocol.test.ts）；真实端点需确认「跑一半 kill -9 → 重启 → 显式续跑」全链。
+
+```bash
+# 1. 隔离栈起服务（见前置），开一轮长任务（多工具步）
+curl -N http://localhost:3111/api/chat -H "Content-Type: application/json" -H "Origin: $ORIGIN" \
+  -d '{"prompt": "创建三个文件并逐一写入内容"}'   # 运行中 kill -9 服务进程
+# 2. 重启服务（诚实恢复：旧轮标 error/process_restart）
+# 3. 从 ops 台账取最近 checkpoint id（GET /api/ops 或会话详情），显式续跑：
+curl -N http://localhost:3111/api/chat -H "Content-Type: application/json" -H "Origin: $ORIGIN" \
+  -d '{"prompt": "继续完成剩余工作", "resumeFromCheckpointId": "cp-<id>", "resumeSideEffectFreeTools": ["fs_read", "fs_list"]}'
+```
+
+**断言**：① SSE 首事件 `turn_start` 携带 `resumed:true` + `resumedCheckpointId`；② ops 台账 `TURN_RESUMED` 落痕；
+③ 产物完整（续跑前已完成的部分不丢失）；④ 前端（console/画廊）消息流出现续跑徽标数据（`resumedFromCheckpointId` 非空）。

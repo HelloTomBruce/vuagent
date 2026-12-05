@@ -1,7 +1,8 @@
 /**
- * TASK-101：partial JSON 修复可观测 + 协议版本协商 + mid-turn resume 门控原型
+ * TASK-101：partial JSON 修复可观测 + 协议版本协商 + mid-turn resume（v0.14 转正）
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { Type } from "@sinclair/typebox";
 import { createHarnessServer } from "../src/server.js";
 import { MemoryStorageDriver } from "../src/storage/drivers/memory.driver.js";
 import { WorkspaceRepository } from "../src/storage/repositories/workspace.repository.js";
@@ -74,12 +75,8 @@ describe("OpsReporter 新事件（TASK-101）", () => {
   });
 });
 
-describe("mid-turn resume 门控原型（TASK-101）", () => {
-  beforeEach(() => {
-    delete process.env.VUAGENT_EXPERIMENT_RESUME;
-  });
+describe("mid-turn resume 转正（TASK-101，v0.14）", () => {
   afterEach(() => {
-    delete process.env.VUAGENT_EXPERIMENT_RESUME;
     vi.restoreAllMocks();
   });
 
@@ -97,17 +94,18 @@ describe("mid-turn resume 门控原型（TASK-101）", () => {
     const mockDriver = new MockDriver();
     mockDriver.setScript({ steps: [[{ type: "text", text: "resumed-ok" }]] });
     const captured: HarnessOpsEvent[] = [];
+    const toolRegistry = new ToolRegistry();
     const loop = new AgentLoop({
       workspaceRepo,
       sessionRepo,
       settingsRepo,
       toolConfigRepo: new ToolConfigRepository(driver),
-      toolRegistry: new ToolRegistry(),
+      toolRegistry,
       actionHub: new ActionHub(),
       modelDriver: mockDriver,
       eventSink: { emit: (e) => captured.push(e) },
     });
-    // 注入历史 checkpoint（含快照）
+    // 注入历史 checkpoint（含快照：普通轮次 + 一个可豁免重放的工具调用配对）
     await sessionRepo.appendTurn(session.id, {
       id: "turn-dead",
       sessionId: session.id,
@@ -123,6 +121,17 @@ describe("mid-turn resume 门控原型（TASK-101）", () => {
           stepIndex: 1,
           messagesSnapshot: [
             { role: "user", content: "old prompt" },
+            {
+              role: "assistant",
+              tool_calls: [
+                {
+                  id: "call-snap-1",
+                  type: "function",
+                  function: { name: "probe_read", arguments: '{"path":"x.txt"}' },
+                },
+              ],
+            },
+            { role: "tool", tool_call_id: "call-snap-1", content: "snapshot original result" },
             { role: "assistant", content: "old partial answer" },
           ],
           snapshotAt: Date.now(),
@@ -132,42 +141,64 @@ describe("mid-turn resume 门控原型（TASK-101）", () => {
       createdAt: 1,
       completedAt: 2,
     } as never);
-    return { loop, sessionRepo, session, ws, captured };
+    return { loop, sessionRepo, session, ws, captured, toolRegistry, mockDriver };
   }
 
-  it("门控开 + 显式 checkpoint → 快照重建续跑 + TURN_RESUMED 归因", async () => {
-    process.env.VUAGENT_EXPERIMENT_RESUME = "1";
+  it("显式 checkpoint → 快照重建续跑：TURN_RESUMED 归因 + turn_start.resumed 字段 + 诚实注释注入", async () => {
     const { loop, session, captured } = await setupWithCheckpoint();
-    for await (const _evt of loop.runTurn({
+    const events: unknown[] = [];
+    for await (const evt of loop.runTurn({
       sessionId: session.id,
       workspaceId: session.workspaceId,
       prompt: "继续完成",
       resumeFromCheckpointId: "cp-resume-target",
     })) {
-      void _evt;
+      events.push(evt);
+      void evt;
     }
+    // ops 台账归因（含 checkpoint id）
     const resumed = captured.find((e) => (e as { code?: string }).code === "TURN_RESUMED") as {
       detail?: string;
     } | undefined;
     expect(resumed).toBeTruthy();
     expect(resumed?.detail).toContain("cp-resume-target");
+    // turn_start 归因字段（前端徽标数据源）
+    const turnStart = events.find((e) => (e as { type?: string }).type === "turn_start") as {
+      resumed?: boolean;
+      resumedCheckpointId?: string;
+    };
+    expect(turnStart.resumed).toBe(true);
+    expect(turnStart.resumedCheckpointId).toBe("cp-resume-target");
+    // 常规轮（无 resume）turn_start 不携带归因字段
+    const plain: unknown[] = [];
+    for await (const evt of loop.runTurn({
+      sessionId: session.id,
+      workspaceId: session.workspaceId,
+      prompt: "普通轮",
+    })) {
+      plain.push(evt);
+    }
+    const plainStart = plain.find((e) => (e as { type?: string }).type === "turn_start") as {
+      resumed?: boolean;
+      resumedCheckpointId?: string;
+    };
+    expect(plainStart.resumed).toBeUndefined();
+    expect(plainStart.resumedCheckpointId).toBeUndefined();
   });
 
-  it("门控关：resumeFromCheckpointId 被完全忽略（常规口径，无 TURN_RESUMED）", async () => {
+  it("不携带 resumeFromCheckpointId → 常规口径（无 TURN_RESUMED，行为不变）", async () => {
     const { loop, session, captured } = await setupWithCheckpoint();
     for await (const _evt of loop.runTurn({
       sessionId: session.id,
       workspaceId: session.workspaceId,
       prompt: "继续完成",
-      resumeFromCheckpointId: "cp-resume-target",
     })) {
       void _evt;
     }
     expect(captured.find((e) => (e as { code?: string }).code === "TURN_RESUMED")).toBeUndefined();
   });
 
-  it("门控开但 checkpoint 不存在 → 回落常规口径（不报错）", async () => {
-    process.env.VUAGENT_EXPERIMENT_RESUME = "1";
+  it("checkpoint 不存在 → 回落常规口径（不报错）", async () => {
     const { loop, session, captured } = await setupWithCheckpoint();
     for await (const _evt of loop.runTurn({
       sessionId: session.id,
@@ -178,5 +209,88 @@ describe("mid-turn resume 门控原型（TASK-101）", () => {
       void _evt;
     }
     expect(captured.find((e) => (e as { code?: string }).code === "TURN_RESUMED")).toBeUndefined();
+  });
+
+  it("豁免清单重放：续跑中重发快照内一致调用 → 回放原值，不触发执行器", async () => {
+    const { loop, session, toolRegistry, mockDriver } = await setupWithCheckpoint();
+    let executed = 0;
+    toolRegistry.register({
+      name: "probe_read",
+      description: "只读探测（测试）",
+      parameters: Type.Object({ path: Type.String() }),
+      execute: async (ctx) => {
+        executed += 1;
+        return { path: ctx.args.path, fresh: true };
+      },
+    });
+    // 步骤 1：模型重发与快照一致的调用；步骤 2：文本收尾
+    mockDriver.setScript({
+      steps: [
+        [
+          {
+            type: "tool_call",
+            id: "call-new-1",
+            name: "probe_read",
+            arguments: { path: "x.txt" },
+          },
+        ],
+        [{ type: "text", text: "done" }],
+      ],
+    });
+    const events: unknown[] = [];
+    for await (const evt of loop.runTurn({
+      sessionId: session.id,
+      workspaceId: session.workspaceId,
+      prompt: "继续完成",
+      resumeFromCheckpointId: "cp-resume-target",
+      resumeSideEffectFreeTools: ["probe_read"],
+    })) {
+      events.push(evt);
+      void evt;
+    }
+    // 执行器零触发（重放短路），结果 = 快照原值
+    expect(executed).toBe(0);
+    const resultEvt = events.find(
+      (e) => (e as { type?: string }).type === "tool_call_result" && (e as { toolCallId?: string }).toolCallId === "call-new-1"
+    ) as { status?: string; data?: unknown };
+    expect(resultEvt?.status).toBe("done");
+    expect(resultEvt?.data).toBe("snapshot original result");
+  });
+
+  it("清单外工具不进重放表：同参重发真实执行", async () => {
+    const { loop, session, toolRegistry, mockDriver } = await setupWithCheckpoint();
+    let executed = 0;
+    toolRegistry.register({
+      name: "probe_read",
+      description: "只读探测（测试）",
+      parameters: Type.Object({ path: Type.String() }),
+      execute: async (ctx) => {
+        executed += 1;
+        return { path: ctx.args.path, fresh: true };
+      },
+    });
+    mockDriver.setScript({
+      steps: [
+        [
+          {
+            type: "tool_call",
+            id: "call-new-2",
+            name: "probe_read",
+            arguments: { path: "x.txt" },
+          },
+        ],
+        [{ type: "text", text: "done" }],
+      ],
+    });
+    for await (const evt of loop.runTurn({
+      sessionId: session.id,
+      workspaceId: session.workspaceId,
+      prompt: "继续完成",
+      resumeFromCheckpointId: "cp-resume-target",
+      // 未声明豁免：保守默认 = 真实重发
+    })) {
+      void evt;
+    }
+    expect(executed).toBe(1);
   });
 });

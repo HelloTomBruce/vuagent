@@ -52,9 +52,47 @@ import type { CheckpointEntity, ModelProfileEntity } from "../storage/interfaces
 import { OpsReporter } from "./ops-reporter.js";
 import { TurnPersistence } from "./turn-persistence.js";
 import { buildHistoryMessages, SLASH_SKILL_INJECTION_PREFIX, CONTEXT_PRESSURE_PREFIX } from "./history-builder.js";
-import { executeToolCallStep } from "./tool-step-executor.js";
+import { executeToolCallStep, toolReplayKey } from "./tool-step-executor.js";
 import { LiveContextHandle } from "./context-handle.js";
 import { TOOL_SEARCH_TOOL_NAME } from "@vuagent/protocol";
+
+/**
+ * TASK-101（v0.14 转正）：从续跑快照提取「豁免清单内工具」的重放表。
+ * 快照形态 = assistant(tool_calls) + role:"tool"(tool_call_id → content) 配对；
+ * 仅收编 (name ∈ 豁免清单) 的配对，键与 executor 查询共用 toolReplayKey 口径。
+ * 同 (name, args) 在快照内多次出现时取**最后一次**结果（Map.set 覆盖）：
+ * 豁免工具被声明为无副作用，其结果确定，最后一次即快照边界处的最新事实。
+ */
+function buildSnapshotReplayMap(
+  snapshot: ChatMessage[],
+  exemptTools: string[]
+): Map<string, string> | undefined {
+  if (exemptTools.length === 0) return undefined; // 保守默认：无豁免 = 无重放表 = 全部真实重发
+  const exempt = new Set(exemptTools);
+  const callById = new Map<string, { name: string; argsRaw: string }>();
+  for (const msg of snapshot) {
+    if (msg.role === "assistant" && Array.isArray(msg.tool_calls)) {
+      for (const call of msg.tool_calls) {
+        callById.set(call.id, { name: call.function.name, argsRaw: call.function.arguments });
+      }
+    }
+  }
+  const map = new Map<string, string>();
+  for (const msg of snapshot) {
+    if (msg.role !== "tool" || !msg.tool_call_id) continue;
+    const call = callById.get(msg.tool_call_id);
+    if (!call || !exempt.has(call.name)) continue;
+    let args: unknown = call.argsRaw;
+    try {
+      args = JSON.parse(call.argsRaw || "{}");
+    } catch {
+      /* 半截参数（理论不可达：快照在步边界）——退化为原始串键 */
+    }
+    const content = typeof msg.content === "string" ? msg.content : JSON.stringify(msg.content);
+    map.set(toolReplayKey(call.name, args), content);
+  }
+  return map.size > 0 ? map : undefined;
+}
 
 /** 整轮看门狗超时钳制边界（TASK-048）：请求级覆盖同样受钳 */
 const TURN_TIMEOUT_MIN_MS = 30_000;
@@ -522,12 +560,13 @@ export class AgentLoop {
     });
 
     // 历史重建（压缩折叠 + checkpoint 快照回放 + 追加本轮用户输入）
-    // TASK-101 实验原型：VUAGENT_EXPERIMENT_RESUME=1 且请求显式携带
-    // resumeFromCheckpointId 时，以该 checkpoint 的 messagesSnapshot 为历史起点
-    // 续跑（诚实归因 TURN_RESUMED ops 事件；副作用豁免由宿主声明，见设计文档）。
-    // 门控关闭或快照缺失 → 一律回落常规 history-builder 口径（行为不变）。
+    // TASK-101（v0.14 转正）：请求显式携带 resumeFromCheckpointId 时，以该
+    // checkpoint 的 messagesSnapshot 为历史起点续跑（诚实归因 TURN_RESUMED ops
+    // 事件 + turn_start.resumed 归因字段；副作用豁免由宿主声明式给出，豁免内
+    // 工具命中重放表时回放原值不重发）。请求不携带或快照缺失 → 一律回落常规
+    // history-builder 口径（行为不变）。
     const resumeSnapshot = await (async () => {
-      if (process.env.VUAGENT_EXPERIMENT_RESUME !== "1" || !req.resumeFromCheckpointId) return null;
+      if (!req.resumeFromCheckpointId) return null;
       for (const turn of session.turns) {
         const cp = turn.checkpoints?.find((c) => c.id === req.resumeFromCheckpointId);
         if (!cp) continue;
@@ -540,9 +579,26 @@ export class AgentLoop {
       }
       return null;
     })();
+    // TASK-101 续跑重放表：从快照提取「豁免清单内工具」的 (name, args) -> 原值结果。
+    // 模型续跑中重发一致调用时，executor 短路回放原值、不重发执行器（幂等确定性重放）；
+    // 清单外工具不在表中 = 真实重发（保守默认）。
+    const resumeReplayResults = resumeSnapshot
+      ? buildSnapshotReplayMap(
+          resumeSnapshot.messagesSnapshot as ChatMessage[],
+          req.resumeSideEffectFreeTools ?? []
+        )
+      : undefined;
     if (resumeSnapshot) {
       messages.push(
         ...(resumeSnapshot.messagesSnapshot as ChatMessage[]).map((m) => ({ ...m })),
+        // 诚实续跑注释：快照之后的执行进度与副作用状态未知——模型重做清单外
+        // 副作用操作前必须先核实现状（先读后写）；豁免清单内工具可安全重放
+        {
+          role: "system",
+          content:
+            `本会话从 checkpoint 续跑：历史恢复至快照边界，快照之后的执行进度与副作用状态未知。` +
+            `重做有副作用的操作（写入/执行/发送类）前，先核实现状再行动（先读后写）。`,
+        },
         { role: "user", content: req.prompt }
       );
       ops.turnResumed(resumeSnapshot.id);
@@ -832,8 +888,16 @@ export class AgentLoop {
 
     try {
       // TASK-050/049：轮次开始即落 running 行（中途崩溃留痕）已在上方完成；
-      // TASK-054：控制事件 turn_start 先于首个数据事件（前端据此进入 loading 态）
-      yield { type: "turn_start", turnId, startedAt: startAt };
+      // TASK-054：控制事件 turn_start 先于首个数据事件（前端据此进入 loading 态）；
+      // TASK-101（v0.14 转正）：续跑轮次携带 resumed 归因字段（前端徽标数据源）
+      yield {
+        type: "turn_start",
+        turnId,
+        startedAt: startAt,
+        ...(resumeSnapshot
+          ? { resumed: true, resumedCheckpointId: resumeSnapshot.id }
+          : {}),
+      };
 
       // 4. 进入 ReAct 核心回环
       while (currentStep < maxStepsLimit) {
@@ -1239,6 +1303,8 @@ export class AgentLoop {
                 parallelTools,
                 maxToolResultChars: liveToolResultMaxChars,
                 turnDisabledNames: turnExtraDisabled,
+                // TASK-101 续跑重放表（豁免清单内工具的原值结果；非续跑轮为 undefined）
+                replayResults: resumeReplayResults,
               }
             );
           }
@@ -1316,6 +1382,8 @@ export class AgentLoop {
             parallelTools,
             maxToolResultChars: liveToolResultMaxChars,
             turnDisabledNames: turnExtraDisabled,
+            // TASK-101 续跑重放表（豁免清单内工具的原值结果；非续跑轮为 undefined）
+            replayResults: resumeReplayResults,
           }
         );
 
