@@ -290,6 +290,184 @@ describe("Agent Runtime - useAgentChat State Machine", () => {
     expect(resumedFromCheckpointId.value).toBeNull();
   });
 
+  it("挂起物化为组件块（注册即渲染 B）：form 类 → componentName=toolName；提交/恢复走块管线", () => {
+    const { messages, suspensions, handleStreamEvent } = useAgentChat();
+
+    handleStreamEvent({
+      type: "suspended",
+      actionId: "act-block-1",
+      toolName: "ui_form",
+      args: { title: "部署参数", fields: [] },
+      timeoutMs: 60000,
+    });
+    const block = messages.value[0].blocks?.find(
+      (b) => b.kind === "component" && b.toolCallId === "act-block-1"
+    ) as any;
+    expect(block).toBeTruthy();
+    expect(block.componentName).toBe("ui_form");        // registry 已声明 L2 → 查表挂载
+    expect(block.status).toBe("executing");              // 挂起中 = 交互通道开
+    expect(block.args.title).toBe("部署参数");
+    expect(block.args.timeoutMs).toBe(60000);            // runtime 注入超时窗
+
+    // resumed → 块终态翻转 + 数组双写同步
+    handleStreamEvent({ type: "resumed", actionId: "act-block-1", payload: { envelope: { kind: "submit" } } });
+    expect(block.status).toBe("done");
+    expect(block.result).toEqual({ envelope: { kind: "submit" } });
+    expect(suspensions.value[0].status).toBe("submitted");
+  });
+
+  it("审批闸挂起（registry 无声明）→ 物化为 ui_approval_card + args 增形；重放幂等", () => {
+    const { messages, handleStreamEvent } = useAgentChat();
+    const before = Date.now();
+    handleStreamEvent({
+      type: "suspended",
+      actionId: "act-gate-1",
+      toolName: "bash_run",
+      args: { command: "kubectl apply" },
+      timeoutMs: 60000,
+    });
+
+    const blocks = messages.value[0].blocks?.filter((b) => b.kind === "component") as any[];
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0].componentName).toBe("ui_approval_card");
+    // 策略表产物为结构化字段——标题/详情默认值由 VaApprovalCard 组件层派生（文案不出 runtime）
+    expect(blocks[0].args.toolName).toBe("bash_run");
+    expect(blocks[0].args.originalArgs).toEqual({ command: "kubectl apply" });
+    expect(blocks[0].args.risk).toBe("high");
+    expect(JSON.stringify(blocks[0].args)).not.toContain("申请权限");
+    expect(blocks[0].args.expiresAt).toBeGreaterThanOrEqual(before + 60000 - 1000);
+
+    // 重放（断线重连）幂等：不重复物化
+    handleStreamEvent({
+      type: "suspended",
+      actionId: "act-gate-1",
+      toolName: "bash_run",
+      args: { command: "kubectl apply" },
+      timeoutMs: 60000,
+    });
+    expect(messages.value[0].blocks?.filter((b) => b.kind === "component")).toHaveLength(1);
+  });
+
+  it("审批闸挂起转化同名过程块（actionId === toolCallId 关键事实）", () => {
+    const { messages, suspensions, handleStreamEvent } = useAgentChat();
+    // 模型发起工具调用（过程块先行创建）
+    handleStreamEvent({
+      type: "tool_call_start",
+      messageId: "m1",
+      toolCallId: "call_same",
+      toolName: "ops_scale_replicas",
+    });
+    handleStreamEvent({
+      type: "tool_call_executing",
+      toolCallId: "call_same",
+      toolName: "ops_scale_replicas",
+      args: { serviceName: "order-service", targetReplicas: 5 },
+    });
+    // 挂起到达（actionId 与 toolCallId 同 id）→ 过程块就地转化为审批卡
+    handleStreamEvent({
+      type: "suspended",
+      actionId: "call_same",
+      toolName: "ops_scale_replicas",
+      args: { serviceName: "order-service", targetReplicas: 5 },
+      timeoutMs: 60000,
+    });
+    const blocks = messages.value[0].blocks?.filter((b) => b.kind === "component") as any[];
+    expect(blocks).toHaveLength(1);                          // 不新增，转化
+    expect(blocks[0].componentName).toBe("ui_approval_card");
+    expect(blocks[0].args.toolName).toBe("ops_scale_replicas");
+    expect(blocks[0].args.originalArgs).toEqual({ serviceName: "order-service", targetReplicas: 5 });
+    expect(blocks[0].status).toBe("executing");
+    expect(suspensions.value[0].status).toBe("pending");
+
+    // 超时收口：resumed(timeout) 翻终态；其后到场的工具结果不覆盖
+    handleStreamEvent({ type: "resumed", actionId: "call_same", payload: { reason: "timeout" } });
+    handleStreamEvent({
+      type: "tool_call_result",
+      toolCallId: "call_same",
+      toolName: "ops_scale_replicas",
+      status: "error",
+      data: "审批超时",
+    });
+    expect(blocks[0].status).toBe("done");
+    expect(blocks[0].result).toEqual({ reason: "timeout" }); // 保持 resumed 载荷
+    expect(suspensions.value[0].status).toBe("timeout");
+  });
+
+  it("clearMessages 清空挂起块屏蔽集合（消息换血后同 id 结果不再被吞）", () => {
+    const { messages, handleStreamEvent, clearMessages } = useAgentChat();
+    handleStreamEvent({
+      type: "suspended",
+      actionId: "act-shield",
+      toolName: "bash_run",
+      args: {},
+      timeoutMs: 60000,
+    });
+    // 屏蔽生效：挂起块的后续 tool_call_result 被吞（不覆盖审批卡）
+    handleStreamEvent({
+      type: "tool_call_result",
+      toolCallId: "act-shield",
+      toolName: "bash_run",
+      status: "done",
+      data: "执行结果",
+    });
+    expect(messages.value[0].blocks?.filter((b) => b.kind === "component")).toHaveLength(1);
+
+    // 消息换血（会话切换）：屏蔽集合随 clearMessages 清空，防跨会话残留
+    clearMessages();
+    handleStreamEvent({
+      type: "tool_call_result",
+      toolCallId: "act-shield",
+      toolName: "bash_run",
+      status: "done",
+      data: "新会话同 id 结果",
+    });
+    // 无 start/executing 前置 → 走结果直建路径（证明屏蔽已解除）
+    const created = messages.value[0]?.blocks?.find(
+      (b) => b.kind === "component" && b.toolCallId === "act-shield"
+    );
+    expect(created).toBeTruthy();
+    expect((created as any).result).toEqual("新会话同 id 结果");
+  });
+
+  it("审批闸挂起透传 riskLevel（事件声明优先；缺省保守回退 high）", () => {
+    const { messages, handleStreamEvent } = useAgentChat();
+    handleStreamEvent({
+      type: "suspended",
+      actionId: "act-risk-low",
+      toolName: "fs_read",
+      args: { path: "README.md" },
+      timeoutMs: 60000,
+      riskLevel: "low",
+    });
+    handleStreamEvent({
+      type: "suspended",
+      actionId: "act-risk-undef",
+      toolName: "bash_run",
+      args: { command: "kubectl apply" },
+      timeoutMs: 60000,
+    });
+    const blocks = messages.value[0].blocks?.filter((b) => b.kind === "component") as any[];
+    expect(blocks[0].args.risk).toBe("low"); // 事件透传工具声明级别
+    expect(blocks[1].args.risk).toBe("high"); // 老 server 无字段 → 保守兜底
+  });
+
+  it("L3 协作挂起不物化块（计划卡已由组件流渲染，防双份）", () => {
+    const { messages, suspensions, handleStreamEvent } = useAgentChat();
+    handleStreamEvent({
+      type: "suspended",
+      actionId: "act-l3",
+      toolName: "ui_agent_plan",
+      args: {},
+      timeoutMs: 60000,
+    });
+    // 不物化：全部消息中无任何组件块（messages 可能为空——无助手消息被创建）
+    const componentBlocks = messages.value.flatMap((m) => m.blocks ?? []).filter((b) => b.kind === "component");
+    expect(componentBlocks).toHaveLength(0);
+    // 数组照常记录（程序化状态面）
+    expect(suspensions.value).toHaveLength(1);
+    expect(suspensions.value[0].kind).toBe("collab");
+  });
+
   it("usage 事件进 lastUsage 并触发 onUsage", () => {
     const onUsage = vi.fn();
     const { lastUsage, handleStreamEvent } = useAgentChat({ onUsage });
@@ -422,6 +600,55 @@ describe("Agent Runtime - VaAgentRenderer SSR & Fallback", () => {
     const html = await renderToString(vnode);
     expect(html).toContain("全库扫描执行计划");
     expect(html).toContain("初始化依赖图");
+  });
+});
+
+describe("ui_approval_card propAdapter（挂起块呈现增强）", () => {
+  const entry = () => getAgentComponent("ui_approval_card")!;
+  const baseCtx = (status: any, result?: unknown) => ({
+    status,
+    toolCallId: "act-x",
+    result,
+  });
+
+  it("倒计时：expiresAt 墙钟换算优先于 timeoutMs；executing 外归零", () => {
+    const before = Date.now();
+    const props = entry().propAdapter?.({ timeoutMs: 60000, expiresAt: before + 60000 }, baseCtx("executing"))!;
+    const c1 = (props as any).countdown;
+    expect(c1).toBeGreaterThan(55);
+    expect(c1).toBeLessThanOrEqual(60);
+    const doneProps = entry().propAdapter?.({ timeoutMs: 60000 }, baseCtx("done"))!;
+    expect((doneProps as any).countdown).toBe(0);
+  });
+
+  it("终态映射：resumed 载荷 / 乐观信封两族形状 → approved / denied / cancelled / pending", () => {
+    // ① resumed 载荷形状（ActionResponse：顶层 approved / envelope.kind）
+    const approved = entry().propAdapter?.({}, baseCtx("done", { approved: true })) as any;
+    expect(approved.status).toBe("approved");
+    const denied = entry().propAdapter?.({}, baseCtx("done", { approved: false, note: "太冒险" })) as any;
+    expect(denied.status).toBe("denied");
+    expect(denied.reason).toBe("太冒险");
+    const cancelled = entry().propAdapter?.({}, baseCtx("done", { envelope: { kind: "cancel" } })) as any;
+    expect(cancelled.status).toBe("cancelled");
+    // ② submitAction 乐观信封形状（信封本体：{kind, values/reason}）——乐观窗口终态即时呈现
+    const optimisticApproved = entry().propAdapter?.(
+      {},
+      baseCtx("done", { kind: "submit", values: { approved: true } }),
+    ) as any;
+    expect(optimisticApproved.status).toBe("approved");
+    const optimisticDenied = entry().propAdapter?.(
+      {},
+      baseCtx("done", { kind: "submit", values: { approved: false, note: "manual" } }),
+    ) as any;
+    expect(optimisticDenied.status).toBe("denied");
+    expect(optimisticDenied.reason).toBe("manual");
+    const optimisticCancel = entry().propAdapter?.(
+      {},
+      baseCtx("done", { kind: "cancel", reason: "用户放弃" }),
+    ) as any;
+    expect(optimisticCancel.status).toBe("cancelled");
+    const pending = entry().propAdapter?.({}, baseCtx("executing")) as any;
+    expect(pending.status).toBe("pending");
   });
 });
 
@@ -738,5 +965,150 @@ describe("Agent Runtime - patch 信封不乐观更新（评审 C-1 回归）", (
     driveToExecuting(chat, "call-sub-2", "ui_approval_card");
     await chat.submitAction("call-sub-2", { kind: "cancel" });
     expect(blockOf(chat, "call-sub-2").status).toBe("done");
+  });
+});
+
+/**
+ * v0.14 评审修复：会话切换隔离（C2）/ 屏蔽守卫（R4-1）/ 跨消息定位（R4-2）/ 在途去重（R4-4）。
+ */
+describe("Agent Runtime - 会话切换与不变量（v0.14 评审修复）", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  /** fetch 桩：不返回响应，仅在 abort 时以 AbortError 拒绝（模拟长挂起/长流） */
+  function abortableFetch() {
+    return vi.fn(
+      (_url: string, init?: { signal?: AbortSignal }) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            const err = new Error("aborted");
+            err.name = "AbortError";
+            reject(err);
+          });
+        })
+    );
+  }
+
+  it("C2：clearMessages 终止在途轮——不写 error、不残留消息、新轮立即可发", async () => {
+    vi.stubGlobal("fetch", abortableFetch());
+    const chat = useAgentChat();
+
+    const inflight = chat.sendMessage("旧会话的问题");
+    expect(chat.isStreaming.value).toBe(true);
+    expect(chat.messages.value).toHaveLength(1); // 用户消息已入列
+
+    chat.clearMessages();
+    expect(chat.isStreaming.value).toBe(false);
+    expect(chat.messages.value).toHaveLength(0);
+
+    await inflight; // 中止属正常收尾：不抛错
+    expect(chat.error.value).toBeNull();
+    expect(chat.messages.value).toHaveLength(0);
+
+    // 旧流作废后，新会话首轮不再被 isStreaming 静默拒绝
+    void chat.sendMessage("新会话的问题");
+    expect(chat.messages.value).toHaveLength(1);
+    chat.abort();
+  });
+
+  it("C2：playMockEvents 回放中换会话——后续脚本事件不落到新会话", async () => {
+    const chat = useAgentChat();
+    const replay = chat.playMockEvents(
+      [
+        { type: "text_delta", messageId: "m1", delta: "第一段" },
+        { type: "text_delta", messageId: "m1", delta: "第二段" },
+      ],
+      5
+    );
+    chat.clearMessages();
+    await replay;
+    expect(chat.messages.value).toHaveLength(0);
+    expect(chat.isStreaming.value).toBe(false);
+  });
+
+  it("R4-1：resumed 后的 tool_call_executing 不得把挂起块翻回 executing", () => {
+    const chat = useAgentChat();
+    const id = "call-guard-1";
+    chat.handleStreamEvent({ type: "tool_call_start", messageId: "m1", toolCallId: id, toolName: "bash_run" });
+    chat.handleStreamEvent({ type: "tool_call_executing", toolCallId: id, toolName: "bash_run", args: {} });
+    chat.handleStreamEvent({
+      type: "suspended",
+      actionId: id,
+      toolName: "bash_run",
+      args: {},
+      timeoutMs: 60000,
+    });
+    chat.handleStreamEvent({ type: "resumed", actionId: id, payload: { approved: true } });
+
+    // 重连补发 / 重放：同 id 的 executing 不得覆盖审批卡终态
+    chat.handleStreamEvent({ type: "tool_call_executing", toolCallId: id, toolName: "bash_run", args: {} });
+
+    const block = chat.messages.value[0].blocks?.find(
+      (b) => b.kind === "component" && b.toolCallId === id
+    ) as any;
+    expect(block.status).toBe("done");
+    expect(block.componentName).toBe("ui_approval_card");
+  });
+
+  it("R4-2：resumed / submitAction 在轮切换后仍命中前一轮消息里的挂起块", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ success: true }) })
+    );
+    const chat = useAgentChat();
+    const id = "call-cross-1";
+    chat.handleStreamEvent({ type: "tool_call_start", messageId: "m1", toolCallId: id, toolName: "bash_run" });
+    chat.handleStreamEvent({ type: "tool_call_executing", toolCallId: id, toolName: "bash_run", args: {} });
+    chat.handleStreamEvent({
+      type: "suspended",
+      actionId: id,
+      toolName: "bash_run",
+      args: {},
+      timeoutMs: 60000,
+    });
+
+    // 轮终结 + 新轮开始：currentAssistantMsg 已切走（挂起块留在上一轮消息）
+    chat.handleStreamEvent({ type: "turn_end", stepCount: 1, durationMs: 10 });
+    chat.handleStreamEvent({ type: "turn_start", turnId: "t2", startedAt: Date.now() });
+    expect(chat.messages.value.length).toBeGreaterThanOrEqual(2);
+
+    // 跨消息提交：全局倒序定位必须命中旧消息里的块（否则 L3/审批跨轮即死锁）
+    await chat.submitAction(id, { kind: "submit", values: { approved: true } } as UIActionEnvelope);
+
+    const findBlock = () =>
+      chat.messages.value
+        .flatMap((m) => m.blocks ?? [])
+        .find((b) => b.kind === "component" && b.toolCallId === id) as any;
+    expect(findBlock().status).toBe("done");
+    expect(findBlock().result).toMatchObject({ kind: "submit" });
+
+    // resumed 同样按全局定位翻终态（载荷覆盖乐观值）
+    chat.handleStreamEvent({ type: "resumed", actionId: id, payload: { approved: true, note: "放行" } });
+    expect(findBlock().result).toMatchObject({ note: "放行" });
+  });
+
+  it("R4-4：同一挂起的在途提交未返回前，二次提交被拒绝（防双击重复信封）", async () => {
+    let release!: (value: unknown) => void;
+    const pending = new Promise((resolve) => {
+      release = resolve;
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => pending.then(() => ({ ok: true, status: 200, json: async () => ({ ok: true }) })))
+    );
+
+    const chat = useAgentChat();
+    const id = "call-inflight-1";
+    chat.handleStreamEvent({ type: "tool_call_start", messageId: "m1", toolCallId: id, toolName: "ui_approval_card" });
+    chat.handleStreamEvent({ type: "tool_call_executing", toolCallId: id, toolName: "ui_approval_card", args: {} });
+
+    const first = chat.submitAction(id, { kind: "submit", values: { approved: true } } as UIActionEnvelope);
+    await expect(
+      chat.submitAction(id, { kind: "cancel" } as UIActionEnvelope)
+    ).rejects.toThrow("上一交互仍在提交中");
+
+    release(null);
+    await first;
   });
 });

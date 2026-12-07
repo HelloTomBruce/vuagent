@@ -513,6 +513,20 @@ AI 消息的操作条：复制、再生成、点赞点踩（拒绝附原因输�
 
 ## 基础
 
+### Scroll Follow
+
+滚动跟随容器：贴底自动跟随、用户上翻暂停（wheel/touch/键盘为权威意图）、回底逐帧收敛（历史直喂/行物化/字体图片迟到也能到底）。内容增长经 ResizeObserver 观察，插槽作用域暴露 isPinned/scrollToBottom，宿主无需模板 ref。
+
+组件：VaScrollFollow
+
+| Prop / 事件 | 类型 | 默认 | 说明 |
+|---|---|---|---|
+| `threshold` | `number` | 64 | 距底部多少 px 视为贴底（终端等密集内容可传 32） |
+| `maxHeight` | `number` | - | 内容区最大高度；不设则由外层 flex 约束 |
+| `autoFollow` | `boolean` | true | 内容高度增长时自动跟随（false = 纯容器） |
+| `behavior` | `"auto"|"smooth"` | "auto" | 回底滚动行为；smooth 为一次性，不参与逐帧收敛 |
+| `update:pinned / 插槽作用域 isPinned+scrollToBottom` | `-` | - | 钉底状态与编程回底（「回到底部」按钮等产品控件由宿主渲染） |
+
 ### Button
 
 语义按钮：四变体 × 三尺寸，加载态标签微光。
@@ -1141,18 +1155,37 @@ A/B 实验对比卡：变体并列（胜者描边 + ✓）、置信度条与结�
 | `v-model:sidebar-open` | `boolean` | false | 窄屏抽屉态 |
 | `#topbar / #sidebar-foot / default` | `-` | - | 顶栏/侧栏尾/主内容插槽 |
 
+### Message Stream
+
+消息流渲染面（块模型进 → 完整消息流出）：用户气泡/思考折叠框/markdown/组件块/流式指示器/中止徽标/钉底跟随 + 插槽化扩展面（#user-bubble/#thought/#component/#actions/#abort-badge/#streaming-indicator + messageAttrs + isPinned expose）——console 级自建数据域宿主经插槽注入领域 chrome 全量复用；一站式场景用 Agent Chat（缺省零插槽零影响）。
+
+组件：VaMessageStream
+
+| Prop / 事件 | 类型 | 默认 | 说明 |
+|---|---|---|---|
+| `messages` | `ChatMessage[]` | - | 块模型消息（thought/text/component） |
+| `isStreaming / abortedReason` | `boolean / string` | - | 流式态与中止归因 |
+| `onSubmitAction / ask` | `callback` | - | 交互信封回传 / 驱动对话（L0 卡） |
+| `components / features / showUnregistered` | `-` | 全量 | 接入策略与特性开关 |
+| `#empty / maxHeight` | `-` | - | 空态插槽与高度 |
+
 ### Agent Chat
 
-对话页骨架：消息流（用户/agent 气泡 + 工具 chips）、思考态三点、贴底自动滚动、#composer 插槽接 VaComposer。
+一站式对话挂载点（内联 runtime）：流式正文/思考链、工具卡片与 HITL 审批表单（registry 查表 + 信封回传内建）、会话切换与钉底跟随——宿主注册组件/工具后挂载即可，渲染零处理。
 
 组件：VaAgentChat
 
 | Prop / 事件 | 类型 | 默认 | 说明 |
 |---|---|---|---|
-| `messages` | `ChatThreadMessage[]` | - | id/role/text/tools |
-| `thinking / thinkingLabel` | `boolean / string` | false / 思考中… | 生成中态 |
-| `maxHeight` | `number` | - | 消息区高度（缺省撑满容器） |
-| `#composer / #stream-foot` | `-` | - | 输入区/流尾部插槽 |
+| `apiBaseUrl / sessionId` | `string` | - | 服务地址；sessionId 响应式变更即清屏换会话 |
+| `greeting` | `string` | - | 首挂载/会话切换的问候种子 |
+| `sendOptions` | `SendMessageOptions` | - | 每轮透传（permission/mode/safety） |
+| `components` | `{ allow?/deny?/onBlocked? }` | 全量 | 内置组件接入策略（per-instance 渲染闸） |
+| `features` | `{ thought/abortedBadge/streamingIndicator }` | 全开 | 内建特性开关 |
+| `composerless / maxHeight / title / placeholder` | `-` | - | 布局与文案 |
+| `#composer / #empty / #stream-foot` | `-` | - | 输入区/空态/流尾部插槽覆盖 |
+| `@event / @suspension / @error` | `-` | - | runtime 事件透传（联动/遥测挂钩） |
+| `expose ask/clear/chat` | `-` | - | 编程驱动与逃逸舱 |
 
 ### Agent Run
 

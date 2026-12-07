@@ -221,7 +221,7 @@ describe("VaDropdown 交互", () => {
     expect(menu).not.toBeNull();
     expect(wrapper.emitted("open")).toHaveLength(1);
     // 虚拟锚点定位：浮层容器带内联 top/left（happy-dom 下浮层尺寸为 0，坐标即锚点）
-    const pop = menu.closest(".va-pop") as HTMLElement;
+    const pop = menu!.closest(".va-pop") as HTMLElement;
     expect(pop.style.position).toBe("fixed");
     expect(pop.style.top).toBeTruthy();
     expect(pop.style.left).toBeTruthy();

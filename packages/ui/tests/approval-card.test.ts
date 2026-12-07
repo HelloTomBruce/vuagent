@@ -137,6 +137,22 @@ describe("VaApprovalCard - SSR a11y 语义", () => {
     expect(html).toContain('tabindex="-1"');
   });
 
+  it("默认标题派生（TASK-112 文案归组件层）：title 缺省时由 toolName 派生；双缺省回退通用标题", async () => {
+    // 挂起闸兜底：策略表只给结构化 toolName → 组件派生「工具 [x] 申请权限」
+    const withToolName = await renderToString(h(VaApprovalCard, { toolName: "bash_run" }));
+    expect(withToolName).toContain("工具 [bash_run] 申请权限");
+    expect(withToolName).toContain('aria-label="工具 [bash_run] 申请权限"');
+
+    // 无 toolName（独立使用）→ 通用缺省标题
+    const bare = await renderToString(h(VaApprovalCard, {}));
+    expect(bare).toContain("审批申请");
+
+    // 显式 title 优先于派生
+    const explicit = await renderToString(h(VaApprovalCard, { title: "线上退款", toolName: "refund" }));
+    expect(explicit).toContain("线上退款");
+    expect(explicit).not.toContain("工具 [refund]");
+  });
+
   it("默认快捷键提示为 Enter/Esc 均拒绝（不暗示 Enter 批准）", async () => {
     const html = await renderToString(h(VaApprovalCard, { title: "t" }));
     expect(html).toContain("Enter / Esc");

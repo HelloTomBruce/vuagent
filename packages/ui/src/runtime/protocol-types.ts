@@ -180,6 +180,8 @@ export type HarnessStreamEvent =
       toolName: string;
       args: Record<string, unknown>;
       timeoutMs: number;
+      /** 被挂起工具声明的风险级别（透传 HarnessTool.riskLevel；缺省 = 老 server，前端保守回退 high） */
+      riskLevel?: "low" | "medium" | "high";
     }
   | {
       type: "traj";

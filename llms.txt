@@ -13,118 +13,120 @@
 
 ## Agent-Ops
 
-- [Trajectory](https://hellotombruce.github.io/vuagent/components/trajectory): 轨迹视图（dsh 形态）：时长/轮次/调用指标条 + 输入/模型/工具三泳道时间线 + 扁平事件台账（角色彩签、第N轮分组、工具 args→result、搜索）。（VaTrajectory）
-- [Context View](https://hellotombruce.github.io/vuagent/components/context-view): 上下文审视面：水位带 + 系统提示/工具/历史/其他四组清单 + 主从详情，回答“窗口里到底装了什么”。（VaContextView）
-- [Tool Call / Group](https://hellotombruce.github.io/vuagent/components/tool-call): agent 的一次工具调用：实时秒表、失败自动展开并给出重试；Group 自动汇总多张卡。（VaToolCallCard / VaToolCallGroup）
-- [Agent Plan](https://hellotombruce.github.io/vuagent/components/agent-plan): 执行计划：编辑态可重命名/排序/增删，运行态逐项计时打勾、失败可重试；collaborative 协作态（L3）支持步骤编辑发 patch 增量、「确认计划/放弃」终态收口与 server 422 fieldErrors 就地回显。（VaAgentPlan）
-- [Approval Card](https://hellotombruce.github.io/vuagent/components/approval-card): 审批门：风险徽章 + 命令预览 + 倒计时自动拒绝（悬停/聚焦暂停）+ alertdialog 初始聚焦与 aria-modal；快捷键安全默认 Enter/Esc 均拒绝，approveShortcut 开启后 Enter 才批准，决策后 morph 成结果行。（VaApprovalCard）
-- [Decision Inbox](https://hellotombruce.github.io/vuagent/components/decision-inbox): 业务决策收件箱：每条两个答案，选完确认并折叠离开列表。（VaDecisionInbox）
-- [Agent Inbox](https://hellotombruce.github.io/vuagent/components/agent-inbox): 后台任务收件箱：过滤 tab 带计数、live 时钟、行展开看步骤与操作，排序变化平滑滑动。（VaAgentInbox）
-- [Context Window](https://hellotombruce.github.io/vuagent/components/context-window): 上下文可视化：按 token 占比的格子场，悬停点亮、文件可移除、压缩对话时历史微光收缩。（VaContextWindow）
-- [Inline Diff](https://hellotombruce.github.io/vuagent/components/inline-diff): AI 文案修改逐词接受/拒绝：CJK 逐字分词的零依赖 diff、撤销栈、全部决断后应用。（VaInlineDiff）
-- [Memory Panel](https://hellotombruce.github.io/vuagent/components/memory-panel): 助手记忆面板：分类过滤、就地编辑、暂停/遗忘（带撤销托盘）、总开关。（VaMemoryPanel）
-- [Code Diff](https://hellotombruce.github.io/vuagent/components/code-diff): 文件级代码 diff：±行渲染、行内词级高亮、上下文折叠与展开、+N −M 统计、复制新文件——agent 改代码的验收主界面。（VaCodeDiff）
-- [File Tree](https://hellotombruce.github.io/vuagent/components/file-tree): 带变更标记的文件树：M/A/D/U 徽章、目录折叠、目录变更计数、完整方向键导航；buildFileTree() 可从扁平 git 变更列表直接建树。（VaFileTree）
-- [Terminal Log](https://hellotombruce.github.io/vuagent/components/terminal-log): 命令输出流：深底终端窗、等宽、ANSI 常用色（含 256/真彩、\r 进度条重写）、语义行着色、自动滚动（上翻暂停）、行复制。（VaTerminalLog）
-- [Checkpoint List](https://hellotombruce.github.io/vuagent/components/checkpoint-list): 检查点/回滚时间线：每步快照摘要与相对时间、当前位标记、diff 预览入口、二次确认的一键恢复（3 秒武器化窗口）。（VaCheckpointList）
-- [Change Summary](https://hellotombruce.github.io/vuagent/components/change-summary): agent 一轮工作摘要卡：N 文件 +adds −dels、耗时与工具调用次数、逐文件行（M/A/D 徽章 + 增删计数），可折叠长列表。（VaChangeSummary）
-- [Form](https://hellotombruce.github.io/vuagent/components/form): L2 值采集表单卡（ui_form）：六型字段（text/textarea/number/boolean/select/date）、必填星标、敏感字段密码态与显隐切换、单位后缀、server 422 fieldErrors 就地回显（用户修正后重提，§4.2 重填闭环）。resultSchema 由 fields 派生（deriveFormResultSchema，模型不允许自行声明）。（VaForm）
-- [Option Picker](https://hellotombruce.github.io/vuagent/components/option-picker): L2 方案拍板卡（ui_option_picker，0.9.0）：单选/多选选项卡片，recommended 推荐徽标与逐项 description 展开；selected 恒为 id 数组（单选长度 1，语义归一）。resultSchema 由 options 派生（anyOf 枚举与 label 回映同体，模型不允许自行声明）。422 fieldErrors 就地回显。（VaOptionPicker）
-- [Data Table](https://hellotombruce.github.io/vuagent/components/data-table): L2 结构化行采集卡（ui_data_table，0.9.0）：可增删行表格，四型列（text/number/boolean/select），预填初始行与行数边界（minRows/maxRows）。resultSchema 的 values=行对象数组按 columns 派生；422 fieldErrors 就地回显（humanizePath 行级定位）。（VaDataTable）
+- [Trajectory](https://hellotombruce.github.io/vuagent/components/agent-ops): 轨迹视图（dsh 形态）：时长/轮次/调用指标条 + 输入/模型/工具三泳道时间线 + 扁平事件台账（角色彩签、第N轮分组、工具 args→result、搜索）。（VaTrajectory）
+- [Context View](https://hellotombruce.github.io/vuagent/components/agent-ops): 上下文审视面：水位带 + 系统提示/工具/历史/其他四组清单 + 主从详情，回答“窗口里到底装了什么”。（VaContextView）
+- [Tool Call / Group](https://hellotombruce.github.io/vuagent/components/agent-ops): agent 的一次工具调用：实时秒表、失败自动展开并给出重试；Group 自动汇总多张卡。（VaToolCallCard / VaToolCallGroup）
+- [Agent Plan](https://hellotombruce.github.io/vuagent/components/agent-ops): 执行计划：编辑态可重命名/排序/增删，运行态逐项计时打勾、失败可重试；collaborative 协作态（L3）支持步骤编辑发 patch 增量、「确认计划/放弃」终态收口与 server 422 fieldErrors 就地回显。（VaAgentPlan）
+- [Approval Card](https://hellotombruce.github.io/vuagent/components/agent-ops): 审批门：风险徽章 + 命令预览 + 倒计时自动拒绝（悬停/聚焦暂停）+ alertdialog 初始聚焦与 aria-modal；快捷键安全默认 Enter/Esc 均拒绝，approveShortcut 开启后 Enter 才批准，决策后 morph 成结果行。（VaApprovalCard）
+- [Decision Inbox](https://hellotombruce.github.io/vuagent/components/agent-ops): 业务决策收件箱：每条两个答案，选完确认并折叠离开列表。（VaDecisionInbox）
+- [Agent Inbox](https://hellotombruce.github.io/vuagent/components/agent-ops): 后台任务收件箱：过滤 tab 带计数、live 时钟、行展开看步骤与操作，排序变化平滑滑动。（VaAgentInbox）
+- [Context Window](https://hellotombruce.github.io/vuagent/components/agent-ops): 上下文可视化：按 token 占比的格子场，悬停点亮、文件可移除、压缩对话时历史微光收缩。（VaContextWindow）
+- [Inline Diff](https://hellotombruce.github.io/vuagent/components/agent-ops): AI 文案修改逐词接受/拒绝：CJK 逐字分词的零依赖 diff、撤销栈、全部决断后应用。（VaInlineDiff）
+- [Memory Panel](https://hellotombruce.github.io/vuagent/components/agent-ops): 助手记忆面板：分类过滤、就地编辑、暂停/遗忘（带撤销托盘）、总开关。（VaMemoryPanel）
+- [Code Diff](https://hellotombruce.github.io/vuagent/components/agent-ops): 文件级代码 diff：±行渲染、行内词级高亮、上下文折叠与展开、+N −M 统计、复制新文件——agent 改代码的验收主界面。（VaCodeDiff）
+- [File Tree](https://hellotombruce.github.io/vuagent/components/agent-ops): 带变更标记的文件树：M/A/D/U 徽章、目录折叠、目录变更计数、完整方向键导航；buildFileTree() 可从扁平 git 变更列表直接建树。（VaFileTree）
+- [Terminal Log](https://hellotombruce.github.io/vuagent/components/agent-ops): 命令输出流：深底终端窗、等宽、ANSI 常用色（含 256/真彩、\r 进度条重写）、语义行着色、自动滚动（上翻暂停）、行复制。（VaTerminalLog）
+- [Checkpoint List](https://hellotombruce.github.io/vuagent/components/agent-ops): 检查点/回滚时间线：每步快照摘要与相对时间、当前位标记、diff 预览入口、二次确认的一键恢复（3 秒武器化窗口）。（VaCheckpointList）
+- [Change Summary](https://hellotombruce.github.io/vuagent/components/agent-ops): agent 一轮工作摘要卡：N 文件 +adds −dels、耗时与工具调用次数、逐文件行（M/A/D 徽章 + 增删计数），可折叠长列表。（VaChangeSummary）
+- [Form](https://hellotombruce.github.io/vuagent/components/agent-ops): L2 值采集表单卡（ui_form）：六型字段（text/textarea/number/boolean/select/date）、必填星标、敏感字段密码态与显隐切换、单位后缀、server 422 fieldErrors 就地回显（用户修正后重提，§4.2 重填闭环）。resultSchema 由 fields 派生（deriveFormResultSchema，模型不允许自行声明）。（VaForm）
+- [Option Picker](https://hellotombruce.github.io/vuagent/components/agent-ops): L2 方案拍板卡（ui_option_picker，0.9.0）：单选/多选选项卡片，recommended 推荐徽标与逐项 description 展开；selected 恒为 id 数组（单选长度 1，语义归一）。resultSchema 由 options 派生（anyOf 枚举与 label 回映同体，模型不允许自行声明）。422 fieldErrors 就地回显。（VaOptionPicker）
+- [Data Table](https://hellotombruce.github.io/vuagent/components/agent-ops): L2 结构化行采集卡（ui_data_table，0.9.0）：可增删行表格，四型列（text/number/boolean/select），预填初始行与行数边界（minRows/maxRows）。resultSchema 的 values=行对象数组按 columns 派生；422 fieldErrors 就地回显（humanizePath 行级定位）。（VaDataTable）
 
 ## Chat
 
-- [Thinking Loader](https://hellotombruce.github.io/vuagent/components/thinking-loader): 思考态加载器：阶段轮播 + 微光标签；完成后转为对勾与用时。（VaThinkingLoader）
-- [Dock](https://hellotombruce.github.io/vuagent/components/dock): 右侧面板停靠容器：tab 胶囊条 + ≤2 分屏（分隔条可拖 20-80%）+ 全屏 + 折叠，面板内容由宿主经作用域插槽注入。（VaDock）
-- [Queue Dock](https://hellotombruce.github.io/vuagent/components/queue-dock): 排队消息 dock：运行中入队的消息逐条展示，支持插队（zap 置顶）、行内编辑、移除。（VaQueueDock）
-- [Conversation Header](https://hellotombruce.github.io/vuagent/components/conversation-header): 会话头：标题行内重命名 + 视图 tabs（聊天/轨迹）+ 运行中/待审批状态徽标。（VaConversationHeader）
-- [Empty Hero](https://hellotombruce.github.io/vuagent/components/empty-hero): 空会话引导：工作区卡片点击即建会话，虚线卡触发新建工作区。（VaEmptyHero）
-- [Composer](https://hellotombruce.github.io/vuagent/components/composer): 任务输入框：自动增高、Enter 发送（Shift+Enter 换行、中文输入法安全）、可插入模型选择等前缀。（VaComposer）
-- [Model Picker](https://hellotombruce.github.io/vuagent/components/model-picker): 模型选择菜单：触发按钮 + 键盘可导航的下拉列表。（VaModelPicker）
-- [Session Manager](https://hellotombruce.github.io/vuagent/components/session-manager): 会话管理下拉：活跃/归档分组、新建、行内重命名、归档恢复与二次确认删除。（VaSessionManager）
-- [Session List](https://hellotombruce.github.io/vuagent/components/session-tree): 会话侧栏：工作区为平铺分组标题（无树形折叠）、会话一列排开，支持行内重命名/归档恢复/删除二次确认（confirmMode 可交由宿主模态确认）；footer 插槽承载底部操作区。（VaSessionTree）
-- [Stream Answer](https://hellotombruce.github.io/vuagent/components/stream-answer): 流式回答：按节奏逐字吐出 source，带流式光标，完成后 emit complete，支持重放。（VaStreamAnswer）
-- [Markdown](https://hellotombruce.github.io/vuagent/components/markdown): 轻量高质量 Markdown 渲染器：基于 markdown-it，支持流式光标、代码块、表格、列表及排版样式。（VaMarkdown）
-- [Thought Box](https://hellotombruce.github.io/vuagent/components/thought-box): 思考过程与摘要折叠：支持脑电波脉冲动效、流式思考态，以及回答结束收拢的「已完成·耗时·工具调用」单行摘要条。（VaThoughtBox）
-- [User Bubble](https://hellotombruce.github.io/vuagent/components/user-bubble): 用户提问气泡：支持头像、文本排版，以及多模态图片和文档附件的即时预览。（VaUserBubble）
-- [Assistant Turn](https://hellotombruce.github.io/vuagent/components/assistant-turn): 助手消息轮次复合组件：整合思考链（ThoughtBox）、Markdown 正文排版、工具卡片时序穿插插槽、操作栏及流式中止状态。（VaAssistantTurn）
-- [Turn List](https://hellotombruce.github.io/vuagent/components/turn-list): 消息时序瀑布流：按角色自动将对话轮次路由给 UserBubble 与 AssistantTurn，提供穿透卡片插槽与空状态。（VaTurnList）
-- [Turn Rail](https://hellotombruce.github.io/vuagent/components/turn-rail): 多轮对话右侧快速跳转轨（turn rail + scroll-spy）：一列轮次标记，点击/键盘直跳某一轮，滚动跟随高亮当前轮并填充进度轨，悬停出「#N + 文案」预览卡；轮次过少自动隐藏。（VaTurnRail）
-- [Message Actions / Text](https://hellotombruce.github.io/vuagent/components/message-actions): AI 消息的操作条：复制、再生成、点赞点踩（拒绝附原因输入）、版本切换；MessageText 提供版本交叉淡入。（VaMessageActions / VaMessageText）
-- [Comment Thread](https://hellotombruce.github.io/vuagent/components/comment-thread): 评论线程：agent 起草待审条目（采纳/重写/丢弃操作条）、人发评论、首字母头像、⌘/Ctrl+Enter 发布。（VaCommentThread）
+- [Thinking Loader](https://hellotombruce.github.io/vuagent/components/chat): 思考态加载器：阶段轮播 + 微光标签；完成后转为对勾与用时。（VaThinkingLoader）
+- [Dock](https://hellotombruce.github.io/vuagent/components/chat): 右侧面板停靠容器：tab 胶囊条 + ≤2 分屏（分隔条可拖 20-80%）+ 全屏 + 折叠，面板内容由宿主经作用域插槽注入。（VaDock）
+- [Queue Dock](https://hellotombruce.github.io/vuagent/components/chat): 排队消息 dock：运行中入队的消息逐条展示，支持插队（zap 置顶）、行内编辑、移除。（VaQueueDock）
+- [Conversation Header](https://hellotombruce.github.io/vuagent/components/chat): 会话头：标题行内重命名 + 视图 tabs（聊天/轨迹）+ 运行中/待审批状态徽标。（VaConversationHeader）
+- [Empty Hero](https://hellotombruce.github.io/vuagent/components/chat): 空会话引导：工作区卡片点击即建会话，虚线卡触发新建工作区。（VaEmptyHero）
+- [Composer](https://hellotombruce.github.io/vuagent/components/chat): 任务输入框：自动增高、Enter 发送（Shift+Enter 换行、中文输入法安全）、可插入模型选择等前缀。（VaComposer）
+- [Model Picker](https://hellotombruce.github.io/vuagent/components/chat): 模型选择菜单：触发按钮 + 键盘可导航的下拉列表。（VaModelPicker）
+- [Session Manager](https://hellotombruce.github.io/vuagent/components/chat): 会话管理下拉：活跃/归档分组、新建、行内重命名、归档恢复与二次确认删除。（VaSessionManager）
+- [Session List](https://hellotombruce.github.io/vuagent/components/chat): 会话侧栏：工作区为平铺分组标题（无树形折叠）、会话一列排开，支持行内重命名/归档恢复/删除二次确认（confirmMode 可交由宿主模态确认）；footer 插槽承载底部操作区。（VaSessionTree）
+- [Stream Answer](https://hellotombruce.github.io/vuagent/components/chat): 流式回答：按节奏逐字吐出 source，带流式光标，完成后 emit complete，支持重放。（VaStreamAnswer）
+- [Markdown](https://hellotombruce.github.io/vuagent/components/chat): 轻量高质量 Markdown 渲染器：基于 markdown-it，支持流式光标、代码块、表格、列表及排版样式。（VaMarkdown）
+- [Thought Box](https://hellotombruce.github.io/vuagent/components/chat): 思考过程与摘要折叠：支持脑电波脉冲动效、流式思考态，以及回答结束收拢的「已完成·耗时·工具调用」单行摘要条。（VaThoughtBox）
+- [User Bubble](https://hellotombruce.github.io/vuagent/components/chat): 用户提问气泡：支持头像、文本排版，以及多模态图片和文档附件的即时预览。（VaUserBubble）
+- [Assistant Turn](https://hellotombruce.github.io/vuagent/components/chat): 助手消息轮次复合组件：整合思考链（ThoughtBox）、Markdown 正文排版、工具卡片时序穿插插槽、操作栏及流式中止状态。（VaAssistantTurn）
+- [Turn List](https://hellotombruce.github.io/vuagent/components/chat): 消息时序瀑布流：按角色自动将对话轮次路由给 UserBubble 与 AssistantTurn，提供穿透卡片插槽与空状态。（VaTurnList）
+- [Turn Rail](https://hellotombruce.github.io/vuagent/components/chat): 多轮对话右侧快速跳转轨（turn rail + scroll-spy）：一列轮次标记，点击/键盘直跳某一轮，滚动跟随高亮当前轮并填充进度轨，悬停出「#N + 文案」预览卡；轮次过少自动隐藏。（VaTurnRail）
+- [Message Actions / Text](https://hellotombruce.github.io/vuagent/components/chat): AI 消息的操作条：复制、再生成、点赞点踩（拒绝附原因输入）、版本切换；MessageText 提供版本交叉淡入。（VaMessageActions / VaMessageText）
+- [Comment Thread](https://hellotombruce.github.io/vuagent/components/chat): 评论线程：agent 起草待审条目（采纳/重写/丢弃操作条）、人发评论、首字母头像、⌘/Ctrl+Enter 发布。（VaCommentThread）
 
 ## 基础
 
-- [Button](https://hellotombruce.github.io/vuagent/components/button): 语义按钮：四变体 × 三尺寸，加载态标签微光。（VaButton）
-- [Segmented Control](https://hellotombruce.github.io/vuagent/components/segmented-control): 分段控件：滑块指示器平滑滑动，完整键盘导航。（VaSegmentedControl）
-- [Toaster](https://hellotombruce.github.io/vuagent/components/toaster): 全局通知：vaToaster.add() 任意位置发通知，宿主组件渲染堆叠，自动消失可手动关。（VaToaster）
-- [Skeleton / Shimmer Text](https://hellotombruce.github.io/vuagent/components/skeleton): 骨架屏与微光文字：共享一道柔和扫光。（VaSkeleton / VaShimmerText）
-- [Number Ticker](https://hellotombruce.github.io/vuagent/components/number-ticker): 里程表数字滚动：进视口从零数起，数值变化每一位独立滚动。（VaNumberTicker）
-- [Usage Meter](https://hellotombruce.github.io/vuagent/components/usage-meter): 用量仪表：多段堆叠条（fast/slow tokens、credits）+ 图例 + 限额预警（默认 80%）/超限态与「管理额度」入口。（VaUsageMeter）
-- [Command Menu](https://hellotombruce.github.io/vuagent/components/command-menu): ⌘K 命令面板：触发按钮 + 居中对话框，子串过滤、分组渲染、↑↓ 循环高亮、Enter 选中、Esc/遮罩关闭、焦点圈进与恢复。（VaCommandMenu）
-- [Dropzone](https://hellotombruce.github.io/vuagent/components/dropzone): 拖放上传区：拖入高亮（计数防抖）、点击/键盘选择、大小校验拒绝、文件列表带进度条与错误回显、受控列表由宿主驱动。（VaDropzone）
-- [Combobox](https://hellotombruce.github.io/vuagent/components/combobox): 可搜索下拉选择：输入过滤、↑↓ 循环高亮、Enter 选中、Esc 关闭；creatable 可把输入创建为新值。（VaCombobox）
-- [Select](https://hellotombruce.github.io/vuagent/components/select): 纯选择型下拉（区别于 combobox 的可输入创建）：单选/多选（勾选框 + string[]）/可搜索/可清除，分组渲染（role=group + 组标题），完整键盘导航（↑↓ 跳过 disabled、Home/End、字母首字符跳转、Esc 还原焦点），基于 VaPopover（matchAnchorWidth + bottom-start）。（VaSelect）
-- [Dropdown](https://hellotombruce.github.io/vuagent/components/dropdown): 动作下拉菜单（三点菜单，区别于 command-menu 命令面板 / filter-menu 多组过滤）：divider 分隔线、group 组标题、shortcut 提示、danger 项红字、checked 项对勾、一层子菜单（→ 展开 / ← 收起，独立浮层不被父菜单裁切）；完整键盘导航（↑↓/Home/End/Enter/Space/Esc 还原焦点/Tab 关闭），click / contextmenu（右键虚拟锚点）/ manual 三种触发。（VaDropdown）
-- [Popover](https://hellotombruce.github.io/vuagent/components/popover): 浮层原语（Select / Dropdown / Tooltip 共用基座）：useFloating 定位引擎（flip 主方向翻转 + shift 8px 视口边距 + matchAnchorWidth）+ Teleport 到 body + 点击外部/Esc 关闭（栈顶响应）。零依赖，trigger 插槽或外部 anchor 双模式。（VaPopover）
-- [Tooltip](https://hellotombruce.github.io/vuagent/components/tooltip): 轻量文字提示（基于 VaPopover，无交互仅 hover/focus 展示）：delay 延迟打开 + hideDelay 延迟关闭 + Esc 立即关；触发元素自动回填 aria-describedby 指向浮层 id（触发器自带 aria-label 时跳过，避免覆盖）；role=tooltip 且 pointer-events:none 不拦截指针；inverse 默认深底白字随主题自动反转。与既有 title 属性共存时优先用 VaTooltip（title 不可样式化、各浏览器延迟与读屏播报不一致）。（VaTooltip）
-- [Dialog](https://hellotombruce.github.io/vuagent/components/dialog): 模态弹窗原语：useFocusTrap 焦点陷阱（Tab 循环 + 焦点恢复）+ 模块级堆叠栈（Esc/遮罩仅栈顶响应）+ body 滚动锁计数器（叠开不提前解锁、补偿滚动条宽度防抖动）+ 进出场动画（opacity/scale，尊重 prefers-reduced-motion）+ 完整 ARIA（role=dialog / aria-modal / labelledby·describedby 自动关联）。destroyOnClose=false 时退出动画后仅 visibility 隐藏不卸载。（VaDialog）
-- [Confirm](https://hellotombruce.github.io/vuagent/components/confirm): 命令式确认框：await vaConfirm() 返回 Promise<boolean>，宿主 VaConfirmHost 渲染（基于 VaDialog，role=alertdialog）；tone=danger/warning 时确认按钮危险配色且初始聚焦取消（安全默认），requireText 需逐字输入才可确认，checkboxLabel 勾选态经 vaConfirm.details 返回；并发调用按队列串行，closeAll() 一键拒绝；无宿主时开发期警告并 fail-closed 返回 false。（VaConfirmHost）
-- [Filter Menu](https://hellotombruce.github.io/vuagent/components/filter-menu): 过滤条件下拉：checkbox 多选组 + radio 单选组，触发按钮带激活计数徽章，一键清除全部。（VaFilterMenu）
-- [OTP Input](https://hellotombruce.github.io/vuagent/components/otp-input): 验证码格子输入：自动跳格与选中、退格回退、整段粘贴分发、方向键移动、填满回调。（VaOtpInput）
-- [Profile Menu](https://hellotombruce.github.io/vuagent/components/profile-menu): 头像账户菜单：首字母色块头像、未读徽标、用户信息头 + 菜单列表（danger 项）、Esc/外部点击关闭。（VaProfileMenu）
-- [Progress Tracker](https://hellotombruce.github.io/vuagent/components/progress-tracker): 步骤进度条（横/竖）：done/current/pending/error 四态节点 + 完成段连线填充，点击节点回调。（VaProgressTracker）
+- [Scroll Follow](https://hellotombruce.github.io/vuagent/components/overlays): 滚动跟随容器：贴底自动跟随、用户上翻暂停（wheel/touch/键盘为权威意图）、回底逐帧收敛（历史直喂/行物化/字体图片迟到也能到底）。内容增长经 ResizeObserver 观察，插槽作用域暴露 isPinned/scrollToBottom，宿主无需模板 ref。（VaScrollFollow）
+- [Button](https://hellotombruce.github.io/vuagent/components/overlays): 语义按钮：四变体 × 三尺寸，加载态标签微光。（VaButton）
+- [Segmented Control](https://hellotombruce.github.io/vuagent/components/overlays): 分段控件：滑块指示器平滑滑动，完整键盘导航。（VaSegmentedControl）
+- [Toaster](https://hellotombruce.github.io/vuagent/components/overlays): 全局通知：vaToaster.add() 任意位置发通知，宿主组件渲染堆叠，自动消失可手动关。（VaToaster）
+- [Skeleton / Shimmer Text](https://hellotombruce.github.io/vuagent/components/overlays): 骨架屏与微光文字：共享一道柔和扫光。（VaSkeleton / VaShimmerText）
+- [Number Ticker](https://hellotombruce.github.io/vuagent/components/overlays): 里程表数字滚动：进视口从零数起，数值变化每一位独立滚动。（VaNumberTicker）
+- [Usage Meter](https://hellotombruce.github.io/vuagent/components/overlays): 用量仪表：多段堆叠条（fast/slow tokens、credits）+ 图例 + 限额预警（默认 80%）/超限态与「管理额度」入口。（VaUsageMeter）
+- [Command Menu](https://hellotombruce.github.io/vuagent/components/overlays): ⌘K 命令面板：触发按钮 + 居中对话框，子串过滤、分组渲染、↑↓ 循环高亮、Enter 选中、Esc/遮罩关闭、焦点圈进与恢复。（VaCommandMenu）
+- [Dropzone](https://hellotombruce.github.io/vuagent/components/overlays): 拖放上传区：拖入高亮（计数防抖）、点击/键盘选择、大小校验拒绝、文件列表带进度条与错误回显、受控列表由宿主驱动。（VaDropzone）
+- [Combobox](https://hellotombruce.github.io/vuagent/components/overlays): 可搜索下拉选择：输入过滤、↑↓ 循环高亮、Enter 选中、Esc 关闭；creatable 可把输入创建为新值。（VaCombobox）
+- [Select](https://hellotombruce.github.io/vuagent/components/overlays): 纯选择型下拉（区别于 combobox 的可输入创建）：单选/多选（勾选框 + string[]）/可搜索/可清除，分组渲染（role=group + 组标题），完整键盘导航（↑↓ 跳过 disabled、Home/End、字母首字符跳转、Esc 还原焦点），基于 VaPopover（matchAnchorWidth + bottom-start）。（VaSelect）
+- [Dropdown](https://hellotombruce.github.io/vuagent/components/overlays): 动作下拉菜单（三点菜单，区别于 command-menu 命令面板 / filter-menu 多组过滤）：divider 分隔线、group 组标题、shortcut 提示、danger 项红字、checked 项对勾、一层子菜单（→ 展开 / ← 收起，独立浮层不被父菜单裁切）；完整键盘导航（↑↓/Home/End/Enter/Space/Esc 还原焦点/Tab 关闭），click / contextmenu（右键虚拟锚点）/ manual 三种触发。（VaDropdown）
+- [Popover](https://hellotombruce.github.io/vuagent/components/overlays): 浮层原语（Select / Dropdown / Tooltip 共用基座）：useFloating 定位引擎（flip 主方向翻转 + shift 8px 视口边距 + matchAnchorWidth）+ Teleport 到 body + 点击外部/Esc 关闭（栈顶响应）。零依赖，trigger 插槽或外部 anchor 双模式。（VaPopover）
+- [Tooltip](https://hellotombruce.github.io/vuagent/components/overlays): 轻量文字提示（基于 VaPopover，无交互仅 hover/focus 展示）：delay 延迟打开 + hideDelay 延迟关闭 + Esc 立即关；触发元素自动回填 aria-describedby 指向浮层 id（触发器自带 aria-label 时跳过，避免覆盖）；role=tooltip 且 pointer-events:none 不拦截指针；inverse 默认深底白字随主题自动反转。与既有 title 属性共存时优先用 VaTooltip（title 不可样式化、各浏览器延迟与读屏播报不一致）。（VaTooltip）
+- [Dialog](https://hellotombruce.github.io/vuagent/components/overlays): 模态弹窗原语：useFocusTrap 焦点陷阱（Tab 循环 + 焦点恢复）+ 模块级堆叠栈（Esc/遮罩仅栈顶响应）+ body 滚动锁计数器（叠开不提前解锁、补偿滚动条宽度防抖动）+ 进出场动画（opacity/scale，尊重 prefers-reduced-motion）+ 完整 ARIA（role=dialog / aria-modal / labelledby·describedby 自动关联）。destroyOnClose=false 时退出动画后仅 visibility 隐藏不卸载。（VaDialog）
+- [Confirm](https://hellotombruce.github.io/vuagent/components/overlays): 命令式确认框：await vaConfirm() 返回 Promise<boolean>，宿主 VaConfirmHost 渲染（基于 VaDialog，role=alertdialog）；tone=danger/warning 时确认按钮危险配色且初始聚焦取消（安全默认），requireText 需逐字输入才可确认，checkboxLabel 勾选态经 vaConfirm.details 返回；并发调用按队列串行，closeAll() 一键拒绝；无宿主时开发期警告并 fail-closed 返回 false。（VaConfirmHost）
+- [Filter Menu](https://hellotombruce.github.io/vuagent/components/overlays): 过滤条件下拉：checkbox 多选组 + radio 单选组，触发按钮带激活计数徽章，一键清除全部。（VaFilterMenu）
+- [OTP Input](https://hellotombruce.github.io/vuagent/components/overlays): 验证码格子输入：自动跳格与选中、退格回退、整段粘贴分发、方向键移动、填满回调。（VaOtpInput）
+- [Profile Menu](https://hellotombruce.github.io/vuagent/components/overlays): 头像账户菜单：首字母色块头像、未读徽标、用户信息头 + 菜单列表（danger 项）、Esc/外部点击关闭。（VaProfileMenu）
+- [Progress Tracker](https://hellotombruce.github.io/vuagent/components/overlays): 步骤进度条（横/竖）：done/current/pending/error 四态节点 + 完成段连线填充，点击节点回调。（VaProgressTracker）
 
 ## 动效
 
-- [Text Reveal](https://hellotombruce.github.io/vuagent/components/text-reveal): 文本入场：逐词/逐字从轻微模糊与位移中浮现，滚动进视口触发。（VaTextReveal）
-- [Grid Background](https://hellotombruce.github.io/vuagent/components/grid-background): 缓慢漂移的细网格背景，边缘渐隐，可作 Hero 底纹；内容放默认插槽。（VaGridBackground）
-- [Tilt Card](https://hellotombruce.github.io/vuagent/components/tilt-card): 3D 倾斜卡：指针驱动 rotateX/Y（可调最大角与透视）、可选跟随光斑与悬停微放大；reduced-motion 与触屏自动静态。（VaTiltCard）
-- [Blur Crossfade](https://hellotombruce.github.io/vuagent/components/blur-crossfade): 内容切换的模糊交叉过渡：target 变化时新内容 blur-in + 上浮；可调时长/模糊半径/位移；reduced-motion 只留淡入。（VaBlurCrossfade）
-- [Gradient Floor / Text](https://hellotombruce.github.io/vuagent/components/gradient): 装饰两件：Floor 是页面底部双色光晕（呼吸动画，绝对定位铺底）；Text 是 background-clip 渐变文字（可缓慢流动）。（VaGradientFloor / VaGradientText）
-- [Spotlight Card](https://hellotombruce.github.io/vuagent/components/spotlight-card): 聚光卡（VaTiltCard 静态版）：accent 发光描边 + 舞台级深投影 + hover 指针光斑（复用 useSpotlight）；触屏与 reduced-motion 自动静态，静态发光保留；暗色下可配 --va-stage-raised 舞台抬升面。（VaSpotlightCard）
-- [Scrim Edge](https://hellotombruce.github.io/vuagent/components/scrim-edge): 边缘渐变 scrim 原语：bottom/top/left/right 四向线性渐隐遮罩，叠在卡片/媒体封面上（父级需 relative）；颜色缺省取 --va-scrim 遮罩色（亮暗自适应），纯 CSS 无动画。（VaScrimEdge）
-- [Gradient Border](https://hellotombruce.github.io/vuagent/components/gradient-border): 渐变边框原语：static 双色渐变描边（padding-box/border-box 双背景）；running 态 conic 光环慢速旋转（Agent Ops「运行中」语义，speed 缺省走 --va-dur-loop）；reduced-motion 光环静止降级静态渐变。（VaGradientBorder）
+- [Text Reveal](https://hellotombruce.github.io/vuagent/components/effects): 文本入场：逐词/逐字从轻微模糊与位移中浮现，滚动进视口触发。（VaTextReveal）
+- [Grid Background](https://hellotombruce.github.io/vuagent/components/effects): 缓慢漂移的细网格背景，边缘渐隐，可作 Hero 底纹；内容放默认插槽。（VaGridBackground）
+- [Tilt Card](https://hellotombruce.github.io/vuagent/components/effects): 3D 倾斜卡：指针驱动 rotateX/Y（可调最大角与透视）、可选跟随光斑与悬停微放大；reduced-motion 与触屏自动静态。（VaTiltCard）
+- [Blur Crossfade](https://hellotombruce.github.io/vuagent/components/effects): 内容切换的模糊交叉过渡：target 变化时新内容 blur-in + 上浮；可调时长/模糊半径/位移；reduced-motion 只留淡入。（VaBlurCrossfade）
+- [Gradient Floor / Text](https://hellotombruce.github.io/vuagent/components/effects): 装饰两件：Floor 是页面底部双色光晕（呼吸动画，绝对定位铺底）；Text 是 background-clip 渐变文字（可缓慢流动）。（VaGradientFloor / VaGradientText）
+- [Spotlight Card](https://hellotombruce.github.io/vuagent/components/effects): 聚光卡（VaTiltCard 静态版）：accent 发光描边 + 舞台级深投影 + hover 指针光斑（复用 useSpotlight）；触屏与 reduced-motion 自动静态，静态发光保留；暗色下可配 --va-stage-raised 舞台抬升面。（VaSpotlightCard）
+- [Scrim Edge](https://hellotombruce.github.io/vuagent/components/effects): 边缘渐变 scrim 原语：bottom/top/left/right 四向线性渐隐遮罩，叠在卡片/媒体封面上（父级需 relative）；颜色缺省取 --va-scrim 遮罩色（亮暗自适应），纯 CSS 无动画。（VaScrimEdge）
+- [Gradient Border](https://hellotombruce.github.io/vuagent/components/effects): 渐变边框原语：static 双色渐变描边（padding-box/border-box 双背景）；running 态 conic 光环慢速旋转（Agent Ops「运行中」语义，speed 缺省走 --va-dur-loop）；reduced-motion 光环静止降级静态渐变。（VaGradientBorder）
 
 ## 表单
 
-- [Stepper Form](https://hellotombruce.github.io/vuagent/components/stepper-form): 分步表单壳：步骤条 + 每步具名插槽（#step-{id}）+ 上一步/下一步导航，nextDisabled 承接宿主校验，最后一步转提交。（VaStepperForm）
-- [Setup Guide](https://hellotombruce.github.io/vuagent/components/setup-guide): 上手引导清单：逐项完成/跳过（optional 步骤）、进度计数、全部就绪收尾提示，完成时触发 allDone。（VaSetupGuide）
-- [Prompt Library](https://hellotombruce.github.io/vuagent/components/prompt-library): 提示词库：搜索（标题/正文/标签）+ 分类 tab + 卡片网格 + 使用按钮。（VaPromptLibrary）
-- [Date Range Picker](https://hellotombruce.github.io/vuagent/components/date-range-picker): 日期范围选择：双月日历（周一起始、零依赖手写）、两次点击选范围（反向自动交换）、悬停预览区间、今天/7天/30天预设。（VaDateRangePicker）
-- [Integration Picker / Settings](https://hellotombruce.github.io/vuagent/components/integration): 集成对接两件套：Picker 是服务卡片网格（已连接态、点击切换）；Settings 是配置面板（开关 + API key 等字段 + 保存/断开）。（VaIntegrationPicker / VaIntegrationSettings）
+- [Stepper Form](https://hellotombruce.github.io/vuagent/components/forms): 分步表单壳：步骤条 + 每步具名插槽（#step-{id}）+ 上一步/下一步导航，nextDisabled 承接宿主校验，最后一步转提交。（VaStepperForm）
+- [Setup Guide](https://hellotombruce.github.io/vuagent/components/forms): 上手引导清单：逐项完成/跳过（optional 步骤）、进度计数、全部就绪收尾提示，完成时触发 allDone。（VaSetupGuide）
+- [Prompt Library](https://hellotombruce.github.io/vuagent/components/forms): 提示词库：搜索（标题/正文/标签）+ 分类 tab + 卡片网格 + 使用按钮。（VaPromptLibrary）
+- [Date Range Picker](https://hellotombruce.github.io/vuagent/components/forms): 日期范围选择：双月日历（周一起始、零依赖手写）、两次点击选范围（反向自动交换）、悬停预览区间、今天/7天/30天预设。（VaDateRangePicker）
+- [Integration Picker / Settings](https://hellotombruce.github.io/vuagent/components/forms): 集成对接两件套：Picker 是服务卡片网格（已连接态、点击切换）；Settings 是配置面板（开关 + API key 等字段 + 保存/断开）。（VaIntegrationPicker / VaIntegrationSettings）
 
 ## 反馈
 
-- [Smart Recommendation](https://hellotombruce.github.io/vuagent/components/smart-recommendation): agent 建议卡：标题 + 理由 + 收益标签 + 主/次操作按钮，可关闭忽略。（VaSmartRecommendation）
-- [Capability Card](https://hellotombruce.github.io/vuagent/components/capability-card): 能力级别概念卡：L{n} 徽标 + 描述 + 协议事件/涉及组件双列清单，用于渐进式 agent 搭建说明。（VaCapabilityCard）
-- [Notification Stack](https://hellotombruce.github.io/vuagent/components/notification-stack): 通知中心列表：未读徽标与未读点、语义 icon（info/success/warning/danger/agent）、相对时间、单条/全部已读。（VaNotificationStack）
-- [Tips Panel](https://hellotombruce.github.io/vuagent/components/tips-panel): 使用技巧面板：高亮小卡承载 1-N 条 tip，单条可关闭。（VaTipsPanel）
-- [Reaction Bar](https://hellotombruce.github.io/vuagent/components/reaction-bar): emoji 快速反馈条：aria-pressed 切换态、计数徽章、按下微缩动效（reduced-motion 降级）。（VaReactionBar）
+- [Smart Recommendation](https://hellotombruce.github.io/vuagent/components/charts): agent 建议卡：标题 + 理由 + 收益标签 + 主/次操作按钮，可关闭忽略。（VaSmartRecommendation）
+- [Capability Card](https://hellotombruce.github.io/vuagent/components/charts): 能力级别概念卡：L{n} 徽标 + 描述 + 协议事件/涉及组件双列清单，用于渐进式 agent 搭建说明。（VaCapabilityCard）
+- [Notification Stack](https://hellotombruce.github.io/vuagent/components/charts): 通知中心列表：未读徽标与未读点、语义 icon（info/success/warning/danger/agent）、相对时间、单条/全部已读。（VaNotificationStack）
+- [Tips Panel](https://hellotombruce.github.io/vuagent/components/charts): 使用技巧面板：高亮小卡承载 1-N 条 tip，单条可关闭。（VaTipsPanel）
+- [Reaction Bar](https://hellotombruce.github.io/vuagent/components/charts): emoji 快速反馈条：aria-pressed 切换态、计数徽章、按下微缩动效（reduced-motion 降级）。（VaReactionBar）
 
 ## Blocks
 
-- [Skills Panel](https://hellotombruce.github.io/vuagent/components/skills-panel): 技能管理面板：合并目录列表（来源徽标：项目/用户/内置）+ 名称/描述搜索过滤 + 行内启停开关；文件级禁用（disable-model-invocation）锁定态展示。数据经 props 注入、启停经 @toggle 由宿主编排持久化。（VaSkillsPanel）
-- [Task Board](https://hellotombruce.github.io/vuagent/components/task-board): 任务看板：列 × 卡片（优先级色点、负责人首字母、角标 meta），列计数自动、卡片哨兵受控选中。（VaTaskBoard）
-- [Pricing Plans / AI Workspace](https://hellotombruce.github.io/vuagent/components/workspace-blocks): Blocks 两件：PricingPlans 定价卡组（推荐/当前态 + 特性清单 + CTA）；AIWorkspace 文件栏 + 预览区双栏工作块（M/A/D 徽标、选中联动、作用域插槽传当前文件）。（VaPricingPlans / VaAIWorkspace）
+- [Skills Panel](https://hellotombruce.github.io/vuagent/components/screens): 技能管理面板：合并目录列表（来源徽标：项目/用户/内置）+ 名称/描述搜索过滤 + 行内启停开关；文件级禁用（disable-model-invocation）锁定态展示。数据经 props 注入、启停经 @toggle 由宿主编排持久化。（VaSkillsPanel）
+- [Task Board](https://hellotombruce.github.io/vuagent/components/screens): 任务看板：列 × 卡片（优先级色点、负责人首字母、角标 meta），列计数自动、卡片哨兵受控选中。（VaTaskBoard）
+- [Pricing Plans / AI Workspace](https://hellotombruce.github.io/vuagent/components/screens): Blocks 两件：PricingPlans 定价卡组（推荐/当前态 + 特性清单 + CTA）；AIWorkspace 文件栏 + 预览区双栏工作块（M/A/D 徽标、选中联动、作用域插槽传当前文件）。（VaPricingPlans / VaAIWorkspace）
 
 ## 图表
 
-- [KPI Chart](https://hellotombruce.github.io/vuagent/components/kpi-chart): 指标卡 + sparkline：手写 SVG 折线（中点平滑/面积渐变/描线入场），环比涨跌徽章（invertDelta 适配错误率类「跌=好」），aria 摘要。（VaKpiChart）
-- [Breakdown Chart](https://hellotombruce.github.io/vuagent/components/breakdown-chart): 横向分布条：按值降序、色板/自定义色、barScale 按最大项或总量、maxRows 折叠「其他」、行可点选。（VaBreakdownChart）
-- [Compact Breakdown](https://hellotombruce.github.io/vuagent/components/compact-breakdown): 单行堆叠占比条 + 内联图例：一行放下的迷你分布（嵌入卡片头、表格行内）。（VaCompactBreakdown）
-- [Metric Chart](https://hellotombruce.github.io/vuagent/components/metric-chart): 时序指标图：纯 SVG 折线/柱状两种形态，标题与单位内联展示，适合埋点/业务指标的趋势呈现。（VaMetricChart）
-- [Experiment Card](https://hellotombruce.github.io/vuagent/components/experiment-card): A/B 实验对比卡：变体并列（胜者描边 + ✓）、置信度条与结论（未达显著给「继续观察」）、running 态实时时长 + 结束/重开。（VaExperimentCard）
-- [AI Answer](https://hellotombruce.github.io/vuagent/components/ai-answer): 带来源引用的回答卡：正文 [n] 标记渲染为可点击上标角标（无对应来源原样保留）、来源列表（序号 + 标题 + 出处）、流式光标。（VaAiAnswer）
+- [KPI Chart](https://hellotombruce.github.io/vuagent/components/charts): 指标卡 + sparkline：手写 SVG 折线（中点平滑/面积渐变/描线入场），环比涨跌徽章（invertDelta 适配错误率类「跌=好」），aria 摘要。（VaKpiChart）
+- [Breakdown Chart](https://hellotombruce.github.io/vuagent/components/charts): 横向分布条：按值降序、色板/自定义色、barScale 按最大项或总量、maxRows 折叠「其他」、行可点选。（VaBreakdownChart）
+- [Compact Breakdown](https://hellotombruce.github.io/vuagent/components/charts): 单行堆叠占比条 + 内联图例：一行放下的迷你分布（嵌入卡片头、表格行内）。（VaCompactBreakdown）
+- [Metric Chart](https://hellotombruce.github.io/vuagent/components/charts): 时序指标图：纯 SVG 折线/柱状两种形态，标题与单位内联展示，适合埋点/业务指标的趋势呈现。（VaMetricChart）
+- [Experiment Card](https://hellotombruce.github.io/vuagent/components/charts): A/B 实验对比卡：变体并列（胜者描边 + ✓）、置信度条与结论（未达显著给「继续观察」）、running 态实时时长 + 结束/重开。（VaExperimentCard）
+- [AI Answer](https://hellotombruce.github.io/vuagent/components/charts): 带来源引用的回答卡：正文 [n] 标记渲染为可点击上标角标（无对应来源原样保留）、来源列表（序号 + 标题 + 出处）、流式光标。（VaAiAnswer）
 
 ## Screens
 
-- [App Shell](https://hellotombruce.github.io/vuagent/components/app-shell): 应用外壳：品牌侧栏 + 导航（徽标/禁用/哨兵受控）+ 顶栏与主区插槽；窄屏自动抽屉化（scrim + 汉堡）。（VaAppShell）
-- [Agent Chat](https://hellotombruce.github.io/vuagent/components/agent-chat): 对话页骨架：消息流（用户/agent 气泡 + 工具 chips）、思考态三点、贴底自动滚动、#composer 插槽接 VaComposer。（VaAgentChat）
-- [Agent Run](https://hellotombruce.github.io/vuagent/components/agent-run): 运行页骨架：头部（状态徽章 + 耗时 + actions 插槽）+ 三栏（计划 | 执行流 | 上下文），窄屏自动降栏；内容全插槽注入。（VaAgentRun）
-- [Onboarding](https://hellotombruce.github.io/vuagent/components/onboarding): 上手引导页：居中 hero（品牌徽标 + 大标题 + 主/次 CTA）+ 步骤区插槽（放 SetupGuide 等）。（VaOnboarding）
-- [Settings / Billing](https://hellotombruce.github.io/vuagent/components/settings-billing): 设置/账单页：左侧设置导航（哨兵受控）+ 用量插槽 + 套餐卡网格（当前/推荐态、特性清单、切换回调）。（VaSettingsBilling）
+- [App Shell](https://hellotombruce.github.io/vuagent/components/screens): 应用外壳：品牌侧栏 + 导航（徽标/禁用/哨兵受控）+ 顶栏与主区插槽；窄屏自动抽屉化（scrim + 汉堡）。（VaAppShell）
+- [Message Stream](https://hellotombruce.github.io/vuagent/components/screens): 消息流渲染面（块模型进 → 完整消息流出）：用户气泡/思考折叠框/markdown/组件块/流式指示器/中止徽标/钉底跟随 + 插槽化扩展面（#user-bubble/#thought/#component/#actions/#abort-badge/#streaming-indicator + messageAttrs + isPinned expose）——console 级自建数据域宿主经插槽注入领域 chrome 全量复用；一站式场景用 Agent Chat（缺省零插槽零影响）。（VaMessageStream）
+- [Agent Chat](https://hellotombruce.github.io/vuagent/components/screens): 一站式对话挂载点（内联 runtime）：流式正文/思考链、工具卡片与 HITL 审批表单（registry 查表 + 信封回传内建）、会话切换与钉底跟随——宿主注册组件/工具后挂载即可，渲染零处理。（VaAgentChat）
+- [Agent Run](https://hellotombruce.github.io/vuagent/components/screens): 运行页骨架：头部（状态徽章 + 耗时 + actions 插槽）+ 三栏（计划 | 执行流 | 上下文），窄屏自动降栏；内容全插槽注入。（VaAgentRun）
+- [Onboarding](https://hellotombruce.github.io/vuagent/components/screens): 上手引导页：居中 hero（品牌徽标 + 大标题 + 主/次 CTA）+ 步骤区插槽（放 SetupGuide 等）。（VaOnboarding）
+- [Settings / Billing](https://hellotombruce.github.io/vuagent/components/screens): 设置/账单页：左侧设置导航（哨兵受控）+ 用量插槽 + 套餐卡网格（当前/推荐态、特性清单、切换回调）。（VaSettingsBilling）
 
 ## Illustrations
 
-- [Voice Orb / Agent Team / Model Wheel](https://hellotombruce.github.io/vuagent/components/illustrations): 插画三件：VoiceOrb 语音球（idle/listening/speaking 三态波纹与声浪）；AgentTeam 环形悬浮徽标阵；ModelWheel 模型轮盘（缓慢自转）。纯装饰、reduced-motion 全降级。（VaVoiceOrb / VaAgentTeam / VaModelWheel）
+- [Voice Orb / Agent Team / Model Wheel](https://hellotombruce.github.io/vuagent/components/effects): 插画三件：VoiceOrb 语音球（idle/listening/speaking 三态波纹与声浪）；AgentTeam 环形悬浮徽标阵；ModelWheel 模型轮盘（缓慢自转）。纯装饰、reduced-motion 全降级。（VaVoiceOrb / VaAgentTeam / VaModelWheel）

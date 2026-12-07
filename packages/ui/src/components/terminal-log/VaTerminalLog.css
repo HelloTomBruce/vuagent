@@ -47,6 +47,8 @@
 }
 
 .va-term .va-term__body--scroll { overflow-y: auto; }
+/* 终端行不换行：宽内容撑开滚动内容层，由容器横向滚动 */
+.va-term .va-term__body > .va-scroll-follow__content { min-width: max-content; }
 .va-term .va-term__body:focus-visible { outline: 2px solid var(--va-accent, #c2410c); outline-offset: -2px; }
 
 .va-term .va-term__empty {

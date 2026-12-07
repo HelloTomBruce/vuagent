@@ -1,0 +1,76 @@
+/**
+ * 全组件最小可行 props（单一事实源，评审 O7）
+ *
+ * 消费方：
+ * - `packages/ui/tests/all-components.smoke.test.ts`（SSR 冒烟：无 props → 最小 props 两态）
+ * - `apps/playground/src/sweep-main.ts`（真实浏览器 sweep，人工驱动）
+ *
+ * 此前两处各留一份"同源同步"的拷贝（人肉同步必然漂移）——现收敛到本文件。
+ * 说明：部分条目来自 Events 接口同名键——作为 attrs 透传无害，仅用于让渲染走到稳定路径。
+ */
+export const MINIMAL_PROPS: Record<string, Record<string, unknown>> = {
+  VaAgentInbox: { title: "", tasks: [] },
+  VaAgentPlan: { id: "p", title: "", steps: [] },
+  VaAgentTeam: { agents: [{ id: "a", name: "Agent" }], models: [{ id: "m", name: "Model" }] },
+  VaAiAnswer: { id: "a", title: "", answer: "", sources: [] },
+  VaAIWorkspace: { files: [], tiers: [] },
+  VaBreakdownChart: { items: [] },
+  VaChangeSummary: { files: [] },
+  VaCheckpointList: { checkpoints: [] },
+  VaCodeDiff: { oldText: "", newText: "" },
+  VaCombobox: { options: [] },
+  VaCommentThread: { comments: [] },
+  VaCompactBreakdown: { segments: [] },
+  VaContextView: { meter: { parts: [], capacity: 1 }, inventory: { groups: [] } },
+  VaContextWindow: { parts: [], capacity: 1 },
+  VaDecisionInbox: { decisions: [] },
+  VaDock: { tabs: [{ id: "t1", label: "标签" }], activeId: "t1", panes: [] },
+  VaDropzone: { files: [] },
+  VaFileTree: { tree: [] },
+  VaFilterMenu: { options: [], groups: [] },
+  VaForm: { fields: [] },
+  VaInlineDiff: { original: "", revised: "" },
+  VaKpiChart: { label: "", value: 0, series: [] },
+  VaMemoryPanel: { memories: [] },
+  VaMessageStream: { messages: [] },
+  VaModelWheel: { agents: [{ id: "a", name: "Agent" }], models: [{ id: "m", name: "Model" }] },
+  VaNotificationStack: { notifications: [] },
+  VaProfileMenu: { id: "p", label: "", name: "" },
+  VaProgressTracker: { steps: [] },
+  VaPromptLibrary: { prompts: [] },
+  VaSelect: { options: [] },
+  VaSessionTree: { workspaces: [], sessions: [], archived: [], currentWorkspaceId: "", currentSessionId: "" },
+  VaSetupGuide: { steps: [] },
+  VaSkillsPanel: { skills: [] },
+  VaStepperForm: { steps: [] },
+  VaStreamAnswer: { source: "完整回答文本，逐字吐出演示。" },
+  VaTerminalLog: { lines: [] },
+  VaTextReveal: { text: "" },
+  VaTipsPanel: { tips: [] },
+  VaTrajectory: { events: [] },
+  VaUsageMeter: { segments: [], limit: 100 },
+  VaAgentRenderer: { toolCallId: "tc-1", componentName: "demo", status: "done", args: {} },
+  VaBlurCrossfade: { target: 0 },
+  VaCapabilityCard: { level: 1, name: "能力卡" },
+  VaCommandMenu: { commands: [] },
+  VaDropdown: { items: [] },
+  VaExperimentCard: { title: "实验卡片", metric: "转化率", variants: [] },
+  VaIntegrationPicker: { items: [] },
+  VaIntegrationSettings: { name: "demo" },
+  VaMessageText: { version: "v1" },
+  VaMetricChart: { title: "QPS", series: [] },
+  VaNumberTicker: { value: 0 },
+  VaOnboarding: { title: "新手引导" },
+  VaPricingPlans: { tiers: [] },
+  VaQueueDock: { items: [] },
+  VaReactionBar: { reactions: [] },
+  VaSegmentedControl: { options: [] },
+  VaSessionManager: { sessions: [], activeId: "" },
+  VaSmartRecommendation: { title: "推荐", actions: [] },
+  VaTaskBoard: { columns: [], tasks: [] },
+  VaToolCallCard: { name: "demo_tool", status: "success" },
+  VaTurnList: { turns: [] },
+  VaTurnRail: { items: [] },
+};
+
+export default MINIMAL_PROPS;

@@ -30,7 +30,7 @@ function manualScheduler() {
 
 describe("createDeltaBuffer（TASK-114 公共件）", () => {
   it("同帧多次 push 只提交一次（累积全文）；flush 后迟到帧不二次提交（陈旧帧防御）", () => {
-    const { scheduler, runFrame, pendingFrames } = manualScheduler();
+    const { scheduler, pendingFrames } = manualScheduler();
     const commit = vi.fn();
     const buffer = createDeltaBuffer({ commit, scheduler });
 

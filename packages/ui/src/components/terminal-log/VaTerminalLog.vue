@@ -1,15 +1,22 @@
 <script setup lang="ts">
-import { useTemplateRef, ref, watch } from "vue";
+import { ref, watch } from "vue";
 import type { TerminalLogEvents, TerminalLogProps } from "./types";
 import { useTerminalLog } from "./useTerminalLog";
 import { useCopyable } from "../../composables/useCopyable";
+import { VaScrollFollow } from "../scroll-follow/index.js";
 
 const props = withDefaults(defineProps<TerminalLogProps>(), { autoScroll: true });
 
 const emit = defineEmits<TerminalLogEvents>();
 
-const bodyEl = useTemplateRef<HTMLElement>("body");
-const { rows, spans, plainText, onScroll } = useTerminalLog(props, bodyEl);
+const { rows, spans, plainText } = useTerminalLog(props);
+
+/** 终端输出用平滑滚动（尊重 reduced-motion）；平滑为一次性，不参与逐帧收敛 */
+const scrollBehavior: ScrollBehavior =
+  typeof window !== "undefined" &&
+  (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false)
+    ? "auto"
+    : "smooth";
 
 /** 行级复制：每次点击目标不同，复制状态共用一个 copiedIdx */
 const copiedIdx = ref<number | null>(null);
@@ -39,15 +46,15 @@ const spanStyle = (fg?: string, bg?: string) => ({
       <span v-if="rows.length" class="va-term__count">{{ rows.length }} 行</span>
     </header>
 
-    <div
-      ref="body"
+    <VaScrollFollow
       class="va-term__body"
       :class="{ 'va-term__body--scroll': props.maxHeight }"
-      :style="props.maxHeight ? { maxHeight: `${props.maxHeight}px` } : undefined"
+      :max-height="props.maxHeight"
+      :auto-follow="props.autoScroll"
+      :behavior="scrollBehavior"
       tabindex="0"
       role="log"
       :aria-label="`${props.title ?? '终端'}输出`"
-      @scroll="onScroll"
     >
       <p v-if="!rows.length" class="va-term__empty">等待输出…</p>
       <div
@@ -78,7 +85,7 @@ const spanStyle = (fg?: string, bg?: string) => ({
           </span>
         </button>
       </div>
-    </div>
+    </VaScrollFollow>
   </figure>
 </template>
 

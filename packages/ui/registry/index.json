@@ -136,6 +136,12 @@
       "type": "registry:ui"
     },
     {
+      "name": "scroll-follow",
+      "title": "Scroll Follow",
+      "description": "滚动跟随容器：贴底自动跟随、用户上翻暂停（wheel/touch/键盘为权威意图）、回底逐帧收敛（历史直喂/行物化/字体图片迟到也能到底）。内容增长经 ResizeObserver 观察，插槽作用域暴露 isPinned/scrollToBottom，宿主无需模板 ref。",
+      "type": "registry:ui"
+    },
+    {
       "name": "user-bubble",
       "title": "User Bubble",
       "description": "用户提问气泡：支持头像、文本排版，以及多模态图片和文档附件的即时预览。",
@@ -472,9 +478,15 @@
       "type": "registry:ui"
     },
     {
+      "name": "message-stream",
+      "title": "Message Stream",
+      "description": "消息流渲染面（块模型进 → 完整消息流出）：用户气泡/思考折叠框/markdown/组件块/流式指示器/中止徽标/钉底跟随 + 插槽化扩展面（#user-bubble/#thought/#component/#actions/#abort-badge/#streaming-indicator + messageAttrs + isPinned expose）——console 级自建数据域宿主经插槽注入领域 chrome 全量复用；一站式场景用 Agent Chat（缺省零插槽零影响）。",
+      "type": "registry:ui"
+    },
+    {
       "name": "agent-chat",
       "title": "Agent Chat",
-      "description": "对话页骨架：消息流（用户/agent 气泡 + 工具 chips）、思考态三点、贴底自动滚动、#composer 插槽接 VaComposer。",
+      "description": "一站式对话挂载点（内联 runtime）：流式正文/思考链、工具卡片与 HITL 审批表单（registry 查表 + 信封回传内建）、会话切换与钉底跟随——宿主注册组件/工具后挂载即可，渲染零处理。",
       "type": "registry:ui"
     },
     {

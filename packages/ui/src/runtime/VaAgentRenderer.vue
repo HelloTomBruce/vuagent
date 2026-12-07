@@ -16,6 +16,19 @@ const emit = defineEmits<{
 
 const entry = computed(() => getAgentComponent(props.componentName));
 
+// 接入策略闸（B+）：不在许可集合的组件渲染降级卡且交互闭锁（信息可见缺省）
+const blocked = computed(() => props.allowComponent ? !props.allowComponent(props.componentName) : false);
+
+/** 徽标中文标签（done 不显示）：streaming=生成中 / executing=处理中 / error=执行失败 */
+const statusLabel = computed(() => {
+  switch (props.status) {
+    case "streaming": return "生成中";
+    case "executing": return "处理中";
+    case "error": return "执行失败";
+    default: return "";
+  }
+});
+
 const toError = (err: unknown): Error => (err instanceof Error ? err : new Error(String(err)));
 
 // 统一封装交互回传
@@ -59,7 +72,7 @@ const guardedAction = (payload: unknown) => {
     );
   }
 };
-const submittable = computed(() => props.status === "executing");
+const submittable = computed(() => props.status === "executing" && !blocked.value);
 const submitActionHandler = computed(() => (submittable.value ? handleAction : guardedAction));
 
 // 当前应该渲染的组件：根据状态、是否支持渐进渲染决定
@@ -70,9 +83,15 @@ const showSkeleton = computed(() => {
 });
 
 const activeComponent = computed(() => {
-  if (!entry.value) return null;
+  // 策略闸（v0.14 修复）：已注册但被 allow/deny 拦截的组件不得渲染真身——
+  // 落入下方 fallback（args JSON 可见、交互已由 submittable 闭锁）。
+  // 此前只看「是否注册」，blocked 仅参与提交闭锁，导致 deny 形同虚设。
+  if (!entry.value || blocked.value) return null;
   return showSkeleton.value ? entry.value.skeleton : entry.value.component;
 });
+
+/** ask 与 submit 同闸：被策略拦截的卡片不得驱动下一轮对话 */
+const askHandler = computed(() => (blocked.value ? undefined : props.ask));
 
 // 骨架 → 内容交叉过渡标记（motion.css「类切换重挂载」协议）：
 // 仅当「渲染过骨架后切换到内容」时给内容节点挂 .va-crossfade（纯淡入，无位移），
@@ -96,6 +115,8 @@ const activeProps = computed(() => {
       result: props.result,
       // 统一守卫：非 executing 态透传 no-op 拦截桩而非真实回调
       onSubmitAction: submitActionHandler.value,
+      // 驱动对话回调（B+）：L0 卡经此发起下一轮（策略闸拦截时为 undefined）
+      ask: askHandler.value,
     });
   }
   return {
@@ -107,15 +128,16 @@ const activeProps = computed(() => {
     error: props.error,
     readonly: props.readonly,
     onSubmitAction: submitActionHandler.value,
+    ask: askHandler.value,
   };
 });
 </script>
 
 <template>
   <div class="va-agent-renderer" :data-status="status">
-    <!-- 状态指示徽章 -->
-    <div :class="['va-agent-renderer-badge', status]">
-      {{ status }}
+    <!-- 状态指示徽章：done 不显示（卡片自身即结果呈现，裸状态文本是调试噪音） -->
+    <div v-if="status !== 'done'" :class="['va-agent-renderer-badge', status]">
+      {{ statusLabel }}
     </div>
 
     <!-- 匹配已注册组件 / 骨架屏（骨架→内容换节点时内容节点挂 .va-crossfade 纯淡入） -->
@@ -126,10 +148,10 @@ const activeProps = computed(() => {
       :class="crossfadeContent ? 'va-crossfade' : undefined"
     />
 
-    <!-- 兜底：未注册组件 -->
-    <div v-else class="va-agent-fallback">
+    <!-- 兜底：未注册组件 / 策略闸拦截（信息可见缺省，交互已闭锁） -->
+    <div v-else class="va-agent-fallback" :data-blocked="blocked ? 'true' : 'false'">
       <div class="va-agent-fallback-head">
-        <span>未知组件: {{ componentName }}</span>
+        <span>{{ blocked ? "组件未启用: " : "未知组件: " }}{{ componentName }}</span>
         <span>({{ status }})</span>
       </div>
       <pre class="va-agent-fallback-code">{{ JSON.stringify(args, null, 2) }}</pre>

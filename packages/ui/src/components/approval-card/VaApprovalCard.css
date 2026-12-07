@@ -86,6 +86,15 @@
   color: var(--_danger);
   background: color-mix(in srgb, var(--_danger) 12%, transparent);
 }
+.va-acd .va-acd__status-badge--cancelled {
+  color: var(--va-muted, #6f6d66);
+  background: color-mix(in srgb, var(--va-muted, #6f6d66) 12%, transparent);
+}
+/* error = 审批通过但工具执行失败（非用户决策）：警示色但语义区别于 denied */
+.va-acd .va-acd__status-badge--error {
+  color: var(--va-warn, #b45309);
+  background: color-mix(in srgb, var(--va-warn, #b45309) 14%, transparent);
+}
 
 .va-acd .va-acd__collapse-btn {
   background: none;
@@ -166,6 +175,8 @@
 }
 .va-acd--approved .va-acd__done { color: var(--va-success, #1a7f4b); }
 .va-acd--denied .va-acd__done { color: var(--_danger); }
+/* cancelled（用户主动放弃）：中性色——既非成功的绿也非拒绝的红（放弃 ≠ 驳回） */
+.va-acd--cancelled .va-acd__done { color: var(--_muted); }
 .va-acd .va-acd__done svg { width: 14px; height: 14px; flex: none; }
 .va-acd .va-acd__done-detail { color: var(--_muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 

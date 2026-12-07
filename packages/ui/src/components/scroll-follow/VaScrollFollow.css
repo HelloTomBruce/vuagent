@@ -1,0 +1,16 @@
+/* VaScrollFollow — 滚动跟随容器（默认视觉中性：只定盒约束与内容排布） */
+
+.va-scroll-follow {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+/* 内容包裹层：纵向堆叠（消费方可覆盖间距/内边距）。
+   min-height: 100% 让空态（margin:auto）在容器内垂直居中，且不改变滚动高度语义。 */
+.va-scroll-follow__content {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}

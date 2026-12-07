@@ -13,7 +13,6 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { defineComponent, h, watch } from "vue";
 import { mount } from "@vue/test-utils";
 import { useAgentChat } from "../src/runtime/useAgentChat";
-import type { ChatMessage } from "../src/runtime/useAgentChat";
 
 type FrameCb = (time: number) => void;
 type Chat = ReturnType<typeof useAgentChat>;
@@ -125,7 +124,7 @@ describe("useAgentChat 流式 rAF 合帧", () => {
     delta(chat, "第二段");
     expect(textOf(chat)).toBe(""); // 帧未跑，仍在缓冲
 
-    chat.handleStreamEvent({ type: "turn_end" });
+    chat.handleStreamEvent({ type: "turn_end", stepCount: 1, durationMs: 10 });
     expect(chat.isStreaming.value).toBe(false);
     expect(textOf(chat)).toBe("第一段第二段");
 

@@ -65,8 +65,24 @@ export function registerCardComponent(
   const entry: RegisteredComponentEntry = {
     component,
     ...options,
-    // 未显式提供适配器时的安全默认：清洗裸透传
-    propAdapter: options.propAdapter ?? ((rawArgs) => sanitizePassthroughProps(rawArgs)),
+    // 拍板 #3（无条件注入，设计 §2.4）：ask / onSubmitAction 标准回调在两条路径上
+    // 都后置合入且权威——组件未声明对应 prop 时 Vue 静默丢弃，无副作用；声明即获得
+    // 「驱动对话 / HITL 回传」能力，无需宿主接线。
+    // ⚠️ 注意：后置合入会**覆盖** adapter 返回的同名键——第三方 adapter 若自行注入
+    // onSubmitAction / ask（如包一层日志），会被这里静默替换。这是有意契约（模型 args
+    // 不得劫持回调通道）；需要包装提交行为的卡片在**组件层**包装（收 prop 后再调自身
+    // 逻辑），不在 adapter 层替换。
+    propAdapter: options.propAdapter
+      ? (rawArgs, ctx) => ({
+          ...options.propAdapter!(rawArgs, ctx),
+          ask: ctx.ask,
+          onSubmitAction: ctx.onSubmitAction,
+        })
+      : (rawArgs, ctx) => ({
+          ...sanitizePassthroughProps(rawArgs),
+          ask: ctx.ask,
+          onSubmitAction: ctx.onSubmitAction,
+        }),
   };
   registerAgentComponent(name, entry);
 

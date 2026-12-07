@@ -32,7 +32,7 @@ const ITEMS: DropdownItem[] = [
 ];
 
 async function ssr(props: Record<string, unknown>, slots: Record<string, (p: unknown) => string> = {}) {
-  const app = createSSRApp({ render: () => h(VaDropdown, props, slots) });
+  const app = createSSRApp({ render: () => h(VaDropdown, props as never, slots) });
   const ctx: SsrCtx = {};
   const html = await renderToString(app, ctx);
   return { html, teleported: ctx.teleports?.["body"] ?? "" };

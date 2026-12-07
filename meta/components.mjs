@@ -284,6 +284,17 @@ export const components = [
     ],
   },
   {
+    dir: "scroll-follow", slug: "scroll-follow", title: "Scroll Follow", category: "基础", components: ["VaScrollFollow"],
+    desc: "滚动跟随容器：贴底自动跟随、用户上翻暂停（wheel/touch/键盘为权威意图）、回底逐帧收敛（历史直喂/行物化/字体图片迟到也能到底）。内容增长经 ResizeObserver 观察，插槽作用域暴露 isPinned/scrollToBottom，宿主无需模板 ref。",
+    props: [
+      { name: "threshold", type: "number", default: "64", desc: "距底部多少 px 视为贴底（终端等密集内容可传 32）" },
+      { name: "maxHeight", type: "number", default: "-", desc: "内容区最大高度；不设则由外层 flex 约束" },
+      { name: "autoFollow", type: "boolean", default: "true", desc: "内容高度增长时自动跟随（false = 纯容器）" },
+      { name: "behavior", type: `"auto"|"smooth"`, default: `"auto"`, desc: "回底滚动行为；smooth 为一次性，不参与逐帧收敛" },
+      { name: "update:pinned / 插槽作用域 isPinned+scrollToBottom", type: "-", default: "-", desc: "钉底状态与编程回底（「回到底部」按钮等产品控件由宿主渲染）" },
+    ],
+  },
+  {
     dir: "user-bubble", slug: "user-bubble", title: "User Bubble", category: "Chat", components: ["VaUserBubble"],
     desc: "用户提问气泡：支持头像、文本排版，以及多模态图片和文档附件的即时预览。",
     props: [
@@ -866,13 +877,31 @@ export const components = [
     ],
   },
   {
-    dir: "agent-chat", slug: "agent-chat", title: "Agent Chat", category: "Screens", components: ["VaAgentChat"],
-    desc: "对话页骨架：消息流（用户/agent 气泡 + 工具 chips）、思考态三点、贴底自动滚动、#composer 插槽接 VaComposer。",
+    dir: "message-stream", slug: "message-stream", title: "Message Stream", category: "Screens", components: ["VaMessageStream"],
+    deps: ["markdown", "thought-box", "user-bubble"],
+    desc: "消息流渲染面（块模型进 → 完整消息流出）：用户气泡/思考折叠框/markdown/组件块/流式指示器/中止徽标/钉底跟随 + 插槽化扩展面（#user-bubble/#thought/#component/#actions/#abort-badge/#streaming-indicator + messageAttrs + isPinned expose）——console 级自建数据域宿主经插槽注入领域 chrome 全量复用；一站式场景用 Agent Chat（缺省零插槽零影响）。",
     props: [
-      { name: "messages", type: "ChatThreadMessage[]", default: "-", desc: "id/role/text/tools" },
-      { name: "thinking / thinkingLabel", type: "boolean / string", default: "false / 思考中…", desc: "生成中态" },
-      { name: "maxHeight", type: "number", default: "-", desc: "消息区高度（缺省撑满容器）" },
-      { name: "#composer / #stream-foot", type: "-", default: "-", desc: "输入区/流尾部插槽" },
+      { name: "messages", type: "ChatMessage[]", default: "-", desc: "块模型消息（thought/text/component）" },
+      { name: "isStreaming / abortedReason", type: "boolean / string", default: "-", desc: "流式态与中止归因" },
+      { name: "onSubmitAction / ask", type: "callback", default: "-", desc: "交互信封回传 / 驱动对话（L0 卡）" },
+      { name: "components / features / showUnregistered", type: "-", default: "全量", desc: "接入策略与特性开关" },
+      { name: "#empty / maxHeight", type: "-", default: "-", desc: "空态插槽与高度" },
+    ],
+  },
+  {
+    dir: "agent-chat", slug: "agent-chat", title: "Agent Chat", category: "Screens", components: ["VaAgentChat"],
+    deps: ["composer", "markdown", "thought-box", "user-bubble"],
+    desc: "一站式对话挂载点（内联 runtime）：流式正文/思考链、工具卡片与 HITL 审批表单（registry 查表 + 信封回传内建）、会话切换与钉底跟随——宿主注册组件/工具后挂载即可，渲染零处理。",
+    props: [
+      { name: "apiBaseUrl / sessionId", type: "string", default: "-", desc: "服务地址；sessionId 响应式变更即清屏换会话" },
+      { name: "greeting", type: "string", default: "-", desc: "首挂载/会话切换的问候种子" },
+      { name: "sendOptions", type: "SendMessageOptions", default: "-", desc: "每轮透传（permission/mode/safety）" },
+      { name: "components", type: "{ allow?/deny?/onBlocked? }", default: "全量", desc: "内置组件接入策略（per-instance 渲染闸）" },
+      { name: "features", type: "{ thought/abortedBadge/streamingIndicator }", default: "全开", desc: "内建特性开关" },
+      { name: "composerless / maxHeight / title / placeholder", type: "-", default: "-", desc: "布局与文案" },
+      { name: "#composer / #empty / #stream-foot", type: "-", default: "-", desc: "输入区/空态/流尾部插槽覆盖" },
+      { name: "@event / @suspension / @error", type: "-", default: "-", desc: "runtime 事件透传（联动/遥测挂钩）" },
+      { name: "expose ask/clear/chat", type: "-", default: "-", desc: "编程驱动与逃逸舱" },
     ],
   },
   {

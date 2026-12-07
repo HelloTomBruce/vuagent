@@ -47,7 +47,9 @@ describe("Agent Registry - propAdapter 容错", () => {
     setupDefaultAgentRegistry();
     const entry = getAgentComponent("ui_approval_card")!;
     const props = entry.propAdapter!(null as unknown as Record<string, any>, ctx);
-    expect(props.title).toBe("审批申请");
+    // 默认标题下沉到 VaApprovalCard 组件层（TASK-112）：adapter 只透传，title 为 undefined
+    // → 组件按「无 toolName → 审批申请」派生默认标题
+    expect(props.title).toBeUndefined();
     // executing 态且无 countdown 字段 → 不限时（undefined）
     expect(props.countdown).toBeUndefined();
     expect(props.risk).toBeUndefined();
@@ -57,7 +59,7 @@ describe("Agent Registry - propAdapter 容错", () => {
       status: "streaming" as const,
     });
     expect(streaming.countdown).toBe(0);
-    expect(streaming.title).toBe("正在生成审批单...");
+    expect(streaming.title).toBeUndefined();
   });
 
   it("approval: 字段类型错乱时不透出脏值", () => {
@@ -66,7 +68,8 @@ describe("Agent Registry - propAdapter 容错", () => {
       { title: 123, risk: "bogus", countdown: "30", shortcuts: "yes" },
       ctx,
     );
-    expect(props.title).toBe("审批申请");
+    // title 脏值（123）经 asString 清洗为 undefined → 组件层默认标题接管
+    expect(props.title).toBeUndefined();
     expect(props.risk).toBeUndefined();
     expect(props.countdown).toBeUndefined(); // "30" 非 number → 兜底
     expect(props.shortcuts).toBe(true); // executing 态兜底

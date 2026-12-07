@@ -86,7 +86,7 @@ describe("useSpotlight", () => {
     const spot = useSpotlight();
     expect(spot.enabled.value).toBe(true);
 
-    spot.onPointerMove({ clientX: 200, clientY: 100, currentTarget: el } as MouseEvent);
+    spot.onPointerMove({ clientX: 200, clientY: 100, currentTarget: el } as unknown as MouseEvent);
     expect(written["--va-spot-x"]).toBeUndefined(); // 未到帧不写
     env.flush();
     expect(written["--va-spot-x"]).toBe("50%");
@@ -98,9 +98,9 @@ describe("useSpotlight", () => {
     const { el, written } = makeEl(RECT);
     const spot = useSpotlight();
 
-    spot.onPointerMove({ clientX: 100, clientY: 50, currentTarget: el } as MouseEvent);
-    spot.onPointerMove({ clientX: 150, clientY: 75, currentTarget: el } as MouseEvent);
-    spot.onPointerMove({ clientX: 300, clientY: 150, currentTarget: el } as MouseEvent);
+    spot.onPointerMove({ clientX: 100, clientY: 50, currentTarget: el } as unknown as MouseEvent);
+    spot.onPointerMove({ clientX: 150, clientY: 75, currentTarget: el } as unknown as MouseEvent);
+    spot.onPointerMove({ clientX: 300, clientY: 150, currentTarget: el } as unknown as MouseEvent);
     expect(env.rafCbs).toHaveLength(1); // 三次 move 只排一帧
 
     env.flush();
@@ -108,7 +108,7 @@ describe("useSpotlight", () => {
     expect(written["--va-spot-y"]).toBe("100%");
 
     // 下一帧无新 move：不重复排队
-    spot.onPointerMove({ clientX: 100, clientY: 50, currentTarget: el } as MouseEvent);
+    spot.onPointerMove({ clientX: 100, clientY: 50, currentTarget: el } as unknown as MouseEvent);
     expect(env.rafCbs).toHaveLength(1);
     env.flush();
     expect(written["--va-spot-x"]).toBe("0%");
@@ -119,7 +119,7 @@ describe("useSpotlight", () => {
     const { el, written } = makeEl(RECT);
     const spot = useSpotlight();
 
-    spot.onPointerEnter({ clientX: 120, clientY: 60, currentTarget: el } as MouseEvent);
+    spot.onPointerEnter({ clientX: 120, clientY: 60, currentTarget: el } as unknown as MouseEvent);
     expect(written["--va-spot-x"]).toBe("10%");
     expect(env.rafCbs).toHaveLength(0);
   });
@@ -129,9 +129,9 @@ describe("useSpotlight", () => {
     const { el, written } = makeEl(RECT);
     const spot = useSpotlight();
 
-    spot.onPointerMove({ clientX: 300, clientY: 150, currentTarget: el } as MouseEvent);
+    spot.onPointerMove({ clientX: 300, clientY: 150, currentTarget: el } as unknown as MouseEvent);
     expect(env.rafCbs).toHaveLength(1);
-    spot.onPointerLeave({ currentTarget: el } as MouseEvent);
+    spot.onPointerLeave({ currentTarget: el } as unknown as MouseEvent);
     env.flush(); // 在途帧已被取消，flush 无效果
     expect(written["--va-spot-x"]).toBe("50%");
     expect(written["--va-spot-y"]).toBe("50%");
@@ -143,9 +143,9 @@ describe("useSpotlight", () => {
     const spot = useSpotlight();
     expect(spot.enabled.value).toBe(false);
 
-    spot.onPointerMove({ clientX: 200, clientY: 100, currentTarget: el } as MouseEvent);
-    spot.onPointerEnter({ clientX: 200, clientY: 100, currentTarget: el } as MouseEvent);
-    spot.onPointerLeave({ currentTarget: el } as MouseEvent);
+    spot.onPointerMove({ clientX: 200, clientY: 100, currentTarget: el } as unknown as MouseEvent);
+    spot.onPointerEnter({ clientX: 200, clientY: 100, currentTarget: el } as unknown as MouseEvent);
+    spot.onPointerLeave({ currentTarget: el } as unknown as MouseEvent);
     env.flush();
     expect(written).toEqual({});
     expect(env.rafCbs).toHaveLength(0);
@@ -174,7 +174,7 @@ describe("useSpotlight", () => {
     const spot = useSpotlight();
     expect(spot.enabled.value).toBe(false);
     expect(() =>
-      spot.onPointerMove({ clientX: 1, clientY: 1, currentTarget: makeEl(RECT).el } as MouseEvent),
+      spot.onPointerMove({ clientX: 1, clientY: 1, currentTarget: makeEl(RECT).el } as unknown as MouseEvent),
     ).not.toThrow();
   });
 });

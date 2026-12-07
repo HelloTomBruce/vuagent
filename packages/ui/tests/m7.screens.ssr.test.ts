@@ -56,32 +56,23 @@ describe("M7 Screens SSR 渲染", () => {
     expect(defaultHtml).toContain('data-bounded="false"');
   });
 
-  it("VaAgentChat：双角色气泡 + 工具 chips + 思考态 + 空态", async () => {
+  it("VaAgentChat v2（注册即渲染）：问候语 + 空态 + composerless", async () => {
     const html = await renderToString(
       createSSRApp({
         render: () =>
           h(VaAgentChat, {
             title: "代码审查员",
-            messages: [
-              { id: "m1", role: "user", text: "审查这个 PR" },
-              { id: "m2", role: "agent", text: "发现 2 处竞态。", tools: ["read_file", "run_tests"] },
-            ],
+            greeting: "你好，把 PR 链接发我。",
+            composerless: true,
           }),
       }),
     );
-    expect(html).toContain('data-role="user"');
-    expect(html).toContain('data-role="agent"');
-    expect(html).toContain("read_file");
-    expect(html).toContain("将 VaComposer 放入");
-
-    const thinking = await renderToString(
-      createSSRApp({ render: () => h(VaAgentChat, { messages: [], thinking: true }) }),
-    );
-    expect(thinking).toContain("va-chat__pulse");
-    expect(thinking).toContain("思考中");
+    expect(html).toContain("代码审查员");
+    expect(html).toContain("你好，把 PR 链接发我。");
+    expect(html).not.toContain("va-chat__composer");
 
     const empty = await renderToString(
-      createSSRApp({ render: () => h(VaAgentChat, { messages: [] }) }),
+      createSSRApp({ render: () => h(VaAgentChat, {}) }),
     );
     expect(empty).toContain("给 agent 一个任务");
   });

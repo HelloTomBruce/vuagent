@@ -109,7 +109,7 @@ describe("consumeSSEStream 扩展点（TASK-114）", () => {
     const events: Array<{ n: number }> = [];
     const parseErrors: string[] = [];
     const result = await consumeSSEStream<{ n: number }>({
-      open: () =>
+      open: async () =>
         sseResponse([
           'data: {"n":1}\n\n',
           "data: not-json\n\n",
@@ -127,7 +127,7 @@ describe("consumeSSEStream 扩展点（TASK-114）", () => {
   it("缺省 onParseError：console.warn 兜底不抛错", async () => {
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     const result = await consumeSSEStream({
-      open: () => sseResponse(["data: bad\n\n"]),
+      open: async () => sseResponse(["data: bad\n\n"]),
       onEvent: () => {},
     });
     expect(result.aborted).toBe(false);

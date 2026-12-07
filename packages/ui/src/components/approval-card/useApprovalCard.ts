@@ -10,7 +10,13 @@ export function useApprovalCard(
   props: ApprovalCardProps,
   emit: { approve: () => void; deny: (reason?: DenyReason) => void },
 ) {
-  const initialResult = props.status === "approved" || props.status === "denied" ? props.status : null;
+  const initialResult =
+    props.status === "approved" ||
+    props.status === "denied" ||
+    props.status === "cancelled" ||
+    props.status === "error"
+      ? props.status
+      : null;
   const initialDenyReason: DenyReason | undefined =
     props.reason && props.reason.toLowerCase().includes("timeout") ? "timeout" : undefined;
   const result = ref<ApprovalResult | null>(initialResult);
@@ -27,6 +33,16 @@ export function useApprovalCard(
         if (newVal === "denied" && props.reason?.toLowerCase().includes("timeout")) {
           denyReason.value = "timeout";
         }
+        isCollapsed.value = true;
+        stop();
+      } else if (newVal === "cancelled") {
+        // 用户主动放弃（cancel 一等公民）：终态呈现而非回退待审批
+        result.value = "cancelled";
+        isCollapsed.value = true;
+        stop();
+      } else if (newVal === "error") {
+        // 工具执行失败（非用户决策，v0.14）：独立终态，不并入 denied
+        result.value = "error";
         isCollapsed.value = true;
         stop();
       } else if (newVal === "pending") {

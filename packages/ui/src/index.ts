@@ -374,7 +374,17 @@ export { VaAppShell } from "./components/app-shell";
 export type { AppShellEvents, AppShellProps, NavItem } from "./components/app-shell";
 
 export { VaAgentChat } from "./components/agent-chat";
-export type { AgentChatEvents, AgentChatProps, ChatThreadMessage } from "./components/agent-chat";
+/** 消息流渲染面（B2 迁移后重新公开）：插槽化扩展面承接 console 级自建数据域宿主——
+ * #user-bubble/#thought/#component/#actions/#abort-badge/#streaming-indicator +
+ * messageAttrs + isPinned expose；缺省渲染为基础行为（VaAgentChat 同路） */
+export { default as VaMessageStream } from "./components/message-stream/VaMessageStream.vue";
+export type {
+  MessageStreamComponentPolicy,
+  MessageStreamEvents,
+  MessageStreamFeatures,
+  MessageStreamProps,
+} from "./components/message-stream";
+export type { AgentChatComponentPolicy, AgentChatEvents, AgentChatFeatures, AgentChatProps } from "./components/agent-chat";
 
 export { VaAgentRun } from "./components/agent-run";
 export type { AgentRunEvents, AgentRunProps } from "./components/agent-run";
@@ -428,8 +438,8 @@ export type { ScrollToBottomOptions, UseStickToBottomOptions } from "./composabl
 
 // Agentic Runtime 运行时核心
 // 显式按需导出（不用 export *）：
-// 1. 避免 agent-chat 的 ChatThreadMessage 与 runtime 的 ChatMessage 等同名符号被静默遮蔽
-//    （export * 的命名冲突会静默丢弃星号侧，见 TASK-013）；
+// 1. 命名冲突防线：export * 遇同名符号会静默丢弃星号侧（见 TASK-013）——
+//    ChatThreadMessage 已于 v0.14 退役，但该风险随新增导出持续存在，保持显式导出；
 // 2. 保持模块图无副作用，保证消费方 tree-shaking（registry 不再有顶层副作用调用）。
 export {
   AgentUIRegistry,
@@ -501,6 +511,13 @@ export { VaThoughtBox } from "./components/thought-box";
 export type { ThoughtBoxProps, ThoughtBoxEvents } from "./components/thought-box";
 
 export { VaUserBubble } from "./components/user-bubble";
+export { VaScrollFollow } from "./components/scroll-follow";
+export type {
+  ScrollFollowEvents,
+  ScrollFollowExpose,
+  ScrollFollowProps,
+  ScrollFollowSlotScope,
+} from "./components/scroll-follow";
 export type { UserBubbleProps, UserAttachment } from "./components/user-bubble";
 
 export { VaAssistantTurn } from "./components/assistant-turn";

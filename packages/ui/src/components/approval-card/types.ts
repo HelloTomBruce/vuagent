@@ -1,13 +1,21 @@
 /** VaApprovalCard 的类型定义 */
 
 export type ApprovalRisk = "low" | "medium" | "high";
-export type ApprovalResult = "approved" | "denied";
+/**
+ * 审批终态：
+ * - cancelled = 用户主动放弃（cancel 信封）——一等公民而非拒绝（设计文档 §3）；
+ * - error = 审批通过但工具执行失败（v0.14 评审修复）——不是用户决策，
+ *   此前被误映射为 denied，会诱导「用户拒绝了什么」的错误复盘。
+ */
+export type ApprovalResult = "approved" | "denied" | "cancelled" | "error";
 export type DenyReason = "manual" | "timeout";
 
 export interface ApprovalCardProps {
-  /** 请求文案，如"agent 想执行一条命令" */
-  title: string;
-  /** 补充说明 */
+  /** 请求文案；缺省时由 toolName 派生默认标题（文案归组件层） */
+  title?: string;
+  /** 被挂起的工具名（title 缺省时的默认标题来源） */
+  toolName?: string;
+  /** 补充说明；审批闸兜底挂起缺省时由 originalArgs 渲染 JSON 视图 */
   detail?: string;
   risk?: ApprovalRisk;
   /** 命令 / 代码预览（等宽块） */

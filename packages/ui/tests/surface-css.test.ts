@@ -6,6 +6,7 @@
  */
 import fs from "node:fs";
 import { describe, expect, it } from "vitest";
+// @ts-expect-error scripts/lib 为 .mjs（无类型声明，运行时由 vitest 直接加载）
 import { parseTokens, stripComments } from "../../scripts/lib/css-tokens-lib.mjs";
 
 const raw = fs.readFileSync(new URL("../src/styles/surface.css", import.meta.url), "utf8");

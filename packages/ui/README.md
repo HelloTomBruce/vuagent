@@ -1,6 +1,6 @@
 # @vuagent/ui
 
-Vue 生态的 Agent Ops 组件库：为 AI agent 产品的运行时操作界面（计划 / 审批 / 表单 / 工具调用 / 上下文 / 收件箱 / 轨迹）而生的 88 个强类型 Vue 3 组件。
+Vue 生态的 Agent Ops 组件库：为 AI agent 产品的运行时操作界面（计划 / 审批 / 表单 / 工具调用 / 上下文 / 收件箱 / 轨迹）而生的 90 个强类型 Vue 3 组件。
 
 ## 定位
 
@@ -17,7 +17,7 @@ AI agent 产品的前端缺的不是通用 UI 库，而是**运行时操作界�
 
 包由两个语义层级构成：
 
-1. **静态组件层**（88 个组件条目）：不依赖任何运行时上下文的独立组件，按 Agent-Ops / Chat / 基础 / 动效 / 表单 / 反馈 / 图表 / Screens / Blocks / Illustrations 十个域组织；
+1. **静态组件层**（90 个组件条目）：不依赖任何运行时上下文的独立组件，按 Agent-Ops / Chat / 基础 / 动效 / 表单 / 反馈 / 图表 / Screens / Blocks / Illustrations 十个域组织；
 2. **Agent Runtime 子系统**：让静态组件「活起来」的装配层——组件注册表（含交互能力声明 L0–L3：展示 / 决策 / 表单 / 协作）、流式状态机、动态渲染分发器（渲染层统一提交守卫：仅 executing 态透传回传回调）、动作回传（统一交互信封 `submit` / `cancel` / `patch` + resultSchema 本地预校验，权威校验在 server 边界）。
 
 ```
@@ -133,6 +133,41 @@ await consumeSSEStream<UIStreamEvent>({
 });
 ```
 
+### 滚动跟随容器（贴底 / 上翻暂停 / 回底收敛）
+
+长列表的「贴底跟随」被收敛成**一个容器组件 + 一个无头引擎**，消息流与终端日志共用同一实现：
+
+- **`VaScrollFollow`（组件）**：滚动容器本体——`threshold` / `maxHeight` / `autoFollow` / `behavior` 四个配置，
+  `@update:pinned` 回传钉底状态，插槽作用域与 `expose` 暴露 `scrollToBottom`；
+  **不内置「回到底部」按钮**（产品 chrome 归宿主，用插槽作用域自行渲染）；
+- **`useStickToBottom`（无头 composable）**：状态机本体，虚拟列表等自定义 DOM 可直接复用。
+
+两个不变量值得记住：
+
+1. **用户意图 > 几何量**：`wheel / touchmove / keydown` 才是「上翻」的权威信号——流式渲染时
+   `content-visibility` 行物化与滚动锚定会改写 `scrollTop`，只看几何量会把用户的滚动误判成「还在底部」并被逐帧拽回；
+2. **回底收敛只由 `force` 开启**：`force`（发送消息 / 切会话 / 历史直喂）在内容高度稳定前逐帧校正
+   （DOM patch、行物化、字体图片都可能晚于调用时刻），普通流式跟随保持「一次调用一帧」。
+
+```vue
+<VaScrollFollow
+  ref="followRef"
+  :max-height="420"
+  :threshold="32"
+  @update:pinned="pinned = $event"
+>
+  <p v-for="line in lines" :key="line.id">{{ line.text }}</p>
+</VaScrollFollow>
+
+<!-- 缺省插槽同时提供作用域 { isPinned, scrollToBottom }，可按需取用 -->
+```
+
+宿主据此渲染产品化控件（组件本身不做）：
+
+```vue
+<button v-if="!pinned" @click="followRef?.scrollToBottom({ force: true })">回到底部</button>
+```
+
 ### HITL 动作回传链路
 
 审批卡 / 表单的提交经统一回传通道：分发器封装了 API 直发（`POST /api/action/:actionId`）与宿主回调两条路径，失败语义显式（提交失败即上报 error 并中止，宿主不会把网络故障误记为已决策）。服务端唤醒挂起协程后，执行链路带着用户决策继续走，前端组件块随之收敛为只读回执态。
@@ -147,7 +182,7 @@ Agent-Ops 旗舰组件各自内聚一段业务逻辑：执行轨迹按 lane（�
 
 三条通道详见根 [README](../../README.md#安装三条通道)：npm 整包（`@vuagent/ui`）、shadcn-vue registry 单文件拷贝、llms.txt 供 AI 编码工具检索。组件 Props 明细见[文档站](https://hellotombruce.github.io/vuagent/)。
 
-**看效果**：仓库展示壳（`pnpm dev`，端口 6995）按分类展示全部 88 个组件与 17 个 hooks 的可交互 demo——每张卡片带描述、实时效果、API 表与安装命令，分类口径与 docs 站同源（`meta/components.mjs`）。
+**看效果**：仓库展示壳（`pnpm dev`，端口 6995）按分类展示全部 90 个组件与 17 个 hooks 的可交互 demo——每张卡片带描述、实时效果、API 表与安装命令，分类口径与 docs 站同源（`meta/components.mjs`）。
 
 ## 组件用法注意（都真踩过）
 

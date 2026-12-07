@@ -1,10 +1,13 @@
 <script setup lang="ts">
-import { onMounted, ref, useId } from "vue";
+import { computed, onMounted, ref, useId } from "vue";
 import type { ApprovalRisk, ApprovalResult, DenyReason } from "./types";
 import { useApprovalCard } from "./useApprovalCard";
 
 interface ApprovalCardProps {
-  title: string;
+  /** 请求文案；缺省时由 toolName 派生默认标题（文案归组件层，runtime 状态机零文案） */
+  title?: string;
+  /** 被挂起的工具名（title 缺省时的默认标题来源：挂起审批闸场景） */
+  toolName?: string;
   detail?: string;
   risk?: ApprovalRisk;
   preview?: string;
@@ -25,6 +28,8 @@ interface ApprovalCardProps {
 }
 
 const props = withDefaults(defineProps<ApprovalCardProps>(), {
+  title: undefined,
+  toolName: undefined,
   detail: undefined,
   preview: undefined,
   risk: "medium",
@@ -38,6 +43,11 @@ const props = withDefaults(defineProps<ApprovalCardProps>(), {
   collapsible: true,
   defaultCollapsed: undefined,
 });
+
+/** 默认标题（文案归组件层）：显式 title > 工具名派生 > 通用缺省 */
+const displayTitle = computed(
+  () => props.title ?? (props.toolName ? `工具 [${props.toolName}] 申请权限` : "审批申请"),
+);
 
 const emit = defineEmits<{ approve: []; deny: [reason?: DenyReason] }>();
 
@@ -91,7 +101,7 @@ function onFocusOut(e: FocusEvent) {
     tabindex="-1"
     role="alertdialog"
     aria-modal="true"
-    :aria-label="props.title"
+    :aria-label="displayTitle"
     :aria-describedby="props.detail ? detailId : undefined"
     @keydown="onKeydown"
     @pointerenter="paused = true"
@@ -111,7 +121,7 @@ function onFocusOut(e: FocusEvent) {
       @click="props.collapsible !== false ? toggleCollapse() : null"
     >
       <span class="va-acd__risk" :data-risk="props.risk">{{ riskLabel }}</span>
-      <h3 class="va-acd__title">{{ props.title }}</h3>
+      <h3 class="va-acd__title">{{ displayTitle }}</h3>
 
       <!-- 未决策时的倒计时提示 -->
       <span
@@ -131,7 +141,7 @@ function onFocusOut(e: FocusEvent) {
         <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
           <path d="m7.5 7.5 9 9m0-9-9 9" />
         </svg>
-        <span>{{ result === "approved" ? "已批准" : denyReason === "timeout" ? "超时已拒" : "已拒绝" }}</span>
+        <span>{{ result === "approved" ? "已批准" : result === "cancelled" ? "已放弃" : result === "error" ? "执行失败" : denyReason === "timeout" ? "超时已拒" : "已拒绝" }}</span>
       </span>
 
       <!-- 折叠/展开切换按钮 -->
@@ -168,7 +178,7 @@ function onFocusOut(e: FocusEvent) {
 
       <!-- 决策后的结果状态行 (展开时补充显示细节) -->
       <div v-else class="va-acd__done" role="status">
-        <span>{{ result === "approved" ? "已批准执行该操作" : denyReason === "timeout" ? "超时未响应，已自动拒绝" : "已拒绝执行该操作" }}</span>
+        <span>{{ result === "approved" ? "已批准执行该操作" : result === "cancelled" ? "已放弃本次确认，挂起按服务端裁决收口" : denyReason === "timeout" ? "超时未响应，已自动拒绝" : "已拒绝执行该操作" }}</span>
         <span v-if="props.detail" class="va-acd__done-detail">{{ props.detail }}</span>
       </div>
     </div>

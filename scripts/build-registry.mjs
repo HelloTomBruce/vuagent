@@ -13,6 +13,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { components } from "../meta/components.mjs";
+import { collectRelativeSpecs, normalizeJoin } from "./registry-rules.mjs";
 import { checkItemSelfContainment, NAMED_IMPORT_RE, NAMED_IMPORT_ANY_RE } from "./registry-rules.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -251,8 +252,11 @@ function detectCrossComponentDeps(files, selfName) {
   const slugs = new Set();
   for (const f of files) {
     for (const m of f.content.matchAll(NAMED_IMPORT_RE)) {
-      const mm = m[2].match(/^\.\.\/([a-z0-9-]+)\//);
-      if (mm && mm[1] !== selfName) slugs.add(mm[1]);
+      let mm = m[2].match(/^\.\.\/([a-z0-9-]+)\//);
+      // B+ 携带的 runtime 文件（位于 components/runtime/）：../ui/components/<slug>/ 形态
+      const uiNested = m[2].match(/^\.\.\/ui\/components\/([a-z0-9-]+)\//);
+      if (uiNested) mm = uiNested;
+      if (mm && mm[1] !== selfName && mm[1] !== "ui") slugs.add(mm[1]);
     }
   }
   return [...slugs];
@@ -284,6 +288,51 @@ for (const c of components) {
     });
   }
 
+  // 注册即渲染（B+）：../../runtime/* 引用递归携带（target = components/ui/runtime/...，
+  // 与条目内相对解析路径一致）。runtime 闭包自身的共享 composables/utils 继续内联；
+  // 其 ../components/* 引用经 detectCrossComponentDeps 自动并入 registryDependencies。
+  const carriedComponentDeps = new Set();
+  {
+    const carriedTargets = new Set(files.map((f) => f.target));
+    const queue = [];
+    const enqueueFrom = (content, fromDir) => {
+      for (const spec of collectRelativeSpecs(content)) {
+        const resolved = normalizeJoin(fromDir, spec);
+        if (resolved.startsWith("components/runtime/") && !carriedTargets.has(resolved)) {
+          queue.push({ resolved, spec, fromDir });
+        }
+      }
+    };
+    for (const f of files) enqueueFrom(f.content, f.target.split("/").slice(0, -1).join("/"));
+    while (queue.length > 0) {
+      const { resolved, spec, fromDir } = queue.shift();
+      // TS 源 + ESM .js 说明符/无扩展名说明符：统一归一到 .ts 落盘（target 与 srcRel
+      // 同口径归一——否则无扩展名 import 会产出无扩展名 target，与 .js 说明符的
+      // target 内容重复且安装产物出现无后缀文件）。
+      // target 保持 components/ 前缀（与两级上跳 import 的解析路径一致）
+      let srcRel = resolved.replace(/^components\//, "").replace(/\.js$/, ".ts");
+      if (!/\.(ts|vue)$/.test(srcRel)) srcRel += ".ts";
+      let target = resolved.replace(/\.js$/, ".ts");
+      if (!/\.(ts|vue)$/.test(target)) target += ".ts";
+      if (carriedTargets.has(target) || carriedTargets.has(resolved)) continue;
+      const full = path.join(UI_SRC, srcRel);
+      if (!fs.existsSync(full)) continue; // 非文件引用（目录 index 兜底由跨组件检测处理）
+      let content = fs.readFileSync(full, "utf8");
+      // runtime 自身对组件目录的引用按目标布局改写：../components/x → ../ui/components/x
+      // （runtime 携带在 components/runtime/，组件条目在 components/ui/<slug>/）
+      for (const m of content.matchAll(NAMED_IMPORT_RE)) {
+        const cm = m[2].match(/^\.\.\/components\/([a-z0-9-]+)\//);
+        if (cm) carriedComponentDeps.add(cm[1]);
+      }
+      content = content.replaceAll('"../components/', '"../ui/components/');
+      content = inlineSharedIntoFile(path.basename(srcRel), content);
+      if (srcRel.endsWith(".vue")) content = inlineCss(content, path.dirname(full));
+      files.push({ path: target, type: "registry:ui", target, content });
+      carriedTargets.add(target);
+      enqueueFrom(content, target.split("/").slice(0, -1).join("/"));
+    }
+  }
+
   // registryDependencies = meta 声明 ∪ 自动检测的组件间 import
   const detected = detectCrossComponentDeps(files, c.slug);
   const declared = c.deps ?? [];
@@ -291,7 +340,7 @@ for (const c of components) {
   if (missingInMeta.length) {
     console.warn(`⚠ ${c.slug}：检测到 meta deps 未声明的组件间依赖 ${missingInMeta.join(", ")}（已自动写入 registryDependencies，建议同步 meta/components.mjs）`);
   }
-  const registryDependencies = [...new Set([...declared, ...detected])].map((d) => `@vuagent/${d}`);
+  const registryDependencies = [...new Set([...declared, ...detected, ...carriedComponentDeps])].map((d) => `@vuagent/${d}`);
 
   const item = {
     $schema: "https://shadcn-vue.com/schema/registry-item.json",

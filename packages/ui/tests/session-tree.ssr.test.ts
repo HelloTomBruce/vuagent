@@ -9,11 +9,11 @@ const workspaces = [
   { id: "sample-api", name: "sample-api", description: "订单服务" },
 ];
 const sessions = [
-  { id: "s1", title: "调参实验", updatedAt: Date.now(), archived: false, workspaceId: "sample-app", running: true },
-  { id: "s2", title: "", updatedAt: Date.now(), archived: false, workspaceId: "sample-app", pinned: true },
-  { id: "s3", title: "折扣修复", updatedAt: Date.now(), archived: false, workspaceId: "sample-api", waitingApproval: true },
+  { id: "s1", title: "调参实验", createdAt: Date.now(), updatedAt: Date.now(), archived: false, workspaceId: "sample-app", running: true },
+  { id: "s2", title: "", createdAt: Date.now(), updatedAt: Date.now(), archived: false, workspaceId: "sample-app", pinned: true },
+  { id: "s3", title: "折扣修复", createdAt: Date.now(), updatedAt: Date.now(), archived: false, workspaceId: "sample-api", waitingApproval: true },
 ];
-const archived = [{ id: "s4", title: "旧任务", updatedAt: Date.now(), archived: true, workspaceId: "sample-app" }];
+const archived = [{ id: "s4", title: "旧任务", createdAt: Date.now(), updatedAt: Date.now(), archived: true, workspaceId: "sample-app" }];
 
 describe("VaSessionTree SSR", () => {
   it("平铺分组：工作区标题 + 会话列表 + 归档计数，无折叠/无「内置」", async () => {
@@ -71,9 +71,9 @@ describe("VaSessionTree SSR", () => {
           h(VaSessionTree, {
             workspaces: [{ id: "w", name: "w" }],
             sessions: [
-              { id: "a", title: "跑着", updatedAt: 1, archived: false, workspaceId: "w", running: true },
-              { id: "b", title: "堵着", updatedAt: 2, archived: false, workspaceId: "w", waitingApproval: true },
-              { id: "c", title: "钉住", updatedAt: 3, archived: false, workspaceId: "w", pinned: true },
+              { id: "a", title: "跑着", createdAt: Date.now(), updatedAt: 1, archived: false, workspaceId: "w", running: true },
+              { id: "b", title: "堵着", createdAt: Date.now(), updatedAt: 2, archived: false, workspaceId: "w", waitingApproval: true },
+              { id: "c", title: "钉住", createdAt: Date.now(), updatedAt: 3, archived: false, workspaceId: "w", pinned: true },
             ],
             archived: [],
             currentWorkspaceId: "w",
@@ -94,7 +94,7 @@ describe("VaSessionTree SSR", () => {
         render: () =>
           h(VaSessionTree, {
             workspaces: [{ id: "w", name: "w" }],
-            sessions: [{ id: "x", title: "孤儿", updatedAt: 1, archived: false, workspaceId: "gone" }],
+            sessions: [{ id: "x", title: "孤儿", createdAt: Date.now(), updatedAt: 1, archived: false, workspaceId: "gone" }],
             archived: [],
             currentWorkspaceId: "w",
             currentSessionId: "",

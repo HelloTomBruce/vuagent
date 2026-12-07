@@ -8,6 +8,7 @@
  */
 
 import type { RegisteredComponentEntry } from "./types.js";
+import { readApprovalOutcome } from "./approval-outcome.js";
 import { VaApprovalCard } from "../components/approval-card/index.js";
 import { VaTrajectory } from "../components/trajectory/index.js";
 import { VaCodeDiff } from "../components/code-diff/index.js";
@@ -102,15 +103,43 @@ export function setupDefaultAgentRegistry(): void {
     propAdapter: (rawArgs, ctx) => {
       const args = asRecord(rawArgs);
       const countdown = asNumber(args.countdown);
+      // 挂起块路径（v0.14 B）：args.timeoutMs/expiresAt 由 runtime 物化时注入——
+      // 墙钟换算优先（组件重挂载不从头重数），与 console 卡片同质量。
+      // 已过期归 0（非 1）：0 使卡内倒计时条/计时器 v-if 关闭——诚实呈现「窗口已尽」
+      const expiresAt = asNumber(args.expiresAt);
+      const timeoutCountdown =
+        expiresAt !== undefined
+          ? Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000))
+          : asNumber(args.timeoutMs) !== undefined
+            ? Math.max(0, Math.ceil(asNumber(args.timeoutMs)! / 1000))
+            : undefined;
+      // 终态映射收敛至纯函数 approval-outcome.ts（评审 O1/O2）：
+      // 两族形状（resumed 载荷 / 乐观信封）+ cancel / approved / error 语义单点可测。
+      const { status, reason: terminalReason } = readApprovalOutcome(ctx.status, ctx.result);
+      // 过期即终态（评审 O3）：挂起窗口已尽时呈现只读「超时已拒」，
+      // 不留「无计时器但按钮仍可点」的假可交互态（服务端权威裁决随 resumed 到达）
+      const expired =
+        ctx.status === "executing" && expiresAt !== undefined && timeoutCountdown === 0;
+      const displayStatus = expired ? "denied" : status;
+      const displayReason = expired ? "timeout" : terminalReason;
+      // 审批闸兜底挂起的结构化字段（策略表产物，见 suspension-materialization.ts）：
+      // 标题默认值（toolName 派生）与详情 JSON 视图（originalArgs 渲染）由
+      // VaApprovalCard 组件层派生——呈现文案不出 runtime/adapter 层
+      const originalArgs = asRecord(args.originalArgs);
       return {
-        title: asString(args.title) ?? (ctx.status === "streaming" ? "正在生成审批单..." : "审批申请"),
-        detail: asString(args.detail),
+        title: asString(args.title),
+        toolName: asString(args.toolName) ?? undefined,
+        detail:
+          asString(args.detail) ??
+          (Object.keys(originalArgs).length > 0 ? JSON.stringify(originalArgs, null, 2) : undefined),
         risk: asEnum(args.risk, ["low", "medium", "high"] as const),
         preview: asString(args.preview),
         confirmLabel: asString(args.confirmLabel),
         denyLabel: asString(args.denyLabel),
-        countdown: ctx.status === "executing" ? countdown : 0,
-        shortcuts: asBoolean(args.shortcuts) ?? (ctx.status === "executing"),
+        reason: displayReason ?? asString(args.reason),
+        status: displayStatus,
+        countdown: ctx.status === "executing" && !expired ? (timeoutCountdown ?? countdown) : 0,
+        shortcuts: asBoolean(args.shortcuts) ?? (ctx.status === "executing" && !expired),
         // 绑定事件到 onSubmitAction 回调（产出信封；ctx.status 自查保留为双保险，
         // 第一道防线是 VaAgentRenderer 渲染层守卫：非 executing 态只透传 no-op）
         onApprove: () => {

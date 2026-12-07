@@ -22,7 +22,7 @@ export function collectRelativeSpecs(content) {
 }
 
 /** POSIX 语义的 dir + 相对说明符 拼接归一（不依赖平台 path） */
-function normalizeJoin(dir, spec) {
+export function normalizeJoin(dir, spec) {
   const parts = [];
   for (const seg of `${dir}/${spec}`.split("/")) {
     if (seg === "." || seg === "") continue;
@@ -44,16 +44,22 @@ export function checkItemSelfContainment(item, globalTargets) {
   for (const f of item.files) {
     const dirOf = f.target.split("/").slice(0, -1).join("/");
     for (const spec of collectRelativeSpecs(f.content)) {
-      const resolved = normalizeJoin(dirOf, spec);
-      // 1. 条目自身携带（./types.ts、../progress-tracker → index.ts 等候选）
-      if (carried.has(resolved) || carried.has(`${resolved}.ts`) || carried.has(`${resolved}/index.ts`)) continue;
+      let resolved = normalizeJoin(dirOf, spec);
+      // 0a. 携带 runtime（components/runtime/）对组件条目的引用按目标布局改写后
+      //     （../ui/components/<slug>/），解析路径出现中段 components/——归一到组件条目前缀
+      const nested = resolved.match(/^(.*)\/ui\/components\/([a-z0-9-]+)\/(.*)$/);
+      if (nested) resolved = `${nested[1]}/ui/${nested[2]}/${nested[3]}`;
+      // 0b. TS 源 + ESM .js 说明符（注册即渲染 B+：runtime 文件为 .ts）——js 说明符解析到 .ts 携带
+      if (resolved.endsWith(".js")) resolved = resolved.replace(/\.js$/, ".ts");
+      // 解析候选：原文 / .ts 补全 / 目录 index
+      const candidates = [resolved, `${resolved}.ts`, `${resolved}/index.ts`];
+      // 1. 条目自身携带
+      if (candidates.some((c) => carried.has(c))) continue;
       // 2. 组件间依赖：../<slug>(/file)? 且已声明 registryDependencies
       const cross = resolved.match(/^components\/ui\/([a-z0-9-]+)(?:\/|$)/);
       if (cross && cross[1] !== item.name && registryDeps.includes(`@vuagent/${cross[1]}`)) {
         // 全局校验可用时，确认引用的文件确实随依赖条目携带
-        if (globalTargets && !(
-          globalTargets.has(resolved) || globalTargets.has(`${resolved}.ts`) || globalTargets.has(`${resolved}/index.ts`)
-        )) {
+        if (globalTargets && !candidates.some((c) => globalTargets.has(c))) {
           problems.push(`${f.path} → "${spec}"（依赖条目 ${cross[1]} 未携带该文件）`);
         }
         continue;

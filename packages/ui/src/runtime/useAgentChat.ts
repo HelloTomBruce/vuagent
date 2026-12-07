@@ -18,6 +18,7 @@ import type {
   UIActionEnvelope,
 } from "./types.js";
 import { getAgentComponent, setupDefaultAgentRegistry } from "./registry.js";
+import { resolveSuspensionMaterialization } from "./suspension-materialization.js";
 import {
   UIActionLocalValidationError,
   localValidationSchemaOf,
@@ -54,9 +55,12 @@ interface UiComponentRenderResultShape {
 }
 
 /**
- * HITL 挂起面（suspended/resumed 事件的数据形态）：
- * 审批卡（L1）/ 表单卡（L2）/ 协作计划（L3）的宿主渲染数据源。
- * status 由 resumed 事件或 submitAction 的终态信封推进（乐观更新 + 事件确认）。
+ * HITL 挂起面（suspended/resumed 事件的数据形态）。
+ *
+ * ⚠️ 程序化状态面（v0.14 注册即渲染 B 起降级）：渲染唯一事实源 = 消息块管线
+ * （挂起物化为组件块，走 registry 渲染 + submitAction 提交通路）——本接口仅供
+ * 宿主程序化访问（遥测 / @suspension 通知 / 调试），**勿用于渲染**。
+ * 退役条件：L3（collab）物化方案落地后，整体收敛为块的 computed 派生视图。
  */
 export interface AgentSuspension {
   actionId: string;
@@ -117,8 +121,10 @@ export function useAgentChat(options: UseAgentChatOptions = {}) {
   const messages = ref<ChatMessage[]>([]);
   const isStreaming = ref(false);
   const error = ref<string | null>(null);
-  /** HITL 挂起面（跨消息聚合；宿主按 actionId 渲染审批/表单卡并经 submitAction 回传） */
+  /** HITL 挂起面（跨消息聚合；程序化状态面，渲染勿消费——见 AgentSuspension 注释与退役条件） */
   const suspensions = ref<AgentSuspension[]>([]);
+  /** 已物化为挂起块的 actionId 集合：其后到场的 tool_call_result 不得覆盖审批卡终态 */
+  const suspensionBlockIds = new Set<string>();
   /** 最近一次 usage 事件（步级 token 计量；宿主仪表数据源） */
   const lastUsage = ref<Extract<HarnessStreamEvent, { type: "usage" }> | null>(null);
   /** 中止归因（aborted 事件；user/timeout/preempt/process_restart/token_budget） */
@@ -172,6 +178,32 @@ export function useAgentChat(options: UseAgentChatOptions = {}) {
     thoughtBuffer.drop();
     bufferBlock = null;
     thoughtBufferBlock = null;
+  };
+
+  /**
+   * 流代际与在途连接（会话切换隔离的唯一事实源）。
+   *
+   * 为什么需要：挂起窗口可达 180s，切会话恰是高频路径。若只清屏不终止在途流，
+   * 旧流后续事件会在空列表里 `ensureAssistantMessage()` 重建消息（文本/审批卡
+   * 泄漏进新会话），且 isStreaming 恒 true 使新会话首轮 sendMessage 被静默拒绝。
+   *
+   * 语义：generation 自增即作废旧流——事件/终态/错误三处入口一律先校验 `live()`，
+   * 旧流的一切落账动作失效；同时 abort 连接省 token。
+   */
+  let streamGeneration = 0;
+  let activeStreamController: AbortController | null = null;
+
+  /**
+   * 终止在途轮（换会话 / 宿主主动中止的唯一入口）。
+   * ① 代际自增作废旧流；② 断开连接；③ 复位流式态与当前轮引用。
+   */
+  const abort = () => {
+    streamGeneration += 1;
+    activeStreamController?.abort();
+    activeStreamController = null;
+    flushNow();
+    isStreaming.value = false;
+    currentAssistantMsg.value = null;
   };
 
   /** 清洗或追加流式块（rAF 合帧版）：kind 决定落点（text/thought 各自成块） */
@@ -236,7 +268,7 @@ export function useAgentChat(options: UseAgentChatOptions = {}) {
   }
 
   /**
-   * 查找组件块
+   * 查找组件块（当前流式助手消息内）
    */
   const findComponentBlock = (toolCallId: string) => {
     if (!currentAssistantMsg.value?.blocks) return null;
@@ -244,6 +276,65 @@ export function useAgentChat(options: UseAgentChatOptions = {}) {
       (b) => b.kind === "component" && b.toolCallId === toolCallId
     ) as Extract<MessageBlock, { kind: "component" }> | undefined;
   };
+
+  /**
+   * 全局块查找（跨消息倒序）：挂起块终态翻转 / submitAction 乐观更新的稳健定位——
+   * 挂起块物化在触发轮消息里，resumed 可能晚于 currentAssistantMsg 切换到达
+   */
+  const findComponentBlockById = (toolCallId: string) => {
+    for (let i = messages.value.length - 1; i >= 0; i--) {
+      const blocks = messages.value[i].blocks;
+      const hit = blocks?.find((b) => b.kind === "component" && b.toolCallId === toolCallId);
+      if (hit) return hit as Extract<MessageBlock, { kind: "component" }>;
+    }
+    return undefined;
+  };
+
+  /**
+   * 挂起物化为组件块（注册即渲染 B 阶段）。
+   * 关键事实：审批闸挂起的 actionId === 被挂起工具调用的 toolCallId——
+   * tool_call_start/executing 已为该 id 创建同名过程块，因此挂起到达时的
+   * 正确动作是「就地转化」该块（组件名/args 换形为审批/表单卡），而非新建；
+   * suspended 重放与转化后重复到达均安全（幂等）。
+   * 物化规则（L1/L2 直挂 / 审批闸兜底 / L3 跳过）全部收敛在
+   * resolveSuspensionMaterialization 策略表（suspension-materialization.ts，
+   * 纯函数 + 单测钉死）——本状态机只按计划执行，不含规则判断与呈现文案；
+   * 转化过的块 id 记入 suspensionBlockIds：其后到场的 tool_call_result /
+   * tool_call_executing（审批后真实执行/超时驳回/重放补发）不得覆盖挂起卡。
+   */
+  function materializeSuspensionBlock(event: Extract<HarnessStreamEvent, { type: "suspended" }>) {
+    const plan = resolveSuspensionMaterialization({
+      toolName: event.toolName,
+      args: event.args as Record<string, unknown> | undefined,
+      timeoutMs: event.timeoutMs,
+      riskLevel: event.riskLevel,
+      now: Date.now(),
+      lookupInteractionLevel: (name) => getAgentComponent(name)?.interaction?.level,
+    });
+    if (plan.strategy === "skip") return;
+    const msg = ensureAssistantMessage();
+    if (!msg.blocks) msg.blocks = [];
+
+    const existing = msg.blocks.find(
+      (b) => b.kind === "component" && b.toolCallId === event.actionId
+    ) as Extract<MessageBlock, { kind: "component" }> | undefined;
+    if (existing) {
+      existing.componentName = plan.componentName;
+      existing.args = plan.args;
+      existing.status = "executing";
+      suspensionBlockIds.add(event.actionId);
+      return;
+    }
+    msg.blocks.push({
+      id: event.actionId,
+      kind: "component",
+      toolCallId: event.actionId,
+      componentName: plan.componentName,
+      status: "executing",
+      args: plan.args,
+    });
+    suspensionBlockIds.add(event.actionId);
+  }
 
   /** 挂起面按 actionId 定位（suspended/resumed/submitAction 三方共用的主键） */
   const findSuspension = (actionId: string) =>
@@ -320,6 +411,11 @@ export function useAgentChat(options: UseAgentChatOptions = {}) {
       }
 
       case "tool_call_executing": {
+        // 挂起块保护（与 tool_call_result 同盾）：物化后的审批/表单卡不得被
+        // executing 改写——事件重放/重连补发 executing 会把 status 翻回 executing
+        // （卡片回退待审批）且 componentName 被工具名覆盖（卡片隐藏）
+        // 入口已统一 flush（见 handleStreamEvent 顶部），此处不再重复提交缓冲
+        if (suspensionBlockIds.has(event.toolCallId)) break;
         const block = findComponentBlock(event.toolCallId);
         if (!block) {
           const msg = ensureAssistantMessage();
@@ -341,6 +437,9 @@ export function useAgentChat(options: UseAgentChatOptions = {}) {
       }
 
       case "tool_call_result": {
+        // 挂起块保护：审批后的真实执行结果不覆盖审批卡终态呈现（resumed 已定）
+        // 入口已统一 flush（见 handleStreamEvent 顶部），此处不再重复提交缓冲
+        if (suspensionBlockIds.has(event.toolCallId)) break;
         const block = findComponentBlock(event.toolCallId);
         if (!block) {
           // 无 start/executing 前置的结果（如历史重放缺前序事件）：按结果直建
@@ -374,6 +473,10 @@ export function useAgentChat(options: UseAgentChatOptions = {}) {
             status: "pending",
             kind: resolveSuspensionKind(event.toolName),
           });
+          // 注册即渲染（B 阶段）：挂起物化为组件块——渲染唯一事实源 = 块管线
+          // （registry 查表挂载 + submitAction 提交通路 + 归轮/恢复天然正确），
+          // suspensions 数组降级为程序化状态面（resumed 双写同步）
+          materializeSuspensionBlock(event);
         }
         break;
       }
@@ -384,6 +487,12 @@ export function useAgentChat(options: UseAgentChatOptions = {}) {
         if (entry) {
           entry.payload = event.payload;
           entry.status = resolveSuspensionStatus(event.payload);
+        }
+        // 块管线终态翻转（渲染事实源与数组双写同步）：propAdapter 据此映射终态呈现
+        const block = findComponentBlockById(event.actionId);
+        if (block) {
+          block.status = "done";
+          block.result = event.payload;
         }
         break;
       }
@@ -495,6 +604,12 @@ export function useAgentChat(options: UseAgentChatOptions = {}) {
   ) => {
     if (!prompt.trim() || isStreaming.value) return;
 
+    // 代际捕获：本轮一切落账动作先校验 live()——换会话/中止后旧流不得写状态
+    const generation = (streamGeneration += 1);
+    const live = () => generation === streamGeneration;
+    const controller = new AbortController();
+    activeStreamController = controller;
+
     error.value = null;
     abortedReason.value = null;
     resumedFromCheckpointId.value = null;
@@ -542,6 +657,8 @@ export function useAgentChat(options: UseAgentChatOptions = {}) {
               "Content-Type": "application/json",
               ...headers,
             },
+            // 与 consumeSSEStream 同 signal：abort 同时断开连接与读取循环
+            signal: controller.signal,
             body: JSON.stringify({
               prompt,
               providerConfig,
@@ -561,8 +678,13 @@ export function useAgentChat(options: UseAgentChatOptions = {}) {
           }
           return res;
         },
-        onEvent: (event) => handleStreamEvent(event),
+        signal: controller.signal,
+        // 代际守卫：换会话/中止后的迟到事件一律丢弃（防跨会话串写）
+        onEvent: (event) => {
+          if (live()) handleStreamEvent(event);
+        },
         onDone: () => {
+          if (!live()) return;
           // 流自然结束但未发 turn_end（异常收尾）的兜底复位；flush 由 catch 前后路径统一承担
           if (isStreaming.value) {
             flushNow();
@@ -573,16 +695,23 @@ export function useAgentChat(options: UseAgentChatOptions = {}) {
           }
         },
       });
-      // 本地中止（当前 sendMessage 未接 signal——保留语义位）与异常收尾都强制 flush：
+      // 已作废的流（换会话/中止）不落账：缓冲已随换血清空，isStreaming 由 abort 复位
+      if (!live()) return;
+      // 本地中止与异常收尾都强制 flush：
       // 流正常读完（含未发 turn_end 的异常收尾）也强制 flush，缓冲不丢字
       void aborted;
       flushNow();
     } catch (err: any) {
+      // 作废流的中止不写 error（不是本轮失败）
+      if (!live()) return;
       // 请求失败路径强制 flush：已收到的文本先完整落账
       flushNow();
       error.value = err.message || "Failed to send message";
       isStreaming.value = false;
       options.onError?.(err);
+    } finally {
+      // 仅当仍是本轮连接时才清引用（换会话时 abort 已置空，不得误清新连接）
+      if (activeStreamController === controller) activeStreamController = null;
     }
   };
 
@@ -616,7 +745,7 @@ export function useAgentChat(options: UseAgentChatOptions = {}) {
       // interaction 时 schema 不可得，跳过本地校验（server 边界是权威）。
       // TASK-092：resultSchema 可由 interaction.deriveResultSchema 按挂起 args
       // 派生（ui_form：fields → resultSchema，模型不允许自行声明，设计文档 §7）。
-      const block = findComponentBlock(toolCallId);
+      const block = findComponentBlockById(toolCallId);
       const entry = block?.componentName ? getAgentComponent(block.componentName) : undefined;
       const interaction = entry?.interaction;
       const valueCarrying = envelope.kind === "submit" || envelope.kind === "patch";
@@ -667,6 +796,8 @@ export function useAgentChat(options: UseAgentChatOptions = {}) {
         block.status = "done";
         block.result = outgoing;
       }
+      // 挂起块终态同步（若提交目标是物化的挂起块）：status 已由上方置 done，
+      // suspension 数组由 resumed 事件确认/覆盖（双写契约，单测钉死）
       // 挂起面乐观推进（resumed 事件随后确认/覆盖）：submit → submitted，
       // cancel → cancelled；patch 不终结挂起
       if (envelope.kind !== "patch") {
@@ -683,15 +814,20 @@ export function useAgentChat(options: UseAgentChatOptions = {}) {
    * 离线回放/Mock 调试模式：按指定间隔分发 HarnessStreamEvent 序列
    */
   const playMockEvents = async (events: HarnessStreamEvent[], delayMs = 60) => {
+    // 回放同样受代际约束：回放中换会话/中止，后续脚本事件不得落到新会话
+    const generation = (streamGeneration += 1);
+    const live = () => generation === streamGeneration;
     isStreaming.value = true;
     error.value = null;
 
     for (const evt of events) {
+      if (!live()) return;
       handleStreamEvent(evt);
       if (delayMs > 0) {
         await new Promise((resolve) => setTimeout(resolve, delayMs));
       }
     }
+    if (!live()) return;
     // 回放结束（序列未含 turn_end 时）同样强制 flush；并强制复位 isStreaming——
     // 序列缺终态事件时此前会永久悬挂在流式态（审查修复轮补记）
     flushNow();
@@ -699,23 +835,27 @@ export function useAgentChat(options: UseAgentChatOptions = {}) {
   };
 
   const clearMessages = () => {
+    abort(); // 换血即终止在途轮：防旧流事件写入新会话 + 新轮发送被 isStreaming 拒绝
     dropTextBuffer(); // 旧消息整体丢弃，缓冲块已不可达，直接丢弃不提交
     clearAllFormFieldErrors(); // TASK-092：表单错误通道随消息换血整体清空（防泄漏）
     clearAllPlanStepsMirrors(); // 协作计划 steps 镜像随消息换血整体清空（防泄漏）
+    suspensionBlockIds.clear(); // 挂起块屏蔽集合随消息换血整体清空（防跨会话残留）
     messages.value = [];
     suspensions.value = [];
-    currentAssistantMsg.value = null;
     error.value = null;
     abortedReason.value = null;
     resumedFromCheckpointId.value = null;
     lastUsage.value = null;
   };
 
+  /**
+   * 整表换血（历史恢复/宿主直喂）：与 clearMessages 同口径——
+   * 程序化状态面（挂起数组/屏蔽集合/表单错误/usage/中止归因）一并复位，
+   * 否则换血后残留的悬挂屏蔽集合会让同 id 的新块被静默吞掉。
+   */
   const setMessages = (newMessages: ChatMessage[]) => {
-    dropTextBuffer();
+    clearMessages();
     messages.value = [...newMessages];
-    currentAssistantMsg.value = null;
-    error.value = null;
   };
 
   return {
@@ -738,5 +878,7 @@ export function useAgentChat(options: UseAgentChatOptions = {}) {
     playMockEvents,
     clearMessages,
     setMessages,
+    /** 终止在途轮（换会话/宿主主动中止；清屏由 clearMessages 自行调用） */
+    abort,
   };
 }

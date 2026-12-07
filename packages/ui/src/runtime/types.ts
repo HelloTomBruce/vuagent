@@ -76,6 +76,11 @@ export interface RegisteredComponentEntry<
       status: AgentComponentStatus;
       result?: TResult;
       onSubmitAction?: (payload: TPayload) => Promise<void> | void;
+      /**
+       * 驱动对话回调（B+）：L0 卡片经此发起下一轮（替代宿主接线的自定义 emit）。
+       * VaAgentRenderer 提供，组件声明 ask prop 即可自驱。
+       */
+      ask?: (prompt: string) => void;
     }
   ) => Record<string, any>;
 }
@@ -91,4 +96,13 @@ export interface AgentRendererProps<TResult = unknown, TPayload = unknown> {
   apiBaseUrl?: string;
   readonly?: boolean;
   onSubmitAction?: (payload: TPayload) => Promise<void> | void;
+  /**
+   * 驱动对话回调（B+）：透传进 propAdapter ctx，L0 卡片经此发起下一轮
+   */
+  ask?: (prompt: string) => void;
+  /**
+   * 接入策略闸（per-instance，B+）：返回 false 的组件渲染为降级卡且交互闭锁；
+   * 缺省不设闸（registry 目录全量可用）。策略属于配置，不属于渲染代码。
+   */
+  allowComponent?: (name: string) => boolean;
 }

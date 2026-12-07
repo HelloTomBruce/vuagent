@@ -19,6 +19,7 @@ import {
   normalize,
   parseTokens,
   stripComments,
+// @ts-expect-error scripts/lib 为 .mjs（无类型声明，运行时由 vitest 直接加载）
 } from "../../scripts/lib/css-tokens-lib.mjs";
 
 /** 真实 tokens.css 原文（动效/光影 token 亮暗取值的回归锁定，TASK-102） */
@@ -85,7 +86,7 @@ describe("extractVarRefs", () => {
     const css = "/* 注释残句 var(--va-typo, */ a { font-size: var(--va-fs-md, 13px); }";
     const { refs, unmatched } = extractVarRefs(css);
     expect(unmatched).toHaveLength(1);
-    expect(refs.map((r) => r.name)).toContain("--va-fs-md");
+    expect(refs.map((r: { name: string }) => r.name)).toContain("--va-fs-md");
   });
 });
 
@@ -93,7 +94,7 @@ describe("findBareL2Refs / isL2Token", () => {
   it("L2 裸引用命中并给出正确行号；带 fallback 与 L1 裸引用不误报", () => {
     const css = `:root {\n  color: var(--va-accent);\n  font-size: var(--va-fs-md);\n  gap: var(--va-s3h);\n  padding: var(--va-fs-sm, 12px);\n}`;
     const bare = findBareL2Refs(css);
-    expect(bare.map((b) => b.name)).toEqual(["--va-fs-md", "--va-s3h"]);
+    expect(bare.map((b: { name: string }) => b.name)).toEqual(["--va-fs-md", "--va-s3h"]);
     expect(bare[0].line).toBe(3);
     expect(bare[1].line).toBe(4);
   });
@@ -199,8 +200,8 @@ describe("findBareTimeLiterals（动效档位纪律：时长须经令牌给出�
       ".d { transition-duration: 300ms; }",
     ].join("\n");
     const hits = findBareTimeLiterals(css);
-    expect(hits.map((h) => h.literal)).toEqual(["0.7s", "1.2s", "2s", "300ms"]);
-    expect(hits.map((h) => h.prop)).toEqual([
+    expect(hits.map((h: { literal: string }) => h.literal)).toEqual(["0.7s", "1.2s", "2s", "300ms"]);
+    expect(hits.map((h: { prop: string }) => h.prop)).toEqual([
       "transition",
       "animation",
       "animation-duration",

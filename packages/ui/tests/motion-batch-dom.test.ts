@@ -46,8 +46,8 @@ describe("workspace-blocks 动效（TASK-108）", () => {
     const wrapper = mount(VaAIWorkspace, {
       props: {
         files: [
-          { path: "a.ts", status: "modified" },
-          { path: "b.ts" },
+          { id: "f1", name: "a.ts", status: "modified" },
+          { id: "f2", name: "b.ts" },
         ],
       },
     });
@@ -60,8 +60,8 @@ describe("workspace-blocks 动效（TASK-108）", () => {
     const wrapper = mount(VaPricingPlans, {
       props: {
         tiers: [
-          { name: "基础", price: "$0" },
-          { name: "专业", price: "$9" },
+          { id: "t1", name: "基础", price: "$0", features: [] },
+          { id: "t2", name: "专业", price: "$9", features: [] },
         ],
       },
     });
@@ -99,8 +99,8 @@ describe("VaTrajectory 渐进揭示（TASK-107）", () => {
     const wrapper = mount(VaTrajectory, {
       props: {
         events: [
-          { id: "e1", type: "step", title: "步骤一", at: Date.now() },
-          { id: "e2", type: "step", title: "步骤二", at: Date.now() },
+          { id: "e1", turn: 1, lane: "tool", role: "tool", title: "步骤一", at: Date.now() },
+          { id: "e2", turn: 2, lane: "tool", role: "tool", title: "步骤二", at: Date.now() },
         ],
       },
     });

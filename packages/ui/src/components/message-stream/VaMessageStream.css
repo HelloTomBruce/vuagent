@@ -1,0 +1,107 @@
+/* VaMessageStream — 消息流渲染面（自 VaAgentChat.css 分拆：流区内部样式随组件走） */
+
+/* 根节点即 VaScrollFollow（滚动/盒约束由容器组件承担）；此处只定内边距与行间距 */
+.va-chat__stream {
+  padding: var(--va-s5, 16px);
+}
+
+.va-chat__stream .va-scroll-follow__content {
+  gap: var(--va-s5, 16px);
+}
+
+.va-chat__empty {
+  margin: auto;
+  font-size: var(--va-fs-md, 13px);
+  color: var(--va-muted, #6f6d66);
+}
+
+/* 消息行：纵向堆叠（思考框 → 块列），整行宽度受容器约束 */
+.va-chat__msg {
+  display: flex;
+  flex-direction: column;
+  gap: var(--va-s3, 8px);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.va-chat__msg[data-role="user"] {
+  align-self: flex-end;
+  max-width: 86%;
+}
+
+/* 块列：text/component 块按输出顺序纵向排布 */
+.va-chat__blocks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--va-s3, 8px);
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* 块级宽度约束（flex/grid 子项默认 min-width:auto 不收缩；registry 卡/渲染器同受约束） */
+.va-chat__blocks > *,
+.va-chat__markdown {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.va-chat__markdown {
+  font-size: var(--va-fs-lg, 14px);
+  line-height: 1.65;
+  color: var(--va-ink, #1a1917);
+  overflow-wrap: anywhere;
+}
+
+/* 思考态三点（内建流式指示器）。
+ * 注：.va-chat__bubble 基类无缺省视觉，是对宿主的样式契约钩子（可据此定制气泡外观），
+ * 视觉实现落在 --thinking 修饰类上。 */
+.va-chat__bubble--thinking {
+  display: inline-flex;
+  /* 显式声明行向：本元素同时挂 .va-chat__msg（列布局），不覆盖会竖排 */
+  flex-direction: row;
+  align-items: center;
+  gap: 5px;
+  align-self: flex-start;
+  border-radius: var(--va-radius-m, 10px);
+  padding: var(--va-s4, 12px) var(--va-s5, 16px);
+  background: var(--va-bg-subtle, #efede7);
+}
+
+.va-chat__pulse {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--va-muted, #6f6d66);
+  animation: va-chat-hop calc(var(--va-dur-loop, 1.8s) * 2 / 3) ease-in-out infinite;
+}
+
+.va-chat__pulse:nth-child(2) { animation-delay: 0.15s; }
+.va-chat__pulse:nth-child(3) { animation-delay: 0.3s; }
+
+@keyframes va-chat-hop {
+  0%, 60%, 100% { transform: translateY(0); opacity: 0.5; }
+  30% { transform: translateY(-4px); opacity: 1; }
+}
+
+.va-chat__sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* 中止归因徽标（aborted 事件驱动） */
+.va-chat__abort-badge {
+  align-self: flex-start;
+  font-size: var(--va-fs-xs, 11px);
+  color: var(--va-muted, #6f6d66);
+  border: 1px dashed var(--va-edge, rgba(26, 25, 23, 0.12));
+  border-radius: var(--va-radius-s, 8px);
+  padding: 4px 10px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .va-chat__pulse { animation: none; opacity: 0.7; }
+}
