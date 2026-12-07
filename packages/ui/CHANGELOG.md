@@ -1,5 +1,54 @@
 # @vuagent/ui
 
+## 0.15.0
+
+### Minor Changes
+
+- 3186a20: feat(ui): FilterMenu align 属性与左视口越界自动翻转
+  
+  新增 `align?: "left" | "right"`：显式声明时面板按指定方向对齐；
+  缺省右对齐，打开时实测触发器位置贴左视口自动翻转，弹层不再溢出
+  视口。面板宽度首开后缓存，后续开合渲染前同步定对齐，消除翻转帧。
+- 3186a20: feat(ui): VaForm 终态回执 settledStatus 与 form-outcome 单一事实源
+  
+  - L2 表单新增 `settledStatus`（submitted/cancelled/timeout）终态
+    回执：隐藏操作按钮、默认折叠表单细节（grid-rows 平滑收展 +
+    inert/aria-hidden），点击表头可展开回看；settled 态隐含只读。
+  - registry 适配器对 executing 态的 L2 交互卡不再叠加「处理中」
+    悬浮角标，避免压盖表头控件。
+  - 表单终态判定收敛为纯函数 `form-outcome`（对齐 approval-outcome
+    单一事实源模式）：resumed 载荷与 submitAction 乐观信封两族形状
+    逐形状单测，cancel / timeout / submitted 判定优先级可测。
+- 3186a20: refactor(ui)!: 图标依赖迁移 lucide-vue-next → @lucide/vue
+  
+  全仓 ~65 处 import 位点机械替换；@vuagent/ui 运行时依赖更名至
+  @lucide/vue@^1.88.0，lib 构建同步把 @lucide/vue（含子路径）加入
+  rollup external——发布物不再内联图标源码。「零运行时依赖」叙事
+  更新为「精简依赖」（运行时依赖 @lucide/vue 与 markdown-it）。
+  
+  BREAKING CHANGE：直接依赖 lucide-vue-next 的宿主需同步替换依赖
+  声明与 import；经 @vuagent/ui 间接消费的宿主无感（依赖由包声明
+  自动带入）。
+- 3186a20: fix(ui): 消息流 ref 收口 / StreamAnswer content 别名 / 发布守卫升级 / sqlite 惰性加载
+  
+  - VaMessageStream：滚动跟随容器改函数 ref + 局部接口，避免 .d.ts
+    泄露子组件 GlobalComponents（skipLibCheck:false 宿主编译报错）。
+  - VaStreamAnswer：`source` 改可选并新增 `content` 别名（source
+    优先），对齐 VaMarkdown 的 :content 习惯；向后兼容。
+  - VaApprovalCard 标题溢出省略 + 倒计时 nowrap；VaTaskBoard 列宽
+    最小值提取为 `--va-board-col-min` 组件令牌。
+  - check-pack 守卫三项收紧：入口扫描覆盖全部子路径导出；sideEffects
+    必须含 **/*.css 且不得标记 JS 入口（保护消费方 tree-shaking）；
+    打包 .d.ts 扫描 GlobalComponents 泄露。
+  - @vuagent/server：node:sqlite 惰性加载，Memory / Redis 形态不再
+    打印实验性告警。
+- 3186a20: feat(ui): registry tokens 条目与 @vuagent/ui/base.css 画布基准导出
+  
+  shadcn 通道新增 `registry:style` 条目 tokens：`npx shadcn-vue add
+  @vuagent/tokens` 落亮暗双主题令牌与可选画布基准；npm 通道开放
+  `./base.css` 子路径导出（color-scheme + body 底色/字色/字体），
+  防止仅引入 tokens.css 时暗色主题下白底浅字。
+
 ## 0.14.0
 
 ### Minor Changes
