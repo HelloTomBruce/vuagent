@@ -115,6 +115,9 @@ importers:
       vite:
         specifier: ^6.2.0
         version: 6.4.6(@types/node@22.20.5)(tsx@4.23.15)(yaml@2.9.1)
+      vue-tsc:
+        specifier: ^3.0.0
+        version: 3.3.14(typescript@5.9.3)
 
   examples/server:
     dependencies:

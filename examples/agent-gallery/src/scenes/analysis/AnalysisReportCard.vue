@@ -4,6 +4,8 @@ import { TrendingUp } from "lucide-vue-next";
 import { VaKpiChart, VaBreakdownChart } from "@vuagent/ui";
 
 export interface AnalysisReportProps {
+  /** ask 由注册表自动注入（B+）：下钻按钮直接驱动下一轮 agent 工具调用，宿主零接线 */
+  ask?: (prompt: string) => void;
   topic?: string;
   period?: string;
   kpis?: Array<{
@@ -30,8 +32,6 @@ const props = withDefaults(defineProps<AnalysisReportProps>(), {
   anomalies: () => [],
 });
 
-/** 卡片内交互回传：下钻按钮直接驱动下一轮 agent 工具调用 */
-const emit = defineEmits<{ (e: "quick", prompt: string): void }>();
 
 const formatted = computed(() =>
   (props.kpis || []).map((k) => ({ ...k, display: k.value >= 1000 ? k.value.toLocaleString() : String(k.value) }))
@@ -103,7 +103,7 @@ const DRILLS = [
         :key="d.key"
         type="button"
         class="report-card__drill"
-        @click="emit('quick', `请调用 analysis_drilldown 工具，按「${d.key}」维度下钻${topic}的明细数据`)"
+        @click="props.ask?.(`请调用 analysis_drilldown 工具，按「${d.key}」维度下钻${topic}的明细数据`)"
       >
         {{ d.label }}
       </button>

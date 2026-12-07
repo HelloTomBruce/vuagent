@@ -13,6 +13,8 @@ export interface PodItem {
 }
 
 export interface ClusterHealthProps {
+  /** ask 由注册表自动注入（B+）：一键建议扩容直接驱动下一轮 agent 调用，宿主零接线 */
+  ask?: (prompt: string) => void;
   serviceName?: string;
   namespace?: string;
   cluster?: string;
@@ -45,11 +47,8 @@ const props = withDefaults(defineProps<ClusterHealthProps>(), {
   alerts: () => [],
   readonly: false,
 });
-
 const emit = defineEmits<{
   (e: "action", payload: { action: string; targetReplicas: number }): void;
-  /** 卡片内交互回传：按钮直接驱动下一轮 agent 调用 */
-  (e: "quick", prompt: string): void;
 }>();
 
 const isDegraded = computed(() => props.status === "degraded" || props.status === "critical");
@@ -57,7 +56,7 @@ const cpuVal = computed(() => parseInt(props.cpuUsage) || 0);
 const memVal = computed(() => parseInt(props.memoryUsage) || 0);
 
 function handleQuickScale() {
-  emit("quick", `请调用 ops_scale_replicas 工具将 ${props.serviceName} 扩容至 5 个副本以分流负载`);
+  props.ask?.(`请调用 ops_scale_replicas 工具将 ${props.serviceName} 扩容至 5 个副本以分流负载`);
 }
 </script>
 

@@ -1,49 +1,69 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+/**
+ * 场景画廊（注册即渲染 B+ 收口后）：
+ * Copilot 抽屉 = VaAgentChat 一个挂载点（runtime/渲染/HITL/composer 全内建）；
+ * 本文件只剩：场景 chrome（tab/抽屉头/演练 chips）、场景切换（sessionId 内建化）、
+ * Agent 活动下行（@event 透传 → cloudops Host 双向联动）。
+ * 此前 ~200 行渲染胶水（blocks 循环/挂起 UI/表单回填/钉底/submitAction 接线）全部内建化。
+ */
+import { computed, provide, reactive, ref } from "vue";
 import { Bot, ChevronDown, Sparkles, X } from "lucide-vue-next";
+import { VaAgentChat } from "@vuagent/ui";
+import type { HarnessStreamEvent } from "@vuagent/ui";
 import {
-  VaComposer,
-  VaApprovalCard,
-  VaForm,
-  VaUserBubble,
-  VaAssistantTurn,
-  getCardComponent,
-} from "@vuagent/ui";
+  AGENT_ACTIVITY_KEY,
+  createEmptyAgentActivity,
+  type AgentActivity,
+} from "./composables/useAgentChat";
 import { SCENES } from "./scenes";
-import { useGalleryChat } from "./composables/useAgentChat";
-import type { AgentSuspension } from "@vuagent/ui";
 
 const activeSceneId = ref(SCENES[0].id);
 const activeScene = computed(() => SCENES.find((s) => s.id === activeSceneId.value)!);
-
-const chat = useGalleryChat({ greeting: SCENES[0].greeting });
+/** 会话换纪 nonce：切场景即新会话（ VaAgentChat sessionId 响应式切换内建清屏+问候） */
+const switchNonce = ref(0);
+const sessionId = computed(() => `gallery-${activeSceneId.value}-${switchNonce.value}`);
 
 function switchScene(id: string) {
-  const scene = SCENES.find((s) => s.id === id);
-  if (!scene) return;
+  if (activeSceneId.value === id) return;
   activeSceneId.value = id;
-  chat.switchScene(id, scene.greeting);
+  switchNonce.value += 1;
 }
+
+// ---- Agent 活动下行（cloudops Host 双向联动数据源；@event 透传驱动）----
+/** provide 的是 reactive 对象（与 AGENT_ACTIVITY_KEY 的 InjectionKey<AgentActivity> 对齐） */
+const activity = reactive<AgentActivity>(createEmptyAgentActivity());
+/** 最近一次 executing（tool_call_result 事件无 args，回填用） */
+let lastExecuting: { toolCallId: string; args: Record<string, unknown> } | null = null;
+function onAgentEvent(e: HarnessStreamEvent) {
+  if (e.type === "tool_call_executing") {
+    activity.runningTool = e.toolName;
+    lastExecuting = { toolCallId: e.toolCallId, args: e.args as Record<string, unknown> };
+  } else if (e.type === "tool_call_result") {
+    activity.runningTool = null;
+    activity.lastToolResult = {
+      name: e.toolName,
+      args: (lastExecuting?.toolCallId === e.toolCallId ? lastExecuting.args : {}) as Record<string, unknown>,
+      status: e.status,
+    };
+  } else if (e.type === "usage") {
+    activity.usage.tokens += e.totalTokens;
+    activity.usage.steps += 1;
+  }
+}
+provide(AGENT_ACTIVITY_KEY, activity);
+
+// ---- 演练 chips / Host 快捷指令 → 组件 ask（流式期间禁用）----
+// 流式态读 expose 的 runtime 逃逸舱（chat.isStreaming）而非手搓事件状态机——
+// 事件推导会在 process_restart 等边角流上与 runtime 真值漂移，画廊作为接入证明书
+// 示范正确姿势：活动归 @event，状态归 chat。
+const chatComp = ref<{
+  ask: (p: string) => void;
+  chat: { isStreaming: { value: boolean } };
+} | null>(null);
+const isStreaming = computed(() => chatComp.value?.chat.isStreaming.value ?? false);
+const ask = (prompt: string) => chatComp.value?.ask(prompt);
 
 const isDrawerOpen = ref(true);
-
-/** 思考链折叠态（按 turn id 记忆；runtime 思考链来自 thought 独立块） */
-const thoughtExpanded = ref<Record<string, boolean>>({});
-
-/** 挂起卡 → VaApprovalCard 的 decided 归一（pending 保持未决展示） */
-function decidedOf(s: AgentSuspension): "approved" | "denied" | undefined {
-  if (s.status === "submitted" || s.status === "approved") return "approved";
-  if (s.status === "denied") return "denied";
-  return undefined;
-}
-
-/** 表单收尾提示（对齐旧 formStatus 语义：done / cancelled） */
-function formNoteOf(s: AgentSuspension): string | undefined {
-  if (s.status === "submitted" || s.status === "approved") return "✅ 表单已提交，agent 正在继续执行";
-  if (s.status === "cancelled") return "已放弃本次填写";
-  if (s.status === "timeout") return "挂起超时已关闭";
-  return undefined;
-}
 </script>
 
 <template>
@@ -77,18 +97,12 @@ function formNoteOf(s: AgentSuspension): string | undefined {
   </div>
 
   <div class="gv-main">
-    <!-- 左侧：场景宿主面板（真实业务页面形态） -->
-    <section
-      class="gv-stage"
-      :class="{ 'gv-stage--pushed': isDrawerOpen }"
-    >
-      <component
-        :is="activeScene.host"
-        @quick="(prompt: string) => chat.send(prompt)"
-      />
+    <!-- 左侧：场景宿主面板（真实业务页面形态；@quick 宿主按钮驱动下一轮） -->
+    <section class="gv-stage" :class="{ 'gv-stage--pushed': isDrawerOpen }">
+      <component :is="activeScene.host" @quick="ask" />
     </section>
 
-    <!-- 右侧：全场景共享 Copilot 抽屉 -->
+    <!-- 右侧：Copilot 抽屉 = 一个一站式挂载点（渲染/HITL/composer 全内建） -->
     <aside v-if="isDrawerOpen" class="drawer">
       <div class="drawer__head">
         <div class="drawer__title">
@@ -101,7 +115,7 @@ function formNoteOf(s: AgentSuspension): string | undefined {
         </button>
       </div>
 
-      <!-- 快捷场景 chip -->
+      <!-- 快捷演练 chips（流式期间禁用） -->
       <div class="drawer__chips">
         <span class="drawer__chips-label">演练：</span>
         <button
@@ -110,97 +124,28 @@ function formNoteOf(s: AgentSuspension): string | undefined {
           type="button"
           class="chip"
           :class="{ 'chip--action': chip.tone === 'action' }"
-          :disabled="chat.isStreaming.value"
-          @click="chat.send(chip.prompt)"
+          :disabled="isStreaming"
+          @click="ask(chip.prompt)"
         >
           {{ chip.label }}
         </button>
       </div>
 
-      <!-- 消息流 -->
-      <div ref="chatScrollRef" class="drawer__messages">
-        <template v-for="turn in chat.turns.value" :key="turn.id">
-          <VaUserBubble v-if="turn.role === 'user'" :content="turn.text" avatar="你" />
-
-          <VaAssistantTurn
-            v-else
-            :content="turn.text"
-            :thought="turn.thought || undefined"
-            :thought-expanded="thoughtExpanded[turn.id] ?? true"
-            :streaming="chat.isStreaming.value && turn === chat.turns.value[chat.turns.value.length - 1]"
-            @update:thought-expanded="(val: boolean) => (thoughtExpanded[turn.id] = val)"
-          >
-            <div v-if="turn.cards.length" class="drawer__cards">
-              <!-- 卡片内交互回传：卡片 emit quick(prompt) 直接驱动下一轮 agent 调用；
-                   componentName 来自 runtime 的 tool_call_result render 结果，展示分发走 card registry -->
-              <component
-                :is="getCardComponent(card.component)"
-                v-for="card in turn.cards"
-                :key="card.id"
-                v-bind="card.props"
-                @quick="(prompt: string) => chat.send(prompt)"
-              />
-            </div>
-          </VaAssistantTurn>
-        </template>
-
-        <!-- HITL 挂起面（runtime suspensions）：按 runtime 归类的 kind 分轨渲染——
-             approval（L1 审批闸）/ form（L2 表单）/ collab（L3 协作，画廊以提示条呈现，
-             不误渲染成审批卡）；kind 由 runtime 按 agent registry 交互声明归一 -->
-        <div v-if="chat.suspensions.value.length" class="drawer__suspensions">
-          <template v-for="s in chat.suspensions.value" :key="s.actionId">
-            <div v-if="s.kind === 'form'" class="drawer__approval">
-              <!-- L2 表单卡：提交/取消走交互信封；422 fieldErrors 由 runtime store 就地回填 -->
-              <VaForm
-                :title="(s.args as any).title"
-                :description="(s.args as any).description"
-                :fields="Array.isArray((s.args as any).fields) ? (s.args as any).fields : []"
-                :submit-label="(s.args as any).submitLabel || '提交'"
-                :disabled="s.status !== 'pending'"
-                :field-errors="chat.formFieldErrors.get(s.actionId)"
-                @submit="(values: Record<string, unknown>, edited: string[]) => chat.submitForm(s.actionId, values, edited)"
-                @cancel="() => chat.cancelForm(s.actionId)"
-              />
-              <p v-if="formNoteOf(s)" class="drawer__form-note">{{ formNoteOf(s) }}</p>
-            </div>
-
-            <p v-else-if="s.kind === 'collab'" class="drawer__form-note">
-              协作计划挂起中（{{ s.toolName }}）：在计划卡上完成确认/放弃后 agent 继续
-            </p>
-
-            <div v-else class="drawer__approval">
-              <VaApprovalCard
-                :title="`高危操作安全审批：${s.toolName} 申请执行`"
-                :detail="JSON.stringify(s.args, null, 2)"
-                risk="high"
-                :decided="decidedOf(s)"
-                @approve="() => chat.decide(s.actionId, true)"
-                @deny="(reason?: string) => chat.decide(s.actionId, false, reason)"
-              />
-            </div>
-          </template>
-        </div>
-      </div>
-
-      <!-- 输入区 -->
-      <div class="drawer__footer">
-        <VaComposer
-          v-model:text="chat.composerText.value"
-          :placeholder="'输入任务，或点击上方演练按钮…'"
-          :disabled="chat.isStreaming.value"
-          @send="() => chat.send()"
-        />
-        <div class="drawer__session">
-          <ChevronDown :size="11" />
-          <span>session: {{ chat.sessionId.value }}</span>
-        </div>
-      </div>
+      <VaAgentChat
+        ref="chatComp"
+        class="drawer__chat"
+        :session-id="sessionId"
+        :greeting="activeScene.greeting"
+        :send-options="{ permission: 'review' }"
+        composer-placeholder="输入任务，或点击上方演练按钮…"
+        @event="onAgentEvent"
+      />
     </aside>
   </div>
 </template>
 
 <style scoped>
-/* ---- Copilot 抽屉 ---- */
+/* Copilot 抽屉：chrome 只管框架，消息流由 VaAgentChat 内建 */
 .drawer {
   position: fixed;
   top: 52px;
@@ -242,22 +187,6 @@ function formNoteOf(s: AgentSuspension): string | undefined {
 .chip--action:hover:not(:disabled) { border-color: #ea580c; color: #ea580c; background: #fff7ed; }
 .chip:disabled { opacity: 0.5; cursor: not-allowed; }
 
-.drawer__messages {
-  flex: 1; overflow-y: auto; overflow-x: hidden; padding: 14px;
-  display: flex; flex-direction: column; gap: 14px; background: #fdfdfd;
-}
-.drawer__cards { display: flex; flex-direction: column; gap: 8px; }
-/* 卡片可收缩（flex/grid 子项默认 min-width:auto 不收缩）+ 表格类内容横向滚动兜底 */
-.drawer__cards > * { min-width: 0; max-width: 100%; }
-.drawer__cards :deep(table),
-.drawer__cards :deep(.tbl) { display: block; max-width: 100%; overflow-x: auto; }
-.drawer__approval { margin-top: 4px; }
-.drawer__suspensions { display: flex; flex-direction: column; gap: 10px; }
-
-.drawer__footer { border-top: 1px solid var(--gv-border); padding: 10px 14px 8px; background: #fff; }
-.drawer__session {
-  display: flex; align-items: center; gap: 4px;
-  font-size: 10px; color: var(--gv-muted); margin-top: 6px;
-  font-family: var(--va-font-mono, monospace);
-}
+/* VaAgentChat 填满抽屉剩余高度；嵌卡片边框在抽屉里去除（chrome 已有框架） */
+.drawer__chat { flex: 1; min-height: 0; border: none; border-radius: 0; }
 </style>
