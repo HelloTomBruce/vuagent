@@ -1,5 +1,50 @@
 # @vuagent/server
 
+## 0.14.0
+
+### Minor Changes
+
+- bb3e154: feat(server): builtInTools 注册裁剪——bootstrap 级部署形态工具面
+  
+  `ServerOptions.builtInTools: { include?, exclude? }`：部署形态决定内置工具面。
+  裁掉的内置工具不进 registry、不进系统提示词工具目录（省 token 且模型不会尝试
+  调用）、/api/tools 不可见、运行期 PATCH 404。
+  
+  - include 缺省全量（不传零差异）；include/exclude 互斥（同给启动报错）；include
+    空数组同样报错（显式传入不得静默回退缺省）；未知名 fail-fast（报错附可裁清单——
+    CoreSystemTools/bash_run/glob/grep/web_fetch/web_search/skill/finish_task/
+    context.*/tool_search + AllBuiltinTools(ui_* 契约) + 默认场景组件）。
+    注意：可裁清单在注册过程中收集——**条件注册的缺席者不在列**（如未配置搜索 key
+    时的 web_search），此时 include/exclude 写 web_search 会按未知名 fail-fast 报错
+    （报错清单自洽，指引改配置而非静默忽略）
+  - 作用域 = 内置系统工具 + 内置 ui_* 契约工具；customTools / customUIComponents /
+    MCP 为宿主自有面，不受影响
+  - 与运行期启停（toolConfigRepo/PATCH）正交：那层管「注册但禁用」，本层管「存在」
+- 79a3a56: feat(server,protocol,ui): mid-turn resume 转正——checkpoint 续跑 + 声明式副作用豁免 + 归因面（TASK-101）
+  
+  `VUAGENT_EXPERIMENT_RESUME` 门控移除，续跑成为一等请求能力（诚实语义不变：
+  续跑永远是叠加选项，缺省路径行为逐字节不变）。
+  
+  - server：`/api/chat` 接受 `resumeFromCheckpointId` / `resumeSideEffectFreeTools`
+    （程序化字段同步保留）；快照命中 → 快照重建续跑 + ops `TURN_RESUMED` +
+    turn_start `resumed` 归因字段 + 诚实续跑注释注入上下文；快照缺失回落常规口径
+  - 副作用豁免（重放策略声明化）：豁免清单内工具在续跑中被重发且 (name, args)
+    与快照一致时，回放快照原值、不重发执行器（`toolReplayKey` 规范化键构建与
+    查询两端共用）；缺省空 = 全部真实重发（保守默认）
+  - protocol：turn_start 事件新增可选 `resumed` / `resumedCheckpointId`（向后兼容）
+  - ui：runtime 新增 `resumedFromCheckpointId` 续跑归因数据面（宿主徽标数据源）；
+    `SendMessageOptions` 新增 `resumeFromCheckpointId` / `resumeSideEffectFreeTools`
+    透传（官方 runtime 可直接发起续跑，此前仅 HTTP 裸调可用）
+  - eval：Scenario 契约新增 `resume` 字段（priming 轮 → checkpoint 续跑两阶段
+    编排 + 内建确定性归因断言）；种子套件 `evals/suites/resume.yaml`；
+    runner 支持 `customTools` 透传
+
+### Patch Changes
+
+- Updated dependencies [79a3a56]
+- Updated dependencies [1e43792]
+  - @vuagent/protocol@0.14.0
+
 ## 0.13.0
 
 ### Patch Changes
