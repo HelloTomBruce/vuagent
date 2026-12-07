@@ -477,7 +477,7 @@ const railTurns = [
   { id: "rail-5", role: "user", content: "轮次很多时轨道会不会撑爆？另外窄屏和「回到底部」按钮会不会互相压住？" },
   { id: "rail-6", role: "assistant", content: "轨道最大高度 52vh，超出则内部滚动（滚动条隐藏）；轮次 ≤ minItems 时整条轨自动隐藏，单轮对话不会出现噪音。窄屏由宿主决定是否隐藏，本例在 ≤720px 直接隐藏。" },
   { id: "rail-7", role: "user", content: "那跳转和「贴底跟随」冲突吗？流式输出时点历史轮次会不会被拽回底部？" },
-  { id: "rail-8", role: "assistant", content: "不冲突：跳转只写 scrollTop，父级 useStickToBottom 监听到离底即解除钉底，流式内容继续追加但不抢占视口；点「回到底部」才恢复跟随。" },
+  { id: "rail-8", role: "assistant", content: "不冲突：跳转只写 scrollTop，滚动容器监听到离底即解除钉底，流式内容继续追加但不抢占视口；点「回到底部」才恢复跟随。" },
 ];
 const railItems: TurnRailItem[] = railTurns
   .filter((turn) => turn.role === "user")
@@ -939,7 +939,7 @@ Agent 运行期间继续接收新任务的排队消息停靠栏：支持插队�
 
 长会话里「回到第 3 轮那个提问」的成本很高。`VaTurnRail` 在消息流右侧渲染一列轮次标记（turn rail）：点击或按 ↑/↓/Home/End 直接平滑定位到该轮锚点；阅读位置变化时按锚点几何自动高亮「当前轮」并填充进度轨；悬停/聚焦给出预览卡；轮次数 ≤ `minItems`（默认 1）时整条轨自动隐藏。
 
-约定：跳转靠**锚点属性**而非组件内部结构——在轮次行上挂 `data-turn-id="<turn.id>"`（可用 `anchorAttr` 改名），`items[].id` 与之一一对应，找不到锚点的轮次只渲染标记、点击静默跳过。轨道本身不做滚动容器：`container` 传你的消息流元素，跳转几何（`offset` 留白）、滚动监听、scroll-spy 都由组件处理；与贴底跟随（`useStickToBottom`）天然协作——跳转写入 `scrollTop`，父级监听到离底即解除钉底。
+约定：跳转靠**锚点属性**而非组件内部结构——在轮次行上挂 `data-turn-id="<turn.id>"`（可用 `anchorAttr` 改名），`items[].id` 与之一一对应，找不到锚点的轮次只渲染标记、点击静默跳过。轨道本身不做滚动容器：`container` 传你的消息流元素，跳转几何（`offset` 留白）、滚动监听、scroll-spy 都由组件处理；与贴底跟随天然协作——跳转写入 `scrollTop`，容器（[`VaScrollFollow`](/components/overlays#_20-vascrollfollow-—-滚动跟随容器) 或直接使用无头引擎 `useStickToBottom`）监听到离底即解除钉底。
 
 ### 交互效果预览
 

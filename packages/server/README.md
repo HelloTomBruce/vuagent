@@ -121,7 +121,7 @@ pnpm --filter @vuagent/server verify:redis redis://127.0.0.1:6379  # Redis 形�
 
 - **技能（Skill，知识按需注入）**：`SKILL.md` 打包的操作知识，分层发现——project（`<工作区>/.vuagent/skills` > 生态通用的 `.agents/skills`）> user（`~/.vuagent/skills` > `~/.agents/skills`，`VUAGENT_USER_SKILLS_DIR` 显式设置 = 唯一根）> bundled；同名前者胜、按名排序，目录快照按 mtime 签名缓存（命中零文件读取）。系统提示词只注入 name+description 摘要目录（空不注入），正文经 `skill` 工具按名加载；提示词以 `/name` 开头时服务端直接注入正文（确定性生效，不依赖模型主动调工具）。双层禁用并存：文件级 `disable-model-invocation`（遮蔽更低层同名）+ 设置页运行时开关（`skill_configs` 持久化，`GET/PATCH /api/skills`，拨动下一轮生效），任一生效即从目录剔除、斜杠通道同样拒绝。
 - **外部知识源（Reference，声明式）**：配置中心 `references` 命名空间声明 `{"alias","path","description"}`（env 锁 `VUAGENT_REFERENCES`，上限 32 条），description 进系统提示词引导「何时检索」；检索复用已有 glob/grep/fs_read——零新工具、零向量；path 指向工作区外不额外授权，损坏声明/缺失目录降级跳过不阻断。
-- **设计边界**：确定性检索 + 按需注入是 harness 本体能力；重向量检索（embedding/BM25/Rerank）留给宿主经 MCP 外接（对齐 DSH/OpenCode 的分层），设计调研见 `docs/design/retrieval-augmentation.md`。
+- **设计边界**：确定性检索 + 按需注入是 harness 本体能力；重向量检索（embedding/BM25/Rerank）留给宿主经 MCP 外接（对齐 DSH/OpenCode 的分层），该方向的分层判断见 harness 上下文/工具面设计注记。
 
 ### 模型配置：供应商 1:N 模型分层
 

@@ -13,8 +13,8 @@
 | 等级 | 语义 | 组件 | 用户做什么 |
 |---|---|---|---|
 | **L0 展示** | 只渲染，无回传通道 | VaTrajectory / VaCodeDiff / VaMetricChart / VaFileTree / VaTaskBoard 等 | 阅读、本地展开折叠 |
-| **L1 决策** | 有限决策集（approve / deny） | [VaApprovalCard](/components/agent-ops#_1-vaapprovalcard-人机协同审批门) | 批准或驳回一次高风险操作 |
-| **L2 表单** | 结构化值采集 | [VaForm](/components/agent-ops#_15-vaform-ui-form-表单卡)（ui_form） | 填写六型字段表单并提交 |
+| **L1 决策** | 有限决策集（approve / deny） | [VaApprovalCard](/components/agent-ops#_1-vaapprovalcard-—-人机协同审批门) | 批准或驳回一次高风险操作 |
+| **L2 表单** | 结构化值采集 | [VaForm](/components/agent-ops#_15-vaform-—-agent-表单卡-ui-form)（ui_form） | 填写六型字段表单并提交 |
 | **L3 协作** | 增量编辑 + 显式终态 | VaAgentPlan（`collaborative: true`） | 编辑计划步骤、确认或放弃 |
 
 ---

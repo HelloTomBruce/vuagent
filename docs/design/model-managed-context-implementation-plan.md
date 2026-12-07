@@ -1,6 +1,6 @@
 # 模型自管上下文 · 实施方案
 
-> 前置调研：[model-managed-context-survey.md](./model-managed-context-survey.md)（12 个 harness 的源码级调研，
+> 前置调研：12 个 harness 的源码级调研（结论已并入本方案，调研原文随该轮归档删除，
 > 本方案的设计约束与依据均出自该报告）。
 > 状态：**已实施（TASK-104~106 完成，TASK-107 收尾）**。落地情况：
 > - P0（TASK-104）：context_status + 教学块 + 压力警告 + 配置 ✅
@@ -170,7 +170,7 @@ export interface ContextArchiveEntity {
 
 **体积控制（P1 从简）**：原文行内存储于 session 文档，单条 archive 原文序列化后超过
 200KB 时拒绝归档并提示模型缩小范围。P2 视实际会话体积决定是否对齐
-`checkpoint-store-split.md` 的拆行模式（新集合 `session_archives` + 元数据行内）。
+checkpoint 拆行模式（0.7.0 W2 已落地；新集合 `session_archives` + 元数据行内）。
 
 ### 3.3 server：ContextHandle（新文件 `core/context-handle.ts`）
 

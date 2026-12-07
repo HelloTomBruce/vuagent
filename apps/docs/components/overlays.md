@@ -23,7 +23,14 @@ import {
   VaSkeleton,
   VaShimmerText,
   VaProfileMenu,
+  VaScrollFollow,
 } from "@vuagent/ui";
+
+/* ---------- 20. VaScrollFollow ---------- */
+const scrollPinned = ref(true);
+const scrollLines = ref(
+  Array.from({ length: 10 }, (_, i) => `第 ${i + 1} 行：pnpm test --filter @vuagent/ui`),
+);
 
 /* ---------- 4. VaSelect ---------- */
 const selectValue = ref("vue");
@@ -706,5 +713,53 @@ done / current / pending / error 四态节点 + 完成段连线填充；点击�
       @select="onProfileSelect"
     />
     <span style="font-size: 13px; color: var(--vp-c-text-2);">{{ profileMsg }}</span>
+  </div>
+</div>
+
+---
+
+## 20. VaScrollFollow — 滚动跟随容器
+
+贴底跟随 / 上翻暂停 / 回底收敛的滚动容器：`VaMessageStream`（消息流）与 `VaTerminalLog`（终端日志）共用同一实现。**只负责滚动**——「回到底部」按钮等产品控件由宿主用插槽作用域自行渲染。
+
+三条行为约定：
+
+- **用户意图优先**：`wheel` / `touchmove` / `keydown` 才是「上翻」的权威信号。流式渲染时 `content-visibility` 行物化与浏览器滚动锚定会改写 `scrollTop`，只看几何量会把你正在读的位置误判为「还在底部」并被逐帧拽回；
+- **回底收敛只由 `force` 开启**：发送消息 / 切会话 / 历史直喂这类「必须到底」的请求，在内容高度稳定前逐帧校正（DOM patch、行物化、字体图片都可能晚于调用时刻）；普通流式跟随仍是一次调用一帧；
+- **视觉中性**：只定 `overflow` 与 `min-height: 0`，内边距/间距由消费方覆盖；`class` / `role` / `tabindex` / `aria-*` 全部透传到滚动容器本身。
+
+| Prop / 事件 / 插槽 | 类型 | 默认 | 说明 |
+|---|---|---|---|
+| `threshold` | `number` | `64` | 距底多少 px 视为贴底（终端等密集内容可传 `32`） |
+| `maxHeight` | `number` | `-` | 内容区最大高度；不设则由外层 flex 约束 |
+| `autoFollow` | `boolean` | `true` | 内容高度增长时跟随；`false` = 纯容器（如终端关闭 autoScroll） |
+| `behavior` | `"auto" \| "smooth"` | `"auto"` | 回底滚动行为；`smooth` 为一次性平滑，不参与逐帧收敛 |
+| `@update:pinned` | `(pinned: boolean)` | `-` | 钉底状态变化（「回到底部」按钮显隐依据） |
+| `#default` 作用域 | `{ isPinned, scrollToBottom }` | `-` | 不依赖模板 ref 取用滚动能力 |
+| expose | `scrollToBottom / isPinned / el` | `-` | 编程回底、钉底状态、滚动容器元素（跳转轨定位等） |
+
+> 需要自定义 DOM 结构（虚拟列表等）时用无头引擎 `useStickToBottom`——本组件是它的 DOM 适配层，状态机同源。
+
+### 交互效果预览
+
+<div class="demo-preview vp-raw">
+  <div class="demo-title">贴底跟随：点「追加一行」自动到底；手动上翻后不再拽回（右侧状态随 isPinned 变化）</div>
+  <div style="display: flex; gap: 12px; align-items: flex-start;">
+    <VaScrollFollow
+      :max-height="200"
+      :threshold="32"
+      style="flex: 1; border: 1px solid var(--vp-c-divider); border-radius: 8px; padding: 10px;"
+      @update:pinned="scrollPinned = $event"
+    >
+      <p
+        v-for="line in scrollLines"
+        :key="line"
+        style="margin: 0 0 6px; font: 12px/1.6 var(--va-font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); color: var(--vp-c-text-2);"
+      >{{ line }}</p>
+    </VaScrollFollow>
+    <div style="display: flex; flex-direction: column; gap: 8px; min-width: 120px;">
+      <VaButton size="sm" @click="scrollLines.push(`第 ${scrollLines.length + 1} 行：追加内容`)">追加一行</VaButton>
+      <span style="font-size: 12px; color: var(--vp-c-text-3);">{{ scrollPinned ? "钉底中（自动跟随）" : "已上翻（暂停跟随）" }}</span>
+    </div>
   </div>
 </div>

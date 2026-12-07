@@ -66,6 +66,19 @@ rendered 组件名替换 / suspended → submitAction 信封 → resumed 归因�
 抓什么：runtime 导出面被误删、词表迁移漂移、挂起面回归——
 npm 通道宿主接入的第一公里由本门禁看护（与 cli:smoke 的 console 通道对称）。
 
+### 3.5.1 全组件真机渲染 sweep（人工，按需）
+
+`pnpm dev`（playground 6995）后打开 `http://localhost:6995/sweep.html`，在 DevTools 里驱动：
+
+```js
+await window.__SWEEP__.runAll()   // 逐个挂载 89 个 Va* 组件，采集 mount 异常 / Vue warn / console.error / DOM 产出
+window.__SWEEP__.results          // 结果表（ok / warnings / errors / htmlLen / domNodes）
+```
+
+与 SSR 冒烟（`packages/ui/tests/all-components.smoke.test.ts`）互补：SSR 抓不到
+ResizeObserver、定时器首帧、真实 CSS 布局类问题。两边共用同一份最小 props
+（`packages/ui/tests/fixtures/minimal-props.ts`，改动只改这一处）。
+
 ## 4. 验证「已发布产物」：`pnpm smoke:published`（发布后门禁）
 
 ```bash

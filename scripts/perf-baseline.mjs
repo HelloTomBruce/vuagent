@@ -7,7 +7,7 @@
  *   --json    输出机器可读结果
  *   --strict  超门槛按失败退出（默认 warn 不红；CI 用软门槛，发版前人工复测真实库）
  *
- * 门槛（docs/design/checkpoint-store-split.md §7）：
+ * 门槛（0.7.0 W2 性能治理 §7）：
  *   单步落盘 < 5ms ｜ turn 行 < 300KB ｜ 8 并发写阻塞 < 50ms ｜ 详情装配 < 50ms ｜ 详情载荷 < 1MB
  */
 import fs from "node:fs";

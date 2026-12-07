@@ -27,6 +27,35 @@ const header = `# Vuagent
 - llms-full.txt：全部组件的 props 明细表
 `;
 
+/**
+ * 分类 → docs 聚合页（评审 O11）。
+ * docs 站只有聚合页（/components/{agent-ops,chat,overlays,forms,charts,screens,effects} 与
+ * /components/ 总览）——组件 slug 没有独立页面，按 slug 拼 URL 会产出上百条 404
+ * 链接，而 llms.txt 是给 LLM 直接消费的入口，错链等于教错 API 位置。
+ */
+const DOC_PAGE_BY_CATEGORY = {
+  "Agent-Ops": "agent-ops",
+  Chat: "chat",
+  基础: "overlays",
+  表单: "forms",
+  反馈: "charts",
+  图表: "charts",
+  Screens: "screens",
+  Blocks: "screens",
+  Illustrations: "effects",
+  动效: "effects",
+  // 注意：meta 的分类值是 label（含中文），与 categories[].id 混用——见文件头注记
+};
+
+/**
+ * 组件 → 文档 URL。
+ * 未收录分类回落到站点组件总览（不再按 slug 拼 URL：slug 没有独立页面）。
+ */
+function docUrlOf(c) {
+  const page = DOC_PAGE_BY_CATEGORY[c.category] ?? "";
+  return `https://hellotombruce.github.io/vuagent/components/${page}`;
+}
+
 let full = header;
 let short = header;
 
@@ -36,7 +65,7 @@ for (const cat of CATEGORIES) {
   short += `\n## ${cat}\n\n`;
   full += `\n## ${cat}\n\n`;
   for (const c of list) {
-    short += `- [${c.title}](https://hellotombruce.github.io/vuagent/components/${c.slug}): ${c.desc}（${c.components.join(" / ")}）\n`;
+    short += `- [${c.title}](${docUrlOf(c)}): ${c.desc}（${c.components.join(" / ")}）\n`;
     full += `### ${c.title}\n\n${c.desc}\n\n组件：${c.components.join("、")}\n\n| Prop / 事件 | 类型 | 默认 | 说明 |\n|---|---|---|---|\n`;
     for (const p of c.props) {
       full += `| \`${p.name}\` | \`${p.type}\` | ${p.default} | ${p.desc} |\n`;

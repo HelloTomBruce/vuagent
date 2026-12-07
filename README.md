@@ -52,7 +52,7 @@ AI agent 产品缺的不是又一个聊天壳，而是完整的**运行时操作
 |---|---|---|
 | [@vuagent/protocol](./packages/protocol/README.md) | 契约层 | TypeBox Schema 单一事实来源：18 事件流、11 个 ui_* 工具 Schema（含 ui_form 表单）、交互契约（回传信封 submit/cancel/patch + 组件交互分级声明 L0–L3）、组件四态生命周期；schema 单向推导类型，杜绝双事实来源漂移 |
 | [@vuagent/server](./packages/server/README.md) | 执行层 | 自研 Agent Harness：执行与 HTTP 连接解耦（断线重连/多端订阅）、权限交集 + deny-wins 审批、token 口径上下文压缩、诚实崩溃恢复、供应商 1:N 模型分层 |
-| [@vuagent/ui](./packages/ui/README.md) | 界面层 | 88 个组件 + Agent Runtime 子系统（流式状态机 / 渲染分发器 / 交互信封回传），npm 整包与 shadcn-vue 单文件拷贝双通道分发 |
+| [@vuagent/ui](./packages/ui/README.md) | 界面层 | 90 个组件 + Agent Runtime 子系统（流式状态机 / 渲染分发器 / 交互信封回传），npm 整包与 shadcn-vue 单文件拷贝双通道分发 |
 
 **一次对话的数据流**：宿主应用经 ui 的流式状态机发起请求 → server 的 ReAct 循环驱动模型与工具，执行过程以 `HarnessStreamEvent`（18 事件）经 SSE 推送 → ui 的渲染分发器把事件收敛为「文本块 + 组件块」混排流渐进渲染；高风险工具挂起等待审批，L2 交互家族（表单 / 选项拍板 / 向导 / 表格）与协作计划（ui_agent_plan `collaborative`）挂起等待人工输入（挂起卡按真实组件落库，刷新/恢复后原样续作），用户的决策与值以统一交互信封（`submit` / `cancel` / `patch`）经 `/api/action` 回传唤醒执行链路。链路上的每一个字段都出自 protocol——三端永远对着同一份 Schema 说话。
 
@@ -68,13 +68,13 @@ AI agent 产品缺的不是又一个聊天壳，而是完整的**运行时操作
 | 分类 | 一句话 | 代表组件 |
 |---|---|---|
 | [Agent-Ops](https://hellotombruce.github.io/vuagent/components/trajectory) | 轨迹 / 上下文审视 / 计划 / 审批 / 表单 / 收件箱 / 代码变更 | VaTrajectory · VaContextView · VaContextWindow · VaAgentPlan · VaApprovalCard · VaForm · VaCodeDiff |
-| [Chat](https://hellotombruce.github.io/vuagent/components/agent-chat) | 对话页骨架 / 输入 / 会话管理 / 流式回答 / 轮次跳转轨 | VaAgentChat · VaComposer · VaSessionTree · VaStreamAnswer · VaTurnRail |
-| [基础](https://hellotombruce.github.io/vuagent/components/button) | 按钮 / 分段控件 / 全局通知 / 骨架 / 命令面板 | VaButton · VaSegmentedControl · VaToaster · VaCommandMenu |
+| [Chat](https://hellotombruce.github.io/vuagent/components/agent-chat) | 一站式对话挂载点 / 输入 / 会话管理 / 流式回答 / 轮次跳转轨 | VaAgentChat · VaComposer · VaSessionTree · VaStreamAnswer · VaTurnRail |
+| [基础](https://hellotombruce.github.io/vuagent/components/button) | 按钮 / 分段控件 / 全局通知 / 骨架 / 命令面板 / 滚动跟随容器 | VaButton · VaSegmentedControl · VaToaster · VaCommandMenu · VaScrollFollow |
 | [动效](https://hellotombruce.github.io/vuagent/components/text-reveal) | 入场 / 背景 / 3D 倾斜 / 模糊过渡 | VaTextReveal · VaGridBackground · VaTiltCard |
 | [表单](https://hellotombruce.github.io/vuagent/components/stepper-form) | 分步表单 / 引导清单 / 日期范围 / 集成配置 | VaStepperForm · VaSetupGuide · VaDateRangePicker |
 | [反馈](https://hellotombruce.github.io/vuagent/components/notification-stack) | 建议卡 / 通知中心 / 反应条 | VaSmartRecommendation · VaNotificationStack |
 | [图表](https://hellotombruce.github.io/vuagent/components/kpi-chart) | 零依赖手写 SVG 指标 / 分布 / 实验 / 引用回答 | VaKpiChart · VaBreakdownChart · VaAiAnswer |
-| [Screens](https://hellotombruce.github.io/vuagent/components/app-shell) | 页面级骨架：外壳 / 对话页 / 运行页 / 引导页 | VaAppShell · VaAgentRun · VaOnboarding |
+| [Screens](https://hellotombruce.github.io/vuagent/components/app-shell) | 页面级骨架：外壳 / 对话页 / 消息流 / 运行页 / 引导页 | VaAppShell · VaAgentChat · VaMessageStream · VaAgentRun · VaOnboarding |
 | [Blocks](https://hellotombruce.github.io/vuagent/components/task-board) | 组合块：任务看板 / 定价卡 / AI 工作区 | VaTaskBoard · VaPricingPlans |
 | [Illustrations](https://hellotombruce.github.io/vuagent/components/illustrations) | 纯装饰插画：语音球 / 团队环 / 模型轮盘 | VaVoiceOrb · VaAgentTeam · VaModelWheel |
 

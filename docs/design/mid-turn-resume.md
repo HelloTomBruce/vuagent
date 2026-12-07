@@ -65,4 +65,4 @@ HITL 挂起协程是进程内 Promise（TASK-100 的 Redis 外置只持久化**�
 1. ✅ SSE 协议加 `resumed` 归因字段（turn_start.resumed / resumedCheckpointId：protocol stream-schema + ui vendored 同步 + check-protocol-sync 卡口 + ui runtime `resumedFromCheckpointId` 数据面）；
 2. ✅ 声明式副作用豁免清单落地（`resumeSideEffectFreeTools`：豁免工具的重发调用命中快照 (name, args) 时回放原值不重发执行器——`toolReplayKey` 规范化键口径两端共用；缺省空 = 全部真实重发 + 诚实续跑注释注入上下文）；
 3. ✅ /api/chat 路由暴露 resume 参数（费用面确认交互随宿主编排——v0.14 拍板仅 API + 文档，console 一键续跑按钮待真实使用反馈）；
-4. ⏳ 真实端点验收挂 docs/verification.md（并入 TASK-053 遗留清单——kill -9 → 重启 → 续跑 → ops 台账 + 徽标，待执行）。
+4. ⏳ 真实端点验收（TASK-053 遗留清单；清单文件已随该轮归档删除——kill -9 → 重启 → 续跑 → ops 台账 + 徽标，待执行）。

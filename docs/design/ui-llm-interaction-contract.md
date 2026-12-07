@@ -216,7 +216,7 @@ export const FormToolSchema = Type.Object(
 
 ## 落地记录
 
-**0.9.0 L2 组件家族（docs/design/v0.9-plan.md §4，W3）**：契约与派生器收口于
+**0.9.0 L2 组件家族（W3）**：契约与派生器收口于
 `protocol/src/l2-components.ts`（ui_option_picker / ui_wizard / ui_data_table），
 vendored 副本 `ui/src/runtime/l2-result-schema.ts` 经 check-protocol-sync 函数级锁死；
 server 工具声明语义与 ui_form 完全同构（「L2 挂起≠审批」、resultSchema 一律派生、

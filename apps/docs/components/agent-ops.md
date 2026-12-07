@@ -533,7 +533,7 @@ function handleCtxvLocateTurn(turnIndex: number) {
 
 ## 1. VaApprovalCard — 人机协同审批门
 
-当 Agent 触发高风险工具（如执行 Shell、写文件、线上退款）时，通过挂起协程向前端下发审批卡片。支持倒计时熔断、风险等级标识、快捷键提示与审批结果回执。
+当 Agent 触发高风险工具（如执行 Shell、写文件、线上退款）时，通过挂起协程向前端下发审批卡片。支持倒计时熔断、风险等级标识、快捷键提示与审批结果回执；终态含 `approved / denied / cancelled`（用户主动放弃是一等终态——呈现「已放弃」而非混为「已拒绝」）。
 
 ### 交互效果预览
 
@@ -697,6 +697,8 @@ const steps = ref([
 ## 6. VaTerminalLog — 终端控制台日志
 
 展示 Agent 执行 Shell 命令或构建过程中的标准输出流，支持命令高亮、错误染色与成功标识。
+
+滚动行为与消息流同源（内部为 [`VaScrollFollow`](/components/overlays#_20-vascrollfollow-—-滚动跟随容器)）：`autoScroll` 开启时新行到达自动贴底，用户上翻后暂停，滚回底部恢复；`maxHeight` 设定后内容区滚动，终端输出用平滑滚动（尊重 `prefers-reduced-motion`）。
 
 ### 交互效果预览
 

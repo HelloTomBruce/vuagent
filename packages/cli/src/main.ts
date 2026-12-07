@@ -2,7 +2,7 @@
 /**
  * vuagent —— 一条命令起「harness 服务 + console」（0.7.0 M1）。
  *
- * 启动时序（确定性，docs/design/cli-data-dir-architecture.md §3.1）：
+ * 启动时序（确定性，0.7.0 数据目录规范 §3.1）：
  *   解析参数 → resolveDataPaths → ensureDataDirs → 抢单实例锁 →（端口预检）→
  *   createHarnessServer（显式 dbPath + console 托管）→ 监听 → 打印横幅 → 挂信号。
  *   退出路径先关库后删锁；锁冲突退出码 3，其余错误 1。

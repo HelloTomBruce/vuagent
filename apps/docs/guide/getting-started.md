@@ -69,24 +69,28 @@ app.mount("#app");
 <script setup lang="ts">
 import { ref } from "vue";
 import { VaAgentChat } from "@vuagent/ui";
+import type { HarnessStreamEvent } from "@vuagent/ui";
 
 // 连接的后端 Harness 服务地址（官方 server 或自定义后端）
 const apiBaseUrl = "http://localhost:6880";
 const currentSessionId = ref("session_demo_01");
 
-function handleMessageSent(content: string) {
-  console.log("用户发送消息:", content);
+// 运行时事件透传（宿主联动/遥测的唯一挂钩：turn_start/usage/suspended/…）
+function onAgentEvent(event: HarnessStreamEvent) {
+  if (event.type === "usage") console.log("token 用量:", event.totalTokens);
 }
 </script>
 
 <template>
   <div class="agent-page-container">
+    <!-- v2：composer（发送/停止/附件）内建，渲染零处理；
+         遥测经 @event 透传，领域动作另有 @suspension / @turn-end / @error -->
     <VaAgentChat
       :api-base-url="apiBaseUrl"
       :session-id="currentSessionId"
       title="业务智能助手"
       placeholder="输入需求，例如：查询今日待审核退款单..."
-      @send="handleMessageSent"
+      @event="onAgentEvent"
     />
   </div>
 </template>
@@ -123,8 +127,8 @@ const emit = defineEmits(["update:visible"]);
 const inputPrompt = ref("");
 
 // 初始化流式状态机（消费 server 直发的 HarnessStreamEvent 词表：
-// 文本/思考链/卡片生命周期/HITL 挂起面全部内建）
-const { messages, isStreaming, suspensions, sendMessage, submitAction } = useAgentChat({
+// 文本/思考链/卡片生命周期全部内建；HITL 挂起自动物化为组件块，走 registry 渲染）
+const { messages, isStreaming, sendMessage, submitAction } = useAgentChat({
   apiBaseUrl: "http://localhost:6880",
   sessionId: "copilot_drawer_session",
   onError: (err) => {
@@ -144,16 +148,6 @@ async function handleSend() {
   });
 }
 
-// HITL 回传：审批（L1）/ 表单（L2）统一走交互信封
-async function decide(actionId: string, approved: boolean) {
-  await submitAction(actionId, {
-    kind: "submit",
-    values: { approved, reason: approved ? "确认放行" : "已驳回" },
-  });
-}
-async function cancelForm(actionId: string) {
-  await submitAction(actionId, { kind: "cancel", reason: "放弃填写" });
-}
 </script>
 
 <template>
@@ -185,29 +179,11 @@ async function cancelForm(actionId: string) {
               :args="block.args"
               :status="block.status"
               :result="block.result"
-              api-base-url="http://localhost:6880"
+              :on-submit-action="(payload) => submitAction(block.toolCallId, payload)"
             />
           </template>
         </div>
       </div>
-    </div>
-
-    <!-- 3. HITL 挂起面（suspended/resumed）：按 runtime 归类的 kind 分轨渲染——
-         approval（审批闸）/ form（表单，L2）/ collab（协作，L3）。
-         kind 由 runtime 按 agent registry 的交互声明归一，宿主无需自行按 toolName 猜 -->
-    <div v-if="suspensions.length" class="suspensions">
-      <VaApprovalCard
-        v-for="s in suspensions.filter(x => x.kind === 'approval')"
-        :key="s.actionId"
-        :title="`高危操作审批：${s.toolName}`"
-        :detail="JSON.stringify(s.args, null, 2)"
-        risk="high"
-        :decided="s.status === 'submitted' || s.status === 'approved' ? 'approved' : s.status === 'denied' ? 'denied' : undefined"
-        @approve="decide(s.actionId, true)"
-        @deny="decide(s.actionId, false)"
-      />
-      <!-- 表单/协作挂起：s.kind === 'form' 渲染表单卡（VaForm + formFieldErrors 回填）；
-           s.kind === 'collab' 渲染协作计划卡（确认/放弃走 submitAction 信封），此处从略 -->
     </div>
 
     <!-- 底部输入框 -->
@@ -270,7 +246,43 @@ async function cancelForm(actionId: string) {
 
 ---
 
-## 3. 连接后端 Harness
+## 3. 能力可见性与排障：谁决定了「agent 能用什么、前端渲染什么」
+
+工具与组件的可见性由**四层各自正交的机制**决定（①决定存在 → ②决定可用 → ③决定本轮可用 → ④决定呈现与可交互），排障时按层排查：
+
+| 层 | 机制 | 语义 | 排障信号 |
+|---|---|---|---|
+| ① bootstrap 裁剪 | `createHarnessServer({ builtInTools: { include / exclude } })` | 部署形态决定「存在」：裁掉的内置工具不进 registry / 系统提示词工具目录 / `/api/tools`，模型词汇表中不存在 | 启动日志打印已裁剪清单；运行期 `PATCH /api/tools/:name` 对其 **404**（换形需重启） |
+| ② 运行期启停 | `PATCH /api/tools/:name` + console 工具页 | 注册但禁用（可见、可随时恢复） | `/api/tools` 可见但 `enabled=false` |
+| ③ 请求级约束 | `AgentTurnRequest.allowedTools / disabledTools` | 仅本轮生效的交集 / 并集 | 该轮事件流中无对应 `tool_call` |
+| ④ 前端渲染策略 | `VaAgentChat` 的 `components.allow / deny` + `features.*` | 决定「呈现与可交互」（历史恢复块同样受闸） | 块渲染为降级卡（fallback）或整块不渲染（hidden） |
+
+### 内置组件接入策略（per-instance）
+
+`VaAgentChat` / `VaMessageStream` 支持实例级渲染闸——策略属于配置，不动全局注册表，同页多实例可各有策略：
+
+```vue
+<VaAgentChat
+  :components="{ deny: ['ui_code_diff', 'ui_task_board'], onBlocked: 'fallback' }"
+  :features="{ thought: true }"
+/>
+```
+
+- `allow` / `deny` 二选一（同给以 deny 优先），缺省全量；
+- 被排除组件的**渲染与交互同步拦截**（v0.14 修复后 `deny` 真正生效：此前仅闭锁提交、卡片仍完整渲染）；
+- `onBlocked` 两形态：`"fallback"`（缺省，降级卡信息可见，可诊断）/ `"hidden"`（整块不渲染）；
+- **HITL 出口豁免**：`ui_approval_card` / `ui_form` 等 L1/L2 内建交互卡不受 allow/deny 影响——它们是挂起的唯一人工出口，被隐藏会让挂起悬挂直到服务端超时；
+- `ui_terminal_log` 是直发卡**事件**（由 console 数据域渲染），**不是** registry 组件名，不参与 `components.deny`；写进去不会报错，但也不会有任何效果。
+
+> 若你希望用户对挂起有额外感知（通知/埋点），监听 `@suspension` 即可，渲染已内建：
+>
+> ```vue
+> <VaAgentChat @suspension="(s) => notify(`挂起：${s.toolName}`)" />
+> ```
+
+---
+
+## 4. 连接后端 Harness
 
 `VaAgentChat` 和 `useAgentChat` 均需要指定 `apiBaseUrl`。你有两个选择：
 1. **使用官方成熟的 `@vuagent/server`**：参考 [官方 Harness Server 指南](/server/overview)，本地一键拉起或 Docker 部署；
@@ -278,7 +290,7 @@ async function cancelForm(actionId: string) {
 
 ---
 
-## 4. 下一步：接入业务特有能力
+## 5. 下一步：接入业务特有能力
 
 仅仅展示普通的对话还只是起点。AI Agent 真正的生产力在于**结合业务系统的特定工具与页面**。
 请继续阅读：

@@ -105,6 +105,28 @@ propAdapter: (rawArgs, ctx) => {
 - **本地预校验**：`useAgentChat.submitAction` 在组件声明了 `resultSchema` / `deriveResultSchema` 时，提交前先按最简 JSON Schema 子集本地校验；失败抛 `UIActionLocalValidationError`，**不发请求、不做乐观更新**；通过则自动补记 `meta.clientValidated: true`。**权威校验永远在 server 边界**。
 - **422 重填闭环**：server 校验失败返回 422 + `fieldErrors`，经 `form-errors` 响应式通道回填组件 prop，用户修正后重提（已填值保留）。参考 [VaForm 组件文档](/components/agent-ops)。
 
+### L0 卡驱动下一轮：`ctx.ask`
+
+L0 纯展示卡也能成为对话入口——`propAdapter` 的 `ctx.ask(prompt)` 会以宿主身份发起下一轮（等价于用户在输入框发送）。这是「图表点一下 → 让 agent 深挖」这类交互的零接线做法：
+
+```ts
+registerAgentComponent("ui_funnel_chart", {
+  component: FunnelChart,
+  propAdapter: (rawArgs, ctx) => ({
+    ...sanitizeProps(rawArgs),
+    // 点击某一段 → 让模型继续分析（宿主无需自己持有 runtime）
+    onSegmentClick: (segment: string) =>
+      ctx.ask?.(`请分析漏斗中「${segment}」环节的转化流失原因，并给出改进建议`),
+  }),
+});
+```
+
+语义与约束：
+
+- `ask` 与 `onSubmitAction` 同源同闸：非 `executing` 态不拦截（它是发起新请求，不是提交本次挂起），但**被实例策略闸拦截的卡片拿不到 `ask`**（`undefined`）；
+- **流式中调用不会丢**：意图进入单槽队列（最新优先），轮末自动下发，并向宿主 emit `ask-queued`（可据此提示「稍后发送」）；
+- 宿主侧逃生舱：`VaAgentChat` 的 `expose.ask` / `useAgentChat().sendMessage`，以及 `@event` 事件流。
+
 ---
 
 ## 服务端侧：把交互能力接到工具定义上

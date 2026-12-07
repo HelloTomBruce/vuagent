@@ -2,7 +2,7 @@
 
 > 状态：草案（待评审）
 > 关联：专题一 08「智能体评测体系与分层验证」、专题五 5.5「Prompt 回归评估体系」；首轮对照反思确认的 P0 级缺口
-> 性质：总纲规划（评审通过后再出 P0 详细设计，对齐 retrieval-augmentation 两段式流程）
+> 性质：总纲规划（评审通过后再出 P0 详细设计，对齐 retrieval 增强的两段式流程（总纲 → P0 详细设计））
 
 ---
 
@@ -176,4 +176,4 @@ pnpm eval --suite core.yaml --gate            # 对比基线：完成率下降 /
 
 - 专题一 08「智能体评测体系与分层验证」、专题五 5.5「PaC 与回归评估」（`/Users/zhangbei/code/prd/agent/modules/`）
 - vuagent 现有资产衔接：`MockDriver` / `TelemetryLedger` / `deliverableAssertion` / `ActionHub` / 三维预算
-- 前置规划：`docs/design/retrieval-augmentation.md`（同段式：总纲 → P0 详细设计 → 拆任务）
+- 前置规划：同段式节奏（总纲 → P0 详细设计 → 拆任务）

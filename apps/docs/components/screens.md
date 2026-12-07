@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { ref, computed } from "vue";
+import { ref, computed, onMounted } from "vue";
 import {
   VaAgentChat,
-  VaComposer,
+  VaMessageStream,
   VaAgentRun,
   VaAgentPlan,
   VaToolCallCard,
@@ -18,74 +18,63 @@ import {
   VaAIWorkspace,
 } from "@vuagent/ui";
 
-/* ---------- 1. VaAgentChat：线上故障排查对话 ---------- */
-interface ChatMsg {
-  id: string;
-  role: "user" | "agent";
-  text: string;
-  createdAt?: number;
-  tools?: string[];
-}
-interface ChatModelOption {
-  id: string;
-  label: string;
-  meta?: string;
-  provider?: string;
-}
+/* ---------- 1. VaAgentChat：一站式对话挂载点（v2 内联 runtime） ---------- */
+const agentChatComp = ref<{
+  chat: { playMockEvents: (events: unknown[], intervalMs?: number) => Promise<void> };
+} | null>(null);
 
-const chatMessages = ref<ChatMsg[]>([
+/* ---------- 2. VaMessageStream：消息流渲染面 ---------- */
+const streamMessages = ref([
   {
-    id: "m1",
+    id: "msg-u1",
     role: "user",
-    text: "生产环境 /api/orders 查询接口今天下午开始大面积超时，帮我定位一下原因。",
-    createdAt: Date.now() - 14 * 60_000,
-  },
-  {
-    id: "m2",
-    role: "agent",
-    text: "收到。我先拉取该接口最近 1 小时的网关监控指标与数据库慢查询日志，再结合连接池配置做归因分析。",
-    createdAt: Date.now() - 13 * 60_000,
-    tools: ["gateway.metrics", "db.slow_query"],
-  },
-  {
-    id: "m3",
-    role: "user",
-    text: "好，顺便确认一下是不是昨晚 v2.3.1 的发布引入的。",
-    createdAt: Date.now() - 11 * 60_000,
-  },
-  {
-    id: "m4",
-    role: "agent",
-    text: "对比发布前后数据：订单查询 SQL 新增了按 buyer_id 的二级索引回表，慢查询占比从 0.8% 升至 23%；同时连接池 maxOpen 从 80 被改成 40，高峰期排队直接打满超时。建议先回滚连接池配置，再补一条覆盖索引，我可以直接生成修复 PR。",
+    content: "生产环境 /api/orders 查询接口今天下午开始大面积超时，帮我定位一下原因。",
     createdAt: Date.now() - 9 * 60_000,
-    tools: ["log.diff", "code.search"],
   },
   {
-    id: "m5",
+    id: "msg-a1",
+    role: "assistant",
+    createdAt: Date.now() - 8 * 60_000,
+    blocks: [
+      {
+        id: "blk-t1",
+        kind: "thought",
+        content: "先拉该接口最近 1 小时网关监控与慢查询日志，对比昨晚 v2.3.1 发布前后的数据做归因。",
+      },
+      {
+        id: "blk-x1",
+        kind: "text",
+        content:
+          "**归因结论**：发布引入了按 `buyer_id` 的二级索引回表，慢查询占比 0.8% → 23%；连接池 `maxOpen` 同时被改为 40，高峰期排队直接打满超时。\n\n建议先回滚连接池配置，再补一条覆盖索引。",
+      },
+    ],
+  },
+  {
+    id: "msg-u2",
     role: "user",
-    text: "可以，先出修复方案。",
+    content: "可以，先出修复方案。",
     createdAt: Date.now() - 2 * 60_000,
   },
 ]);
-const chatThinking = ref(true);
-const composerText = ref("");
 
-const chatModels = ref<ChatModelOption[]>([
-  { id: "deepseek-v3", label: "DeepSeek V3", meta: "通用对话 · 默认", provider: "DEEPSEEK" },
-  { id: "deepseek-r1", label: "DeepSeek R1", meta: "深度推理", provider: "DEEPSEEK" },
-]);
+onMounted(async () => {
+  await agentChatComp.value?.chat.playMockEvents(
+    [
+      { type: "turn_start", turnId: "docs-1", startedAt: Date.now() },
+      { type: "thought_delta", delta: "对比发布前后的网关指标与慢查询日志，定位 /api/orders 超时根因…" },
+      {
+        type: "text_delta",
+        messageId: "m1",
+        delta:
+          "**归因结论**：v2.3.1 引入的 `buyer_id` 二级索引回表使慢查询占比 0.8% → 23%，叠加连接池 `maxOpen` 80→40 高峰排队打满。\n\n建议先回滚连接池配置，再补覆盖索引，我可以直接生成修复 PR。",
+      },
+      { type: "turn_end", stepCount: 2, durationMs: 1200 },
+    ],
+    40,
+  );
+});
 
-function sendChat(text: string) {
-  chatMessages.value.push({
-    id: `m-${chatMessages.value.length + 1}`,
-    role: "user",
-    text,
-    createdAt: Date.now(),
-  });
-  composerText.value = "";
-}
-
-/* ---------- 2. VaAgentRun：故障自愈运行视图 ---------- */
+/* ---------- 3. VaAgentRun：故障自愈运行视图 ---------- */
 interface RunStep {
   id: string;
   title: string;
@@ -390,37 +379,51 @@ const wsPreviews: Record<string, string> = {
 
 ---
 
-## 1. VaAgentChat — 完整对话界面
+## 1. VaAgentChat — 一站式对话挂载点
 
-对话页骨架：消息流（用户 / agent 气泡 + 工具调用 chips）、思考态三点动效与贴底自动滚动。通过 `#composer` 插槽接入 `VaComposer`，即可得到一个可直接输入、发送的完整对话产品页。
+**v2（内联 runtime）**：宿主注册组件/工具后挂载本组件即可——流式正文、思考链、工具卡片与 HITL 审批表单（registry 查表 + 信封回传）、会话切换（`session-id` 响应式变更）、钉底跟随全部内建，**渲染零处理**。`composerless` 进入纯展示态（下方演示）；「特殊调整」只剩三个合法入口：注册表覆盖 / tokens + slots / `components` + `features` 策略。
 
 ### 交互效果预览
 
 <div class="demo-preview vp-raw">
-  <div class="demo-title">Agent 正在生成修复方案（思考态三点 + 工具 chips，底部输入框可直接发送）</div>
+  <div class="demo-title">思考链 + 流式正文自动渲染（playMockEvents 驱动，零宿主接线）</div>
   <VaAgentChat
+    ref="agentChatComp"
     title="运维诊断助手 · order-service 生产群"
-    :messages="chatMessages"
-    :thinking="chatThinking"
-    thinking-label="正在生成修复方案…"
+    greeting="你好，把告警或现象描述发给我，我来定位。"
     :max-height="420"
-  >
-    <template #composer>
-      <VaComposer
-        v-model:text="composerText"
-        placeholder="描述你的问题，或直接粘贴告警日志…"
-        attachable
-        :models="chatModels"
-        :max-height="160"
-        @send="sendChat"
-      />
-    </template>
-  </VaAgentChat>
+    composerless
+  />
+</div>
+
+## 2. VaMessageStream — 消息流渲染面（插槽化扩展）
+
+块模型进 → 完整消息流出：用户气泡 / 思考折叠框 / markdown 正文 / 组件块 / 流式指示器 / 中止徽标 / 钉底跟随。**不含 runtime 与输入区**——一站式场景用 `VaAgentChat`；自建数据域宿主（console 等）按同形视图模型喂入 `messages`，并经**插槽化扩展面**注入领域 chrome（console 全量采用）：
+
+| 插槽 / API | 用途 |
+|---|---|
+| `#user-bubble="{ message }"` | 覆盖用户气泡（附件回显、头像） |
+| `#thought="{ message, thought, expanded, streaming, updateExpanded }"` | 覆盖思考框（富模式：摘要条/耗时/工具数；完全接管出现与否） |
+| `#component="{ block, isStreaming }"` | 覆盖组件块渲染（**宿主全权接管**：绕过 registry 查表与策略闸） |
+| `#actions="{ message, text, isStreaming }"` | 消息尾部操作区（复制/重发/反馈等） |
+| `#abort-badge` / `#streaming-indicator` | 覆盖中止徽标 / 流式指示器 |
+| `messageAttrs` / `data-turn-id` | 行级动态属性（渲染预算类等） / 轮锚点原生渲染 |
+| expose `scrollToBottom / streamEl / isPinned` | 钉底跟随 / 容器引用（跳转轨定位）/ 钉底状态 |
+
+滚动容器由内部 [`VaScrollFollow`](/components/overlays#_20-vascrollfollow-—-滚动跟随容器) 承担：贴底跟随、用户上翻暂停（以 `wheel/touchmove/keydown` 为权威意图）、回底收敛都在容器内，组件只把 `scrollToBottom / isPinned / streamEl` 委托出去——宿主无需自己接线滚动。
+
+缺省（零插槽）= 基础行为，`VaAgentChat` 同路零影响。
+
+### 交互效果预览
+
+<div class="demo-preview vp-raw">
+  <div class="demo-title">块模型消息直接喂入（thought / text；插槽见上表）</div>
+  <VaMessageStream :messages="streamMessages" :max-height="380" />
 </div>
 
 ---
 
-## 2. VaAgentRun — Agent 运行视图
+## 3. VaAgentRun — Agent 运行视图
 
 运行页骨架：头部（状态徽章 + 耗时 + 操作区插槽）+ 三栏布局（计划 | 执行流 | 上下文），窄屏自动降栏。三栏内容全部由插槽注入，可自由组合 Agent-Ops 组件，拼出真实的运行控制台。
 
@@ -470,7 +473,7 @@ const wsPreviews: Record<string, string> = {
 
 ---
 
-## 3. VaAppShell — 应用外壳布局
+## 4. VaAppShell — 应用外壳布局
 
 应用外壳：品牌侧栏 + 导航（徽标 / 禁用项）+ 顶栏与主区插槽，导航项哨兵受控，侧栏支持折叠成 64px 图标列，窄屏自动抽屉化（scrim + 汉堡按钮）。适合作为整个业务系统的最外层容器。
 
@@ -523,7 +526,7 @@ const wsPreviews: Record<string, string> = {
 
 ---
 
-## 4. VaOnboarding — 新手引导
+## 5. VaOnboarding — 新手引导
 
 上手引导页：居中 hero（品牌徽标 + 大标题 + 主 / 次 CTA）+ 步骤区插槽。步骤区放 `VaSetupGuide` 接入清单即可，用户逐步完成后 CTA 侧的引导流程一目了然。
 
@@ -556,7 +559,7 @@ const wsPreviews: Record<string, string> = {
 
 ---
 
-## 5. VaSettingsBilling — 设置与账单
+## 6. VaSettingsBilling — 设置与账单
 
 设置 / 账单页：左侧设置导航（哨兵受控）+ 用量插槽 + 套餐卡网格。套餐卡自带「当前 / 推荐」徽标与特性清单，点击即回调 `choosePlan`，升级降级流程一次成型。
 
@@ -591,7 +594,7 @@ const wsPreviews: Record<string, string> = {
 
 ---
 
-## 6. VaTaskBoard — 任务看板
+## 7. VaTaskBoard — 任务看板
 
 任务看板：列 × 卡片矩阵，卡片自带优先级色点、负责人首字母与角标 meta，列头计数自动统计，点击卡片选中并回调 `open`，适合作为项目管理或任务分发场景的核心区块。
 
@@ -609,7 +612,7 @@ const wsPreviews: Record<string, string> = {
 
 ---
 
-## 7. VaPricingPlans + VaAIWorkspace — 定价方案与 AI 工作区
+## 8. VaPricingPlans + VaAIWorkspace — 定价方案与 AI 工作区
 
 Blocks 两件套：`VaPricingPlans` 定价卡组（推荐 / 当前态 + 特性清单 + CTA），适合 marketing 页与升级弹窗；`VaAIWorkspace` 文件栏 + 预览区双栏工作块（M / A / D 徽标、选中联动、作用域插槽传当前文件），适合代码评审与变更预览场景。
 
