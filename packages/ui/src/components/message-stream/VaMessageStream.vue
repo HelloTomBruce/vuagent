@@ -17,7 +17,7 @@
  * - `#abort-badge` / `#streaming-indicator`：覆盖默认徽标/指示器
  * 行锚点：每条消息行根节点原生渲染 `data-turn-id = message.id`（跳转轨/测试锚点契约）。
  */
-import { computed, reactive, ref, useTemplateRef, watch } from "vue";
+import { computed, reactive, ref, watch } from "vue";
 import VaAgentRenderer from "../../runtime/VaAgentRenderer.vue";
 import { getAgentComponent } from "../../runtime/registry.js";
 import { VaScrollFollow } from "../scroll-follow/index.js";
@@ -62,12 +62,16 @@ const slots = defineSlots<{
 
 const thoughtExpanded = reactive<Record<string, boolean>>({});
 
-/** 滚动跟随容器（钉底状态机与事件绑定都在容器内，见 VaScrollFollow） */
-const followRef = useTemplateRef<{
+/** 滚动跟随容器（钉底状态机与事件绑定都在容器内，见 VaScrollFollow；用函数 ref 避免 .d.ts 泄露子组件 GlobalComponents） */
+interface FollowHandle {
   scrollToBottom: (options?: { force?: boolean }) => void;
   isPinned: boolean;
   el: HTMLElement | null;
-}>("follow");
+}
+const followRef = ref<FollowHandle | null>(null);
+function setFollowRef(inst: unknown) {
+  followRef.value = (inst as FollowHandle | null) ?? null;
+}
 
 /**
  * 钉底跟随的重渲染锚（v0.14 修复）：
@@ -179,7 +183,7 @@ defineExpose({
 </script>
 
 <template>
-  <VaScrollFollow ref="follow" class="va-chat__stream" :threshold="40" :max-height="props.maxHeight">
+  <VaScrollFollow :ref="setFollowRef" class="va-chat__stream" :threshold="40" :max-height="props.maxHeight">
     <slot v-if="isEmpty" name="empty">
       <p class="va-chat__empty va-fade-in">{{ props.placeholder }}</p>
     </slot>

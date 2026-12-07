@@ -10,8 +10,9 @@ export function useStreamAnswer(
   const playing = ref(false);
   let timer: number | undefined;
 
-  const text = computed(() => props.source.slice(0, shown.value));
-  const done = computed(() => shown.value >= props.source.length);
+  const fullText = computed(() => props.source ?? props.content ?? "");
+  const text = computed(() => fullText.value.slice(0, shown.value));
+  const done = computed(() => shown.value >= fullText.value.length);
 
   function stop() {
     if (timer !== undefined) {
@@ -25,13 +26,13 @@ export function useStreamAnswer(
     stop();
     if (typeof window === "undefined") return;
     if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
-      shown.value = props.source.length;
+      shown.value = fullText.value.length;
       return;
     }
     playing.value = true;
     timer = window.setInterval(() => {
-      shown.value = Math.min(props.source.length, shown.value + Math.max(1, props.chunk ?? 2));
-      if (shown.value >= props.source.length) {
+      shown.value = Math.min(fullText.value.length, shown.value + Math.max(1, props.chunk ?? 2));
+      if (shown.value >= fullText.value.length) {
         stop();
         emit.complete();
       }
@@ -44,16 +45,16 @@ export function useStreamAnswer(
   }
 
   watch(
-    () => props.source,
+    fullText,
     () => {
-      // source 替换（如重新生成）→ 从头播放
+      // source/content 替换（如重新生成）→ 从头播放
       shown.value = 0;
       if (props.autoPlay) play();
     },
   );
 
   if (props.autoPlay) play();
-  else shown.value = props.source.length;
+  else shown.value = fullText.value.length;
 
   onBeforeUnmount(stop);
 
