@@ -62,7 +62,13 @@ const validColumns = computed(() =>
   )
 );
 
-const rows = ref<Row[]>(props.rows.map((r) => ({ ...r })));
+let rowSeq = 0;
+interface KeyedRow {
+  id: number;
+  data: Row;
+  justAdded?: boolean;
+}
+const rows = ref<KeyedRow[]>(props.rows.map((r) => ({ id: ++rowSeq, data: { ...r } })));
 
 const canSubmit = computed(() => !props.disabled && rows.value.length >= props.minRows);
 
@@ -70,12 +76,16 @@ function addRow() {
   if (props.disabled || rows.value.length >= props.maxRows) return;
   const row: Row = {};
   for (const col of validColumns.value) row[col.key] = col.type === "boolean" ? false : "";
-  rows.value.push(row);
+  rows.value.push({ id: ++rowSeq, data: row, justAdded: true });
 }
 
 function removeRow(idx: number) {
   if (props.disabled) return;
   rows.value.splice(idx, 1);
+}
+
+function submitRows() {
+  emit("submit", rows.value.map((entry) => ({ ...entry.data })));
 }
 
 </script>
@@ -99,7 +109,13 @@ function removeRow(idx: number) {
           </tr>
         </thead>
         <tbody>
-          <tr v-for="(row, idx) in rows" :key="idx">
+          <tr
+            v-for="(entry, idx) in rows"
+            :key="entry.id"
+            class="va-data-table__row"
+            :class="{ 'va-data-table__row--enter': entry.justAdded }"
+            @animationend="entry.justAdded = false"
+          >
             <td v-for="col in validColumns" :key="col.key">
               <!-- select 列走组合库 VaSelect（对齐 VaForm TASK-092 方案 A：可搜索弹层与
                    全库交互一致）；「—」空值由 placeholder 表达，空串值仍可回传触发 422 -->
@@ -107,21 +123,21 @@ function removeRow(idx: number) {
                 v-if="col.type === 'select'"
                 class="va-data-table__cell-select"
                 size="sm"
-                :model-value="(row[col.key] as string) || ''"
+                :model-value="(entry.data[col.key] as string) || ''"
                 :options="(col.options || []).map((o) => ({ value: o.value, label: o.label }))"
                 :disabled="disabled"
                 :placeholder="'—'"
-                @update:model-value="(v) => (row[col.key] = typeof v === 'string' ? v : v[0])"
+                @update:model-value="(v) => (entry.data[col.key] = typeof v === 'string' ? v : v[0])"
               />
               <input
                 v-else-if="col.type === 'boolean'"
-                v-model="row[col.key]"
+                v-model="entry.data[col.key]"
                 type="checkbox"
                 :disabled="disabled"
               />
               <input
                 v-else
-                v-model="row[col.key]"
+                v-model="entry.data[col.key]"
                 :type="col.type === 'number' ? 'number' : 'text'"
                 :disabled="disabled"
                 class="va-data-table__cell"
@@ -157,7 +173,7 @@ function removeRow(idx: number) {
       </button>
       <span class="va-data-table__spacer"></span>
       <!-- 提交/取消走组件库 VaButton（对齐 VaForm/审批卡的墨色主按钮体系） -->
-      <VaButton variant="primary" :disabled="!canSubmit" @click="emit('submit', rows.map((r) => ({ ...r })))">
+      <VaButton variant="primary" :disabled="!canSubmit" @click="submitRows">
         {{ submitLabel }}
       </VaButton>
       <VaButton variant="secondary" :disabled="disabled" @click="emit('cancel')">
@@ -185,6 +201,7 @@ function removeRow(idx: number) {
 .va-data-table__count {
   font-size: 11.5px;
   color: var(--va-muted, #6f6d66);
+  font-variant-numeric: tabular-nums;
 }
 .va-data-table__desc {
   margin: 0;
@@ -226,13 +243,25 @@ function removeRow(idx: number) {
   width: 36px;
   text-align: center;
 }
+.va-data-table__row--enter {
+  animation: va-dt-row-in var(--va-dur-in, 180ms) var(--va-ease-out-quart, cubic-bezier(0.22, 1, 0.36, 1));
+}
+@keyframes va-dt-row-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .va-data-table__row--enter { animation: none; }
+}
 .va-data-table__del {
   border: none;
   background: transparent;
   color: var(--va-danger, #d5453c);
   cursor: pointer;
   font-size: 13px;
+  transition: transform var(--va-dur-1, 120ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1)), opacity var(--va-dur-1, 120ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1));
 }
+.va-data-table__del:active:not(:disabled) { transform: scale(0.9); }
 .va-data-table__del:disabled {
   opacity: 0.35;
   cursor: not-allowed;

@@ -1,11 +1,28 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, useTemplateRef, watch } from "vue";
+import { useFlipList } from "../../composables/useFlipList";
 import type { TaskBoardEvents, TaskBoardProps } from "./types";
 import type { BoardTask } from "./types";
 
 const props = defineProps<TaskBoardProps>();
 
 const emit = defineEmits<TaskBoardEvents>();
+
+const boardEl = useTemplateRef<HTMLElement>("board");
+const { capture, play } = useFlipList(boardEl);
+
+watch(
+  () => props.tasks.map((t) => `${t.id}:${t.columnId}`).join("|"),
+  () => capture(),
+  { flush: "pre" },
+);
+watch(
+  () => props.tasks.map((t) => `${t.id}:${t.columnId}`).join("|"),
+  () => {
+    void play();
+  },
+  { flush: "post" },
+);
 
 const touched = ref(false);
 const inner = ref<string | undefined>(props.defaultSelected);
@@ -24,7 +41,7 @@ function open(task: BoardTask) {
 </script>
 
 <template>
-  <div class="va-board" role="list" aria-label="任务看板">
+  <div ref="board" class="va-board" role="list" aria-label="任务看板">
     <section v-for="col in props.columns" :key="col.id" class="va-board__col" :aria-label="col.title">
       <header class="va-board__col-head">
         <span class="va-board__col-title">{{ col.title }}</span>
@@ -35,6 +52,7 @@ function open(task: BoardTask) {
         <button
           v-for="t in byColumn(col.id)"
           :key="t.id"
+          :data-flip-key="t.id"
           class="va-board__card"
           type="button"
           :data-selected="t.id === selectedId"

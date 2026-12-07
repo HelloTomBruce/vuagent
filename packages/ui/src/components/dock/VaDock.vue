@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { Columns2, Maximize2, Minimize2, Minus, Plus, Square, X } from "lucide-vue-next";
 import type { DockEvents, DockProps } from "./types";
 
@@ -15,29 +15,46 @@ const emit = defineEmits<DockEvents>();
 const isSplit = computed(() => props.panes.length > 1);
 const fullscreen = computed(() => props.fullscreenPane ?? null);
 
-/* 分隔条拖动：受控值本地镜像，拖动中实时 emit */
+/* 分隔条拖动：受控值本地镜像，拖动中实时 emit；靠近 0.5 磁吸中线（Threshold Detent） */
 const localRatio = ref(props.ratio);
+const draggingDivider = ref(false);
 watch(
   () => props.ratio,
   (r) => (localRatio.value = r),
 );
 const dockEl = ref<HTMLElement | null>(null);
+let stopDrag: (() => void) | null = null;
 function onDividerDown(e: PointerEvent) {
   const el = dockEl.value;
   if (!el) return;
-  (e.target as HTMLElement).setPointerCapture(e.pointerId);
+  stopDrag?.();
+  draggingDivider.value = true;
+  const target = e.target as HTMLElement | null;
+  target?.setPointerCapture?.(e.pointerId);
   const move = (ev: PointerEvent) => {
     const rect = el.getBoundingClientRect();
-    const r = Math.min(0.8, Math.max(0.2, (ev.clientX - rect.left) / rect.width));
+    let r = Math.min(0.8, Math.max(0.2, (ev.clientX - rect.left) / rect.width));
+    if (Math.abs(r - 0.5) < 0.015) r = 0.5;
     localRatio.value = r;
     emit("resize", Math.round(r * 100) / 100);
   };
-  const up = () => {
+  const cleanup = () => {
+    draggingDivider.value = false;
+    if (target?.hasPointerCapture?.(e.pointerId)) target.releasePointerCapture(e.pointerId);
     window.removeEventListener("pointermove", move);
-    window.removeEventListener("pointerup", up);
+    window.removeEventListener("pointerup", cleanup);
+    window.removeEventListener("pointercancel", cleanup);
+    stopDrag = null;
   };
+  stopDrag = cleanup;
   window.addEventListener("pointermove", move);
-  window.addEventListener("pointerup", up);
+  window.addEventListener("pointerup", cleanup);
+  window.addEventListener("pointercancel", cleanup);
+}
+onBeforeUnmount(() => stopDrag?.());
+function resetSplitRatio() {
+  localRatio.value = 0.5;
+  emit("resize", 0.5);
 }
 
 const splitStyle = computed(() =>
@@ -62,6 +79,7 @@ function toggleSplit() {
     :data-fullscreen="fullscreen !== null || undefined"
     :data-split="isSplit || undefined"
     :data-split-layout="(isSplit && fullscreen === null) || undefined"
+    :data-dragging="draggingDivider || undefined"
     :style="splitStyle"
   >
     <section
@@ -135,8 +153,9 @@ function toggleSplit() {
       v-if="isSplit && fullscreen === null"
       class="va-dock__divider"
       role="separator"
-      aria-label="拖动调整分屏宽度"
+      aria-label="拖动调整分屏宽度（双击复位等分）"
       @pointerdown.prevent="onDividerDown"
+      @dblclick="resetSplitRatio"
     />
   </div>
 </template>

@@ -47,10 +47,13 @@ const {
   subItemDomId,
   setActive,
   setSubActive,
+  onMenuMousemove,
+  onItemMouseEnter,
   openMenu,
   closeMenu,
   toggleMenu,
   setOpen,
+  onTriggerClickCapture,
   onTriggerClick,
   onTriggerKeydown,
   onTriggerKeyup,
@@ -98,6 +101,7 @@ defineExpose({ open: openMenu, close: closeMenu, toggle: toggleMenu, setOpen });
       <span
         ref="triggerWrap"
         class="va-dd"
+        @click.capture="onTriggerClickCapture"
         @click="onTriggerClick"
         @keydown="onTriggerKeydown"
         @keyup="onTriggerKeyup"
@@ -129,6 +133,7 @@ defineExpose({ open: openMenu, close: closeMenu, toggle: toggleMenu, setOpen });
       role="menu"
       :aria-label="props.ariaLabel ?? '动作菜单'"
       @keydown="onMenuKeydown"
+      @mousemove="onMenuMousemove"
       @mousedown.prevent
     >
       <template v-for="entry in entries" :key="entry.key">
@@ -152,7 +157,7 @@ defineExpose({ open: openMenu, close: closeMenu, toggle: toggleMenu, setOpen });
           :disabled="entry.item.disabled"
           @click="onItemClick(entry.item)"
           @keyup.space.prevent
-          @mouseenter="setActive(entry.item.id)"
+          @mouseenter="onItemMouseEnter(entry.item, $event)"
           @focus="setActive(entry.item.id)"
         >
           <slot

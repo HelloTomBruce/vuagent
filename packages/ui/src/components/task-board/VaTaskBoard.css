@@ -13,7 +13,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--va-s3, 8px);
-  border-radius: var(--va-radius-m, 10px);
+  border-radius: var(--va-radius-l, 16px);
   background: var(--va-bg-subtle, #efede7);
   padding: var(--va-s3, 8px);
   min-height: 160px;
@@ -61,10 +61,14 @@
   cursor: pointer;
   text-align: left;
   font: inherit;
-  transition: border-color var(--va-dur-1, 120ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1)), box-shadow var(--va-dur-1, 120ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1));
+  transition:
+    border-color var(--va-dur-1, 120ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    box-shadow var(--va-dur-1, 120ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    transform var(--va-dur-1, 120ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
 .va-board__card:hover { border-color: var(--va-edge-strong, rgba(26, 25, 23, 0.22)); box-shadow: var(--va-shadow-1, 0 1px 2px rgba(26, 25, 23, 0.06)); }
+.va-board__card:active { transform: translateY(0.5px) scale(0.985); }
 .va-board__card:focus-visible { outline: 2px solid var(--va-accent, #c2410c); outline-offset: -2px; }
 .va-board__card[data-selected="true"] { border-color: var(--va-accent, #c2410c); box-shadow: 0 0 0 3px var(--va-accent-soft, rgba(194, 65, 12, 0.1)); }
 
@@ -107,4 +111,5 @@
 
 @media (prefers-reduced-motion: reduce) {
   .va-board__card { transition: none; }
+  .va-board__card:active { transform: none; opacity: 0.7; }
 }

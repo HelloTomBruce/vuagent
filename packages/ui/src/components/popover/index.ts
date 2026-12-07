@@ -3,6 +3,7 @@ export {
   clamp,
   computeCoords,
   computeFloating,
+  createTriggerClickGuard,
   flipPlacement,
   parsePlacement,
   shiftIntoView,

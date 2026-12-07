@@ -107,7 +107,9 @@ defineExpose({ shake });
       @keydown="onKeydown(i, $event)"
       @focus="(($event.target) as HTMLInputElement).select()"
     >
-    <span v-if="filled" class="va-otp__done" aria-hidden="true">✓</span>
+    <Transition name="va-otp-done">
+      <span v-if="filled" class="va-otp__done" aria-hidden="true">✓</span>
+    </Transition>
   </div>
 </template>
 

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, useTemplateRef, watch } from "vue";
 import type { PopoverEvents, PopoverPlacement, PopoverProps } from "./types";
-import { DEFAULT_OFFSET, useFloating } from "./useFloating";
+import { createTriggerClickGuard, DEFAULT_OFFSET, useFloating } from "./useFloating";
 
 /**
  * VaPopover — 浮层原语（Select / Dropdown / Tooltip 共用基座）。
@@ -40,6 +40,18 @@ function close() {
 function toggle() {
   if (isOpen.value) close();
   else open();
+}
+const triggerGuard = createTriggerClickGuard();
+function toggleFromSlot(e?: unknown) {
+  triggerGuard.markHandled(e);
+  toggle();
+}
+function onWrapperClickCapture(e: Event) {
+  triggerGuard.capture(e);
+}
+function onWrapperClick(e: Event) {
+  if (triggerGuard.consumeIfHandled(e)) return;
+  toggle();
 }
 
 /* 禁用即收：打开中被置 disabled 时立即关闭 */
@@ -85,9 +97,10 @@ defineExpose({ open, close, toggle, update });
     class="va-pop__trigger"
     :data-open="isOpen"
     :data-disabled="props.disabled || undefined"
-    @click="toggle"
+    @click.capture="onWrapperClickCapture"
+    @click="onWrapperClick"
   >
-    <slot name="trigger" :open="isOpen" :toggle="toggle" />
+    <slot name="trigger" :open="isOpen" :toggle="toggleFromSlot" />
   </span>
 
   <Teleport :to="props.teleportTo ?? 'body'">

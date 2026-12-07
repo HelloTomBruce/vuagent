@@ -1,4 +1,5 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch, type Ref } from "vue";
+import { createTriggerClickGuard } from "../popover";
 import type { VirtualAnchor } from "../popover/types";
 import type { DropdownEntry, DropdownItem, DropdownProps } from "./types";
 
@@ -41,6 +42,35 @@ function pointAnchor(x: number, y: number): VirtualAnchor {
     getBoundingClientRect: () =>
       ({ x, y, top: y, left: x, right: x, bottom: y, width: 0, height: 0 }) as unknown as DOMRect,
   };
+}
+
+export interface SafePoint {
+  x: number;
+  y: number;
+}
+
+/**
+ * 三角安全区（Safe Triangle）纯函数判定：
+ * 当子菜单打开时，由上一光标锚点 origin 与子菜单面向主菜单一侧上下角组成三角形；
+ * 光标在该三角形内斜向移动时，暂不切换主菜单高亮项，避免中途误触邻近项。
+ */
+export function isInSafeTriangle(
+  pt: SafePoint,
+  origin: SafePoint | null,
+  subRect: Pick<DOMRect, "left" | "right" | "top" | "bottom"> | null,
+): boolean {
+  if (!origin || !subRect || (subRect.right - subRect.left === 0 && subRect.bottom - subRect.top === 0)) return false;
+  // 自适应子菜单位于主菜单右侧或左侧（镜像翻转）
+  const edgeX = origin.x <= subRect.left ? subRect.left : subRect.right;
+  const b: SafePoint = { x: edgeX, y: subRect.top - 6 };
+  const c: SafePoint = { x: edgeX, y: subRect.bottom + 6 };
+
+  const sign = (p1: SafePoint, p2: SafePoint, p3: SafePoint) =>
+    (p1.x - p3.x) * (p2.y - p3.y) - (p2.x - p3.x) * (p1.y - p3.y);
+  const d1 = sign(pt, origin, b);
+  const d2 = sign(pt, b, c);
+  const d3 = sign(pt, c, origin);
+  return !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0));
 }
 
 export interface DropdownRefs {
@@ -155,7 +185,9 @@ export function useDropdown(props: DropdownProps, refs: DropdownRefs, emit: Drop
     setOpen(false);
   }
 
-  function toggleMenu() {
+  const triggerGuard = createTriggerClickGuard();
+  function toggleMenu(e?: unknown) {
+    triggerGuard.markHandled(e);
     if (isOpen.value) closeMenu();
     else openMenu();
   }
@@ -206,6 +238,29 @@ export function useDropdown(props: DropdownProps, refs: DropdownRefs, emit: Drop
 
   function setActive(id: string) {
     activeId.value = id;
+  }
+
+  let lastMenuPt: SafePoint | null = null;
+  function onMenuMousemove(e: MouseEvent) {
+    const pt = { x: e.clientX, y: e.clientY };
+    if (submenuOpen.value && refs.submenu.value && lastMenuPt) {
+      const subRect = refs.submenu.value.getBoundingClientRect();
+      if (isInSafeTriangle(pt, lastMenuPt, subRect)) return;
+    }
+    lastMenuPt = pt;
+  }
+
+  function onItemMouseEnter(item: DropdownItem, e: MouseEvent) {
+    if (submenuOpen.value && refs.submenu.value && lastMenuPt) {
+      const subRect = refs.submenu.value.getBoundingClientRect();
+      if (isInSafeTriangle({ x: e.clientX, y: e.clientY }, lastMenuPt, subRect)) {
+        return;
+      }
+    }
+    activeId.value = item.id;
+    if (openSubId.value && openSubId.value !== item.id) {
+      closeSub();
+    }
   }
 
   function setSubActive(id: string) {
@@ -295,8 +350,17 @@ export function useDropdown(props: DropdownProps, refs: DropdownRefs, emit: Drop
 
   /* ---------------- 触发器 ---------------- */
 
-  /** click 模式交给 VaPopover 的 trigger 包装元素切换；其余模式在此拦截，避免点击误开 */
+  /** capture 阶段记录当前 click Event 实例，供 #trigger 内 @click="toggle" 与外层兜底去重 */
+  function onTriggerClickCapture(e: MouseEvent) {
+    triggerGuard.capture(e);
+  }
+
+  /** click 模式交给 VaPopover 的 trigger 包装元素切换；若自定义 #trigger 已显式调 toggle() 则阻止冒泡防二次翻转 */
   function onTriggerClick(e: MouseEvent) {
+    if (triggerGuard.consumeIfHandled(e)) {
+      e.stopPropagation();
+      return;
+    }
     if (props.trigger !== "click") e.stopPropagation();
   }
 
@@ -475,10 +539,13 @@ export function useDropdown(props: DropdownProps, refs: DropdownRefs, emit: Drop
     subItemDomId,
     setActive,
     setSubActive,
+    onMenuMousemove,
+    onItemMouseEnter,
     openMenu,
     closeMenu,
     toggleMenu,
     setOpen,
+    onTriggerClickCapture,
     onTriggerClick,
     onTriggerKeydown,
     onTriggerKeyup,

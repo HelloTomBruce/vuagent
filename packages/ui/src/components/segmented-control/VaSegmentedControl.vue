@@ -13,17 +13,23 @@ const props = withDefaults(defineProps<SegmentedControlProps>(), {
 const model = defineModel<string>({ default: "" });
 
 const root = useTemplateRef<HTMLElement>("root");
-const { indicator, activeIdx, select, onKeydown } = useSegmentedControl(props, model, root);
+const { indicator, dragging, activeIdx, select, onKeydown, onPointerDown, onPointerMove, onPointerUp, onClickCapture } =
+  useSegmentedControl(props, model, root);
 </script>
 
 <template>
   <div
     ref="root"
     class="va-seg"
-    :class="[`va-seg--${props.size}`, { 'va-seg--full': props.fullWidth }]"
+    :class="[`va-seg--${props.size}`, { 'va-seg--full': props.fullWidth, 'va-seg--dragging': dragging }]"
     role="radiogroup"
     :aria-label="props.ariaLabel"
     @keydown="onKeydown"
+    @click.capture="onClickCapture"
+    @pointerdown="onPointerDown"
+    @pointermove="onPointerMove"
+    @pointerup="onPointerUp"
+    @pointercancel="onPointerUp"
   >
     <span class="va-seg__thumb" aria-hidden="true" :style="{ transform: `translateX(${indicator.left}px)`, width: `${indicator.width}px` }" />
     <button

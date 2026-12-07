@@ -11,16 +11,16 @@ const props = withDefaults(defineProps<ContextWindowProps>(), {
 
 const emit = defineEmits<{ remove: [part: ContextPart]; compact: [] }>();
 
-const { used, percent, hasHistory, shrinking, widthOf, legendKinds } = useContextWindow(props);
+const { used, displayUsed, displayPercent, hasHistory, shrinking, widthOf, legendKinds } = useContextWindow(props);
 </script>
 
 <template>
   <div class="va-ctx" :class="{ 'va-ctx--compacting': props.compacting }" role="img" :aria-label="`上下文已用 ${formatTokens(used)} / ${formatTokens(props.capacity)}`">
     <header class="va-ctx__head">
       <span class="va-ctx__used">
-        <strong>{{ formatTokens(used) }}</strong> / {{ formatTokens(props.capacity) }}
+        <strong>{{ formatTokens(displayUsed) }}</strong> / {{ formatTokens(props.capacity) }}
       </span>
-      <span class="va-ctx__pct">{{ Math.round(percent) }}%</span>
+      <span class="va-ctx__pct">{{ Math.round(displayPercent) }}%</span>
       <button
         class="va-act va-act--sm va-ctx__compact"
         type="button"

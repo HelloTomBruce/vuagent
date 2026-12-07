@@ -338,3 +338,31 @@ export function useFloating(opts: UseFloatingOptions): UseFloatingReturn {
 
   return { floatingStyle, actualPlacement, measured, update };
 }
+
+/**
+ * 协调 trigger 插槽内显式 `@click="toggle"` 与外层冒泡点击兜底，避免同一 click 事件两次翻转。
+ * 真实浏览器点击在相邻 DOM 监听器之间会清空调用栈并执行微任务检查点，因此不能用 microtask 标志位，
+ * 必须以 capture -> slot -> bubble 的同一个 Event 实例身份追踪。
+ */
+export function createTriggerClickGuard() {
+  let activeEvent: Event | null = null;
+  const handled = new WeakSet<Event>();
+
+  function capture(e: Event) {
+    activeEvent = e;
+  }
+
+  function markHandled(e?: unknown) {
+    if (typeof Event !== "undefined" && e instanceof Event) handled.add(e);
+    if (activeEvent) handled.add(activeEvent);
+  }
+
+  function consumeIfHandled(e: Event): boolean {
+    if (activeEvent === e) activeEvent = null;
+    if (!handled.has(e)) return false;
+    handled.delete(e);
+    return true;
+  }
+
+  return { capture, markHandled, consumeIfHandled };
+}

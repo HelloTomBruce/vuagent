@@ -92,7 +92,7 @@ function toggle(id: string) {
       </button>
     </div>
 
-    <div v-if="fieldErrors?.length" class="va-option-picker__errors" role="alert">
+    <div v-if="fieldErrors?.length" class="va-option-picker__errors va-fade-in" role="alert">
       <div v-for="(fe, i) in fieldErrors" :key="i" class="va-option-picker__error">⚠ {{ fe.path }}：{{ fe.message }}</div>
     </div>
 
@@ -150,10 +150,16 @@ function toggle(id: string) {
   background: transparent;
   text-align: left;
   cursor: pointer;
-  transition: border-color var(--va-dur-1, 120ms), background var(--va-dur-1, 120ms);
+  transition:
+    border-color var(--va-dur-1, 120ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    background var(--va-dur-1, 120ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    transform var(--va-dur-1, 120ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1));
 }
 .va-option-picker__item:hover:not(:disabled) {
   border-color: var(--va-accent, #c2410c);
+}
+.va-option-picker__item:active:not(:disabled) {
+  transform: translateY(0.5px) scale(0.985);
 }
 .va-option-picker__item--active {
   border-color: var(--va-accent, #c2410c);
@@ -163,6 +169,15 @@ function toggle(id: string) {
   color: var(--va-accent, #c2410c);
   font-size: 14px;
   line-height: 1.4;
+  transition: transform var(--va-dur-2, 200ms) var(--va-ease-spring, cubic-bezier(0.34, 1.56, 0.64, 1));
+}
+.va-option-picker__item--active .va-option-picker__mark {
+  transform: scale(1.12);
+}
+@media (prefers-reduced-motion: reduce) {
+  .va-option-picker__item,
+  .va-option-picker__mark { transition: none; }
+  .va-option-picker__item:active:not(:disabled) { transform: none; opacity: 0.7; }
 }
 .va-option-picker__body {
   display: flex;

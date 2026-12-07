@@ -63,6 +63,10 @@
   font-size: var(--va-fs-2xs, 10px);
   color: var(--va-muted, #6f6d66);
   user-select: none;
+  transition: transform var(--va-dur-2, 200ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.va-dd__trigger[aria-expanded="true"] .va-dd__chev {
+  transform: rotate(180deg);
 }
 
 /* ---------- 菜单 ---------- */
@@ -95,7 +99,7 @@
   gap: var(--va-s2, 4px);
   width: 100%;
   border: 0;
-  border-radius: var(--va-radius-s, 8px);
+  border-radius: calc(var(--va-radius-m, 10px) - var(--va-s2, 4px));
   background: transparent;
   color: var(--va-ink-2, #43413c);
   font: inherit;
@@ -104,6 +108,9 @@
   padding: var(--va-s3h, 6px) var(--va-s3, 8px);
   cursor: pointer;
   user-select: none;
+  transition:
+    background var(--va-dur-1, 120ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    color var(--va-dur-1, 120ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
 .va-dd__item[data-active] {

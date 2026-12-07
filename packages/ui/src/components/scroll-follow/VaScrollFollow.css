@@ -5,6 +5,7 @@
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
+  overflow-anchor: auto;
 }
 
 /* 内容包裹层：纵向堆叠（消费方可覆盖间距/内边距）。

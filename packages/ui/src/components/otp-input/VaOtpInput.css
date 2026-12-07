@@ -16,7 +16,10 @@
   font-family: var(--va-font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
   font-size: var(--va-fs-2xl, 20px);
   text-align: center;
-  transition: border-color var(--va-dur-1, 120ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1)), box-shadow var(--va-dur-1, 120ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1));
+  transition:
+    border-color var(--va-dur-1, 120ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    box-shadow var(--va-dur-1, 120ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    transform var(--va-dur-1, 120ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
 .va-otp__cell:focus {
@@ -25,7 +28,10 @@
   box-shadow: 0 0 0 3px var(--va-accent-soft, rgba(194, 65, 12, 0.1));
 }
 
-.va-otp__cell--filled { border-color: var(--va-edge-strong, rgba(26, 25, 23, 0.22)); }
+.va-otp__cell--filled {
+  border-color: var(--va-edge-strong, rgba(26, 25, 23, 0.22));
+  animation: va-otp-fill var(--va-dur-1, 120ms) var(--va-ease-spring, cubic-bezier(0.34, 1.56, 0.64, 1));
+}
 .va-otp__cell:disabled { opacity: 0.5; background: var(--va-bg-subtle, #efede7); }
 
 .va-otp__done {
@@ -34,6 +40,32 @@
   font-weight: var(--va-fw-bold, 700);
 }
 
+.va-otp-done-enter-active {
+  transition:
+    opacity var(--va-dur-1, 120ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    transform var(--va-dur-2, 200ms) var(--va-ease-spring, cubic-bezier(0.34, 1.56, 0.64, 1));
+}
+.va-otp-done-leave-active {
+  transition:
+    opacity var(--va-dur-out, 140ms) var(--va-ease-in-quad, cubic-bezier(0.55, 0, 0.55, 0.2)),
+    transform var(--va-dur-out, 140ms) var(--va-ease-in-quad, cubic-bezier(0.55, 0, 0.55, 0.2));
+}
+.va-otp-done-enter-from,
+.va-otp-done-leave-to {
+  opacity: 0;
+  transform: scale(0.6);
+}
+
+@keyframes va-otp-fill {
+  0% { transform: scale(0.94); }
+  100% { transform: scale(1); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .va-otp__cell { transition: none; }
+  .va-otp__cell--filled { animation: none; }
+  .va-otp-done-enter-active,
+  .va-otp-done-leave-active { transition: opacity var(--va-dur-1, 120ms) linear; }
+  .va-otp-done-enter-from,
+  .va-otp-done-leave-to { transform: none; }
 }

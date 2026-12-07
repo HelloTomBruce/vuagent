@@ -81,13 +81,13 @@
 .va-ctx__cell:hover .va-ctx__remove, .va-ctx__cell:focus-visible .va-ctx__remove { opacity: 1; }
 .va-ctx__remove:focus-visible { opacity: 1; outline: 1px solid #fff; }
 
-/* 悬停提示 */
+/* 悬停提示（平滑浮现 + 上滑入场） */
 .va-ctx__tip {
   position: absolute;
   bottom: calc(100% + 6px);
   left: 50%;
-  transform: translateX(-50%);
-  display: none;
+  transform: translateX(-50%) translateY(var(--va-dist-s, 4px));
+  display: flex;
   flex-direction: column;
   gap: 1px;
   background: var(--va-ink, #1a1917);
@@ -99,10 +99,31 @@
   white-space: nowrap;
   z-index: 5;
   pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity var(--va-dur-1, 120ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    transform var(--va-dur-1, 120ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    visibility 0s var(--va-dur-1, 120ms);
 }
 .va-ctx__tip strong { font-weight: var(--va-fw-semibold, 600); }
 .va-ctx__tip em { font-style: normal; opacity: 0.72; font-size: var(--va-fs-xs, 11px); }
-.va-ctx__cell:hover .va-ctx__tip, .va-ctx__cell:focus-visible .va-ctx__tip { display: flex; }
+.va-ctx__cell:hover .va-ctx__tip,
+.va-ctx__cell:focus-visible .va-ctx__tip {
+  opacity: 1;
+  visibility: visible;
+  transform: translateX(-50%) translateY(0);
+  transition:
+    opacity var(--va-dur-1, 120ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    transform var(--va-dur-1, 120ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    visibility 0s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .va-ctx__cell,
+  .va-ctx__tip { transition: none; }
+  .va-ctx__cell[data-shrink] { animation: none; }
+}
 
 /* 图例 */
 .va-ctx__legend { display: flex; gap: var(--va-s4, 12px); margin-top: var(--va-s3, 8px); flex-wrap: wrap; }

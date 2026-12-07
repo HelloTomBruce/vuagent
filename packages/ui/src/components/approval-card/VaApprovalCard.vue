@@ -135,7 +135,7 @@ function onFocusOut(e: FocusEvent) {
 
       <!-- 决策后的徽标状态 -->
       <span v-else-if="result" class="va-acd__status-badge" :class="`va-acd__status-badge--${result}`">
-        <svg v-if="result === 'approved'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+        <svg v-if="result === 'approved'" class="va-acd__check-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
           <path d="M5.5 12.5l4 4L18.5 8" />
         </svg>
         <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
@@ -149,37 +149,39 @@ function onFocusOut(e: FocusEvent) {
         v-if="props.collapsible !== false"
         class="va-acd__collapse-btn"
         type="button"
+        :aria-expanded="!isCollapsed"
         :title="isCollapsed ? '展开详情' : '收起卡片'"
         @click.stop="toggleCollapse"
       >
-        <svg v-if="isCollapsed" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
           <polyline points="6 9 12 15 18 9" />
-        </svg>
-        <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-          <polyline points="18 15 12 9 6 15" />
         </svg>
       </button>
     </header>
 
-    <!-- 可折叠正文主体 -->
-    <div v-show="!isCollapsed" class="va-acd__main">
-      <p v-if="props.detail" :id="detailId" class="va-acd__detail">{{ props.detail }}</p>
-      <pre v-if="props.preview" class="va-acd__preview">{{ props.preview }}</pre>
+    <!-- 可折叠正文主体（grid-rows 平滑收展；inert 防止折叠态子按钮进入 Tab 焦点序） -->
+    <div class="va-acd__body" :aria-hidden="isCollapsed || undefined" :inert="isCollapsed || undefined">
+      <div class="va-acd__inner">
+        <div class="va-acd__main">
+          <p v-if="props.detail" :id="detailId" class="va-acd__detail">{{ props.detail }}</p>
+          <pre v-if="props.preview" class="va-acd__preview">{{ props.preview }}</pre>
 
-      <!-- 待审批交互按钮组 -->
-      <div v-if="!result" class="va-acd__actions">
-        <button class="va-act va-acd__btn" type="button" @click.stop="onDeny">{{ props.denyLabel }}</button>
-        <button class="va-act va-act--ink va-acd__btn" type="button" @click.stop="onApprove">{{ props.confirmLabel }}</button>
-        <span v-if="props.shortcuts && !result" class="va-acd__kbd-hint">
-          <template v-if="props.approveShortcut"><kbd>Enter</kbd> 批准 · <kbd>Esc</kbd> 拒绝</template>
-          <template v-else><kbd>Enter / Esc</kbd> 拒绝</template>
-        </span>
-      </div>
+          <!-- 待审批交互按钮组 -->
+          <div v-if="!result" class="va-acd__actions">
+            <button class="va-act va-acd__btn" type="button" @click.stop="onDeny">{{ props.denyLabel }}</button>
+            <button class="va-act va-act--ink va-acd__btn" type="button" @click.stop="onApprove">{{ props.confirmLabel }}</button>
+            <span v-if="props.shortcuts && !result" class="va-acd__kbd-hint">
+              <template v-if="props.approveShortcut"><kbd>Enter</kbd> 批准 · <kbd>Esc</kbd> 拒绝</template>
+              <template v-else><kbd>Enter / Esc</kbd> 拒绝</template>
+            </span>
+          </div>
 
-      <!-- 决策后的结果状态行 (展开时补充显示细节) -->
-      <div v-else class="va-acd__done" role="status">
-        <span>{{ result === "approved" ? "已批准执行该操作" : result === "cancelled" ? "已放弃本次确认，挂起按服务端裁决收口" : denyReason === "timeout" ? "超时未响应，已自动拒绝" : "已拒绝执行该操作" }}</span>
-        <span v-if="props.detail" class="va-acd__done-detail">{{ props.detail }}</span>
+          <!-- 决策后的结果状态行 (展开时补充显示细节) -->
+          <div v-else class="va-acd__done" role="status">
+            <span>{{ result === "approved" ? "已批准执行该操作" : result === "cancelled" ? "已放弃本次确认，挂起按服务端裁决收口" : denyReason === "timeout" ? "超时未响应，已自动拒绝" : "已拒绝执行该操作" }}</span>
+            <span v-if="props.detail" class="va-acd__done-detail">{{ props.detail }}</span>
+          </div>
+        </div>
       </div>
     </div>
   </div>

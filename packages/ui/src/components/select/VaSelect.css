@@ -20,7 +20,10 @@
   font: inherit;
   cursor: pointer;
   text-align: left;
-  transition: border-color var(--va-dur-1, 120ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1)), box-shadow var(--va-dur-1, 120ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1));
+  transition:
+    border-color var(--va-dur-1, 120ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    box-shadow var(--va-dur-1, 120ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    transform var(--va-dur-1, 120ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
 .va-sel--sm .va-sel__trigger { padding: 4px 24px 4px 8px; font-size: var(--va-fs-md, 13px); }
@@ -28,6 +31,7 @@
 .va-sel--lg .va-sel__trigger { padding: 9px 32px 9px 12px; font-size: var(--va-fs-lg, 14px); }
 
 .va-sel__trigger:hover:not(:disabled) { border-color: var(--va-edge-strong, rgba(26, 25, 23, 0.22)); }
+.va-sel__trigger:active:not(:disabled) { transform: translateY(0.5px) scale(0.985); }
 
 .va-sel__trigger:focus-visible {
   outline: none;
@@ -65,6 +69,7 @@
   display: inline-flex;
   align-items: center;
   pointer-events: none;
+  transition: opacity var(--va-dur-1, 120ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
 .va-sel__chev {
@@ -90,13 +95,13 @@
   to { transform: rotate(360deg); }
 }
 
-/* ---------- 清除按钮（hover 显示，点击阻止冒泡） ---------- */
+/* ---------- 清除按钮（hover/focus 渐显缩放，点击阻止冒泡） ---------- */
 .va-sel__clear {
   position: absolute;
   right: 6px;
   top: 50%;
-  transform: translateY(-50%);
-  display: none;
+  transform: translateY(-50%) scale(0.85);
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 16px;
@@ -109,17 +114,28 @@
   font-size: var(--va-fs-sm, 12px);
   line-height: 1;
   cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity var(--va-dur-1, 120ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    transform var(--va-dur-1, 120ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    background var(--va-dur-1, 120ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    color var(--va-dur-1, 120ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
 .va-sel:hover .va-sel__clear,
 .va-sel:focus-within .va-sel__clear,
-.va-sel__clear:focus-visible { display: inline-flex; }
+.va-sel__clear:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(-50%) scale(1);
+}
 
 .va-sel__clear:hover { background: var(--va-accent-soft, rgba(194, 65, 12, 0.1)); color: var(--va-ink, #1a1917); }
 
-/* 有清除按钮时 hover 隐藏 chevron，避免重叠（data-clearable 见模板 showClear） */
+/* 有清除按钮时 hover 淡出 chevron，避免重叠（data-clearable 见模板 showClear） */
 .va-sel[data-clearable]:hover .va-sel__indicators,
-.va-sel[data-clearable]:focus-within .va-sel__indicators { display: none; }
+.va-sel[data-clearable]:focus-within .va-sel__indicators { opacity: 0; }
 
 /* ---------- 弹层 ---------- */
 .va-sel__panel {
@@ -179,11 +195,12 @@
   align-items: center;
   gap: var(--va-s2, 4px);
   padding: 7px var(--va-s3, 8px);
-  border-radius: var(--va-radius-s, 8px);
+  border-radius: calc(var(--va-radius-m, 10px) - var(--va-s2, 4px));
   font-size: var(--va-fs-lg, 14px);
   color: var(--va-ink-2, #43413c);
   cursor: pointer;
   user-select: none;
+  transition: background var(--va-dur-1, 120ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1)), color var(--va-dur-1, 120ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
 .va-sel--sm .va-sel__opt { padding: 5px var(--va-s2, 4px); font-size: var(--va-fs-md, 13px); }
@@ -262,7 +279,11 @@
 
 @media (prefers-reduced-motion: reduce) {
   .va-sel__trigger,
+  .va-sel__indicators,
+  .va-sel__clear,
+  .va-sel__opt,
   .va-sel__check { transition: none; }
+  .va-sel__trigger:active:not(:disabled) { transform: none; opacity: 0.7; }
   .va-sel__spinner { animation: none; }
   .va-sel__list { animation: none; }
   .va-sel__chev { transition: none; }

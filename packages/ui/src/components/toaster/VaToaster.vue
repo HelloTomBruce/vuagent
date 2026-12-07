@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { watch } from "vue";
+import { reactive, watch } from "vue";
 import type { ToasterProps } from "./types";
 import { vaToaster } from "./store";
 
@@ -14,6 +14,67 @@ withDefaults(defineProps<ToasterProps>(), { position: "bottom-right" });
 const enterDelay = new Map<number, number>();
 let prevIds = new Set<number>();
 
+/* 横向轻扫关闭（Touch Slop = 8px + 手势轴锁定 + 35% 阈值释放关闭） */
+const swipeX = reactive<Record<number, number>>({});
+const swipingId = reactive<Record<number, boolean>>({});
+const dismissingId = reactive<Record<number, boolean>>({});
+const dragState = new Map<number, { startX: number; startY: number; locked: "none" | "x" | "y"; width: number }>();
+
+function onSwipeDown(id: number, e: PointerEvent) {
+  if ((e.target as HTMLElement)?.closest("button")) return;
+  const el = e.currentTarget as HTMLElement;
+  dragState.set(id, { startX: e.clientX, startY: e.clientY, locked: "none", width: el.offsetWidth || 300 });
+}
+
+function onSwipeMove(id: number, e: PointerEvent) {
+  const st = dragState.get(id);
+  if (!st) return;
+  const dx = e.clientX - st.startX;
+  const dy = e.clientY - st.startY;
+  if (st.locked === "none") {
+    if (Math.hypot(dx, dy) < 8) return;
+    st.locked = Math.abs(dx) >= Math.abs(dy) ? "x" : "y";
+    if (st.locked === "x") {
+      swipingId[id] = true;
+      (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+    }
+  }
+  if (st.locked === "x") {
+    swipeX[id] = dx;
+  }
+}
+
+function onSwipeUp(id: number, e: PointerEvent) {
+  const st = dragState.get(id);
+  if (!st) return;
+  dragState.delete(id);
+  swipingId[id] = false;
+  if (st.locked === "x") {
+    const el = e.currentTarget as HTMLElement;
+    if (el.hasPointerCapture?.(e.pointerId)) el.releasePointerCapture(e.pointerId);
+    const dx = swipeX[id] ?? 0;
+    if (Math.abs(dx) >= st.width * 0.35) {
+      dismissingId[id] = true;
+      swipeX[id] = Math.sign(dx || 1) * Math.max(Math.abs(dx), st.width * 0.6);
+      vaToaster.dismiss(id);
+      return;
+    }
+  }
+  delete swipeX[id];
+}
+
+function swipeStyle(id: number) {
+  const base: Record<string, string> = { "--va-toast-stagger": `${enterDelay.get(id) ?? 0}ms` };
+  const dx = swipeX[id];
+  if (dx !== undefined && dx !== 0) {
+    base.transform = `translate3d(${dx}px, 0, 0)`;
+    if (!dismissingId[id]) {
+      base.opacity = String(Math.max(0.2, 1 - Math.abs(dx) / 240));
+    }
+  }
+  return base;
+}
+
 watch(
   () => vaToaster.state.toasts.map((t) => t.id),
   (ids) => {
@@ -26,7 +87,12 @@ watch(
     }
     prevIds = new Set(ids);
     for (const id of [...enterDelay.keys()]) {
-      if (!prevIds.has(id)) enterDelay.delete(id); // 已离场条目的延迟记录随手清理
+      if (!prevIds.has(id)) {
+        enterDelay.delete(id); // 已离场条目的延迟记录随手清理
+        delete swipeX[id];
+        delete swipingId[id];
+        delete dismissingId[id];
+      }
     }
   },
   { immediate: true }
@@ -40,8 +106,13 @@ watch(
         v-for="t in vaToaster.state.toasts"
         :key="t.id"
         class="va-toast__item"
+        :class="{ 'va-toast__item--swiping': swipingId[t.id] }"
         :data-kind="t.kind"
-        :style="{ '--va-toast-stagger': `${enterDelay.get(t.id) ?? 0}ms` }"
+        :style="swipeStyle(t.id)"
+        @pointerdown="onSwipeDown(t.id, $event)"
+        @pointermove="onSwipeMove(t.id, $event)"
+        @pointerup="onSwipeUp(t.id, $event)"
+        @pointercancel="onSwipeUp(t.id, $event)"
       >
         <span class="va-toast__icon" aria-hidden="true">
           <svg v-if="t.kind === 'success'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5.5 12.5l4 4L18.5 8" /></svg>

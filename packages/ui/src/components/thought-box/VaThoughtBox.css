@@ -49,6 +49,7 @@
   font-size: 12px;
   color: var(--va-ink-muted, #78716c);
   font-weight: 400;
+  font-variant-numeric: tabular-nums;
 }
 
 .va-thought-box__btn {
@@ -63,9 +64,36 @@
   padding: 2px 4px;
 }
 
+.va-thought-box__btn-chev {
+  transition: transform var(--va-dur-2, 200ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.va-thought-box--open .va-thought-box__btn-chev {
+  transform: rotate(180deg);
+}
+
+.va-thought-box__body {
+  display: grid;
+  grid-template-rows: 0fr;
+  visibility: hidden;
+  transition:
+    grid-template-rows var(--va-dur-3, 300ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    visibility 0s var(--va-dur-3, 300ms);
+}
+.va-thought-box--open .va-thought-box__body {
+  grid-template-rows: 1fr;
+  visibility: visible;
+  transition:
+    grid-template-rows var(--va-dur-3, 300ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    visibility 0s;
+}
+.va-thought-box__inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
 .va-thought-box__content {
   padding: 10px 14px;
-  border-top: 1px dashed var(--va-edge, rgba(26, 25, 23, 0.12));
+  border-top: 1px dashed transparent;
   background: var(--va-bg, #f7f6f2);
   font-family: var(--va-font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
   font-size: 12px;
@@ -75,6 +103,16 @@
   color: var(--va-ink-2, #43413c);
   white-space: pre-wrap;
   word-break: break-word;
+  transition: border-color var(--va-dur-2, 200ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.va-thought-box--open .va-thought-box__content {
+  border-top-color: var(--va-edge, rgba(26, 25, 23, 0.12));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .va-thought-box__btn-chev,
+  .va-thought-box__body,
+  .va-thought-box__content { transition: none; }
 }
 
 /* 过程摘要条形态 */

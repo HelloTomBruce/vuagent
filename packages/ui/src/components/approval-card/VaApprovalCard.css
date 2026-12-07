@@ -45,6 +45,25 @@
   transition: width var(--va-dur-1, 120ms) linear;
 }
 
+.va-acd .va-acd__body {
+  display: grid;
+  grid-template-rows: 1fr;
+  visibility: visible;
+  transition:
+    grid-template-rows var(--va-dur-3, 300ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    visibility 0s;
+}
+.va-acd--collapsed .va-acd__body {
+  grid-template-rows: 0fr;
+  visibility: hidden;
+  transition:
+    grid-template-rows var(--va-dur-3, 300ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    visibility 0s var(--va-dur-3, 300ms);
+}
+.va-acd .va-acd__inner {
+  overflow: hidden;
+  min-height: 0;
+}
 .va-acd .va-acd__main { padding: var(--va-s3, 8px) var(--va-s4, 12px) var(--va-s4, 12px); }
 
 .va-acd .va-acd__head {
@@ -76,8 +95,14 @@
   font-weight: var(--va-fw-semibold, 600);
   padding: 2px 8px;
   border-radius: var(--va-radius-pill, 999px);
+  animation: va-acd-badge-pop var(--va-dur-2, 200ms) var(--va-ease-spring, cubic-bezier(0.34, 1.56, 0.64, 1)) both;
 }
 .va-acd .va-acd__status-badge svg { width: 12px; height: 12px; }
+.va-acd .va-acd__check-svg path {
+  stroke-dasharray: 22;
+  stroke-dashoffset: 0;
+  animation: va-acd-check-draw var(--va-dur-3, 300ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1)) both;
+}
 .va-acd .va-acd__status-badge--approved {
   color: var(--va-success, #1a7f4b);
   background: color-mix(in srgb, var(--va-success, #1a7f4b) 12%, transparent);
@@ -111,7 +136,13 @@
   background: var(--va-bg-subtle, #efede7);
   color: var(--_ink);
 }
-.va-acd .va-acd__collapse-btn svg { width: 14px; height: 14px; }
+.va-acd .va-acd__collapse-btn svg {
+  width: 14px;
+  height: 14px;
+  transition: transform var(--va-dur-2, 200ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1));
+  transform: rotate(180deg);
+}
+.va-acd--collapsed .va-acd__collapse-btn svg { transform: rotate(0deg); }
 .va-acd .va-acd__risk {
   flex: none;
   font-size: var(--va-fs-xs, 11px);
@@ -185,7 +216,21 @@
   to { opacity: 1; transform: none; }
 }
 
+@keyframes va-acd-badge-pop {
+  from { opacity: 0; transform: scale(0.86); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes va-acd-check-draw {
+  from { stroke-dashoffset: 22; }
+  to { stroke-dashoffset: 0; }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .va-acd .va-acd__done { animation: none; }
+  .va-acd .va-acd__body,
+  .va-acd .va-acd__collapse-btn svg { transition: none; }
+  .va-acd .va-acd__done,
+  .va-acd .va-acd__status-badge,
+  .va-acd .va-acd__check-svg path { animation: none; }
   /* 按压降级由 .va-act 基类媒体块统一处理（transform: none + opacity 反馈） */
 }

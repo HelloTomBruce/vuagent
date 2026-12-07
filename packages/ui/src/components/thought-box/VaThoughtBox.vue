@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { Brain, CheckCircle2, ChevronDown, ChevronUp } from "lucide-vue-next";
+import { Brain, CheckCircle2, ChevronDown } from "lucide-vue-next";
 import type { ThoughtBoxEvents, ThoughtBoxProps } from "./types";
 
 const props = withDefaults(defineProps<ThoughtBoxProps>(), {
@@ -37,7 +37,7 @@ function expandFromSummary() {
   <!-- 1. 摘要条展示模式 -->
   <button
     v-if="props.summaryMode"
-    class="va-thought-box__summary"
+    class="va-thought-box__summary va-fade-in"
     type="button"
     title="展开过程详情"
     @click="expandFromSummary"
@@ -50,7 +50,7 @@ function expandFromSummary() {
   </button>
 
   <!-- 2. 详细思考展开盒 -->
-  <div v-else class="va-thought-box">
+  <div v-else class="va-thought-box" :class="{ 'va-thought-box--open': isExpanded }">
     <div class="va-thought-box__header" @click="toggleExpanded">
       <div class="va-thought-box__title">
         <Brain :size="15" :class="{ 'va-thought-box__pulse-icon': props.streaming }" />
@@ -58,17 +58,20 @@ function expandFromSummary() {
         <span v-if="props.duration != null" class="va-thought-box__duration">· 耗时 {{ props.duration }}s</span>
         <span v-else-if="props.streaming" class="va-thought-box__duration">· 正在深度思考…</span>
       </div>
-      <button class="va-thought-box__btn" type="button" @click.stop="toggleExpanded">
+      <button class="va-thought-box__btn" type="button" :aria-expanded="isExpanded" @click.stop="toggleExpanded">
         {{ isExpanded ? "收起" : "展开" }}
-        <ChevronUp v-if="isExpanded" :size="13" />
-        <ChevronDown v-else :size="13" />
+        <ChevronDown :size="13" class="va-thought-box__btn-chev" />
       </button>
     </div>
 
-    <div v-if="isExpanded" class="va-thought-box__content">
-      <slot>
-        {{ props.thought || (props.streaming ? "正在拆解任务意图，规划工具调用序列与沙箱执行路径…" : "暂无思考内容") }}
-      </slot>
+    <div class="va-thought-box__body" :aria-hidden="!isExpanded || undefined" :inert="!isExpanded || undefined">
+      <div class="va-thought-box__inner">
+        <div class="va-thought-box__content">
+          <slot>
+            {{ props.thought || (props.streaming ? "正在拆解任务意图，规划工具调用序列与沙箱执行路径…" : "暂无思考内容") }}
+          </slot>
+        </div>
+      </div>
     </div>
   </div>
 </template>
