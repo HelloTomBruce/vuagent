@@ -4,7 +4,7 @@
 [![docs](https://img.shields.io/badge/docs-hellotombruce.github.io%2Fvuagent-c2410c)](https://hellotombruce.github.io/vuagent/)
 [![license](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
 
-> Vue 生态第一个 Agent Ops 工具箱：共享契约层 + 自研 Agent Harness 服务端 + 88 个运行时操作组件（计划 / 审批 / 表单 / 工具调用 / 上下文审视 / 收件箱）。
+> Vue 生态第一个 Agent Ops 工具箱：共享契约层 + 自研 Agent Harness 服务端 + 90 个运行时操作组件（计划 / 审批 / 表单 / 工具调用 / 上下文审视 / 收件箱）。
 
 ## 一条命令跑起来（0.7.0）
 
@@ -24,7 +24,7 @@ AI agent 产品缺的不是又一个聊天壳，而是完整的**运行时操作
 组件库本身坚持四件事：
 
 - **薄模板 + 独立样式 + 强类型 + composable 逻辑**——每个组件一个目录，可整包安装也可单文件拷贝；
-- **零运行时依赖**——peer 仅 `vue ^3.5`，图标已随构建内联，装完即用；
+- **精简依赖**——peer 仅需 `vue ^3.5`，运行时仅依赖 `@lucide/vue` 与 `markdown-it`（产物已 external 化，不重复内联打包）；
 - **亮暗双主题**——`:root` 上的 `--va-*` 设计令牌一键换肤，跟随 `[data-theme="dark"]` / `.dark`；
 - **动效尊重系统**——全部动效尊重 `prefers-reduced-motion`。
 
@@ -40,7 +40,7 @@ AI agent 产品缺的不是又一个聊天壳，而是完整的**运行时操作
                    ▼                                               │
    @vuagent/server ──────────── SSE 事件流 ───────────────▶ @vuagent/ui
    Agent Harness 服务端                                     Agent Ops 组件库（Vue 3）
-   ReAct 循环 · HITL 审批挂起 · 工具沙箱                      88 个强类型组件
+   ReAct 循环 · HITL 审批挂起 · 工具沙箱                      90 个强类型组件
    会话检查点 · 断线重连 · 双轨可观测                         useAgentChat 流式状态机
                    ▲                                       注册表 + 动态渲染分发器
                    └────────── POST /api/action/:id ◀─────────┘
@@ -58,7 +58,7 @@ AI agent 产品缺的不是又一个聊天壳，而是完整的**运行时操作
 
 [`apps/playground`](./apps/playground) 有两个身份：
 
-1. **组件展示壳**（`pnpm dev`，端口 6995）：按分类展示全部 88 组件 + 17 hooks 的可交互 demo（`/` 总览 · `/c/<分类>` 分类页 · `/hooks`），完整性由 `pnpm showcase:check` 门禁守住；
+1. **组件展示壳**（`pnpm dev`，端口 6995）：按分类展示全部 90 组件 + 17 hooks 的可交互 demo（`/` 总览 · `/c/<分类>` 分类页 · `/hooks`），完整性由 `pnpm showcase:check` 门禁守住；
 2. **三包集成参考宿主**：以 ui 组件 + protocol 契约构建，运行时经 HTTP/SSE 与 server 进程通信（本地 `pnpm console` 同时拉起两进程）——「界面与执行解耦」架构的活示例。
 
 参考宿主内置的模型设置面板演示**供应商 1:N 模型分层**：端点与凭证在供应商层配置一次，其下挂载任意多模型；`/models/discover` 从供应商端点拉取模型列表并自动探测能力元数据（上下文窗口 / 输入模态 / 推理档位）。能力声明同时驱动运行时行为（保守策略，未声明不发）：推理档位选择器 → `reasoning_effort` / thinking budget、图片附件 → 多模态 content parts、输出上限 → `max_tokens`，推理与缓存 token 分档计价。
@@ -91,11 +91,65 @@ npm i @vuagent/ui
 ```ts
 // main.ts
 import { createApp } from "vue";
-import "@vuagent/ui/tokens.css"; // 设计令牌（亮暗双主题）
+import "@vuagent/ui/tokens.css"; // 设计令牌（亮暗双主题变量）
+import "@vuagent/ui/base.css";   // 可选：宿主画布基准（body 底色/字色与 color-scheme，防止暗色白底浅字）
 import "@vuagent/ui/styles.css"; // 全部组件样式
 import App from "./App.vue";
 
 createApp(App).mount("#app");
+```
+
+> 若宿主已有全局样式框架而未引入 `@vuagent/ui/base.css`，请在根节点（如 `body`）绑定 `background: var(--va-bg); color: var(--va-ink);`，以确保 `[data-theme="dark"]` / `.dark` 切换时页面画布同步反色。
+
+**Runtime 流式最小闭环（`useAgentChat` + `VaAgentRenderer`）**：
+
+```vue
+<script setup lang="ts">
+import { VaAgentRenderer, VaButton, VaMarkdown, useAgentChat } from "@vuagent/ui";
+import type { HarnessStreamEvent } from "@vuagent/protocol";
+
+const chat = useAgentChat();
+
+async function replayDemo() {
+  chat.clearMessages();
+  const events: HarnessStreamEvent[] = [
+    { type: "turn_start", turnId: "t1", startedAt: Date.now() },
+    { type: "text_delta", messageId: "m1", delta: "已完成检查，执行计划如下：" },
+    { type: "tool_call_start", messageId: "m1", toolCallId: "tc-1", toolName: "ui_agent_plan" },
+    {
+      type: "tool_call_args_delta",
+      toolCallId: "tc-1",
+      partialArgs: { title: "发布检查", steps: [{ id: "1", title: "依赖审计", status: "done" }] },
+    },
+    {
+      type: "tool_call_result",
+      toolCallId: "tc-1",
+      toolName: "ui_agent_plan",
+      status: "done",
+      data: { title: "发布检查", steps: [{ id: "1", title: "依赖审计", status: "done" }] },
+    },
+    { type: "turn_end", stepCount: 1, durationMs: 60 },
+  ];
+  await chat.playMockEvents(events, 20);
+}
+</script>
+
+<template>
+  <VaButton size="sm" @click="replayDemo">回放流式事件</VaButton>
+  <div v-for="m in chat.messages.value" :key="m.id">
+    <template v-for="b in m.blocks" :key="b.id">
+      <VaMarkdown v-if="b.kind === 'text'" :content="b.content" />
+      <VaAgentRenderer
+        v-else-if="b.kind === 'component'"
+        :tool-call-id="b.toolCallId"
+        :component-name="b.componentName"
+        :status="b.status"
+        :args="b.args"
+        :result="b.result"
+      />
+    </template>
+  </div>
+</template>
 ```
 
 ```vue
@@ -122,10 +176,11 @@ import { VaButton, VaToolCallCard } from "@vuagent/ui";
 ```
 
 ```bash
-npx shadcn-vue add @vuagent/approval-card
+npx shadcn-vue add @vuagent/tokens        # 先拉取亮暗双主题设计令牌（--va-*）与基础画布样式
+npx shadcn-vue add @vuagent/approval-card # 按需安装具体组件
 ```
 
-每个条目自包含：依赖的共享 composables/utils 已内联进文件，组件间依赖经 `registryDependencies` 自动携带。
+每个条目自包含：依赖的共享 composables/utils 已内联进文件，组件间依赖经 `registryDependencies` 自动携带；在应用入口引入 `styles/va-tokens.css`（及可选 `styles/va-base.css`）即可完整响应 `[data-theme="dark"]` / `.dark`。
 
 ### ③ llms.txt（给 AI 编码工具）
 
@@ -136,7 +191,7 @@ npx shadcn-vue add @vuagent/approval-card
 ```bash
 pnpm install
 
-pnpm dev            # 组件展示壳（playground，6995）：/ 总览、/c/<分类>、/hooks（88 组件 + 17 hooks 全量 demo）
+pnpm dev            # 组件展示壳（playground，6995）：/ 总览、/c/<分类>、/hooks（90 组件 + 17 hooks 全量 demo）
 pnpm console        # 本地 Agent 控制台（server 6880 + apps/console 6996 双进程）
 pnpm eval           # Agent 行为评测（真实模型跑任务套件 + 确定性评分出报告；需模型凭据，见 packages/eval/README.md）
 pnpm registry       # 重新生成 shadcn registry 工件（packages/ui/registry/）

@@ -7,7 +7,7 @@ Vue 生态的 Agent Ops 组件库：为 AI agent 产品的运行时操作界面�
 AI agent 产品的前端缺的不是通用 UI 库，而是**运行时操作界面**：agent 的执行计划怎么展示？危险操作谁来审批？工具调用链、上下文水位、后台任务收件箱长什么样？本包把这一层沉淀为可整包安装、也可单文件拷贝的组件集：
 
 - **薄模板 + 独立样式 + 强类型 + composable 逻辑**——每个组件一个目录，逻辑与视图分离；
-- **零运行时依赖**——peer 仅 `vue ^3.5`，图标随构建内联，装完即用；
+- **精简依赖**——peer 仅 `vue ^3.5`，运行时依赖 `@lucide/vue` 与 `markdown-it`（lib 构建已 external 化，不重复内联打包）；
 - **亮暗双主题**——`:root` 上的 `--va-*` 设计令牌一键换肤；
 - **动效尊重系统**——全部动效尊重 `prefers-reduced-motion`。
 
@@ -55,8 +55,8 @@ L1 基础令牌   色彩/间距原始值（换肤只改这一层）
 
 | 通道 | 形态 | 自包含策略 |
 |---|---|---|
-| npm 整包 | vite lib 构建（ES + dts），样式聚合成单一 CSS，`vue` external | 契约类型以 vendored 副本随包分发（见下） |
-| shadcn-vue registry | 74 个单文件 JSON 条目，`npx shadcn-vue add` 直接落文件 | 同目录引用随条目携带；组件间引用声明为 `registryDependencies`；共享 composables/utils 由生成器**内联**进文件 |
+| npm 整包 | vite lib 构建（ES + dts），样式聚合成单一 CSS，`vue` / `@lucide/vue` / `markdown-it` external | 契约类型以 vendored 副本随包分发（见下） |
+| shadcn-vue registry | 90 组件 + `tokens` 单文件 JSON 条目，`npx shadcn-vue add` 直接落文件 | 同目录引用随条目携带；组件间引用声明为 `registryDependencies`；共享 composables/utils 由生成器**内联**进文件 |
 
 registry 的自包含性是机械校验的不变量而非约定：CI 扫描每条目的全部相对 import，任何悬空引用即失败。这保证了「单文件拷贝」通道永远不会交付一个跑不起来的半成品。
 
@@ -76,7 +76,7 @@ registry 的自包含性是机械校验的不变量而非约定：CI 扫描每�
 
 ### 契约副本与 CI 同步
 
-npm 发布物内零 workspace 依赖，因此与 `@vuagent/protocol` 共享的组件生命周期类型以 vendored 副本随包分发。副本**不由人工编辑**：改协议 → 改 protocol 包 → 同步脚本按提示更新副本，CI 卡口机械对比两侧（类型名集合、生命周期字面量、逐名声明文本），漂移即失败。
+npm 发布物内零 workspace 依赖（仅含 `vue` peer 与 `@lucide/vue`、`markdown-it` 标准依赖），因此与 `@vuagent/protocol` 共享的组件生命周期类型以 vendored 副本随包分发。副本**不由人工编辑**：改协议 → 改 protocol 包 → 同步脚本按提示更新副本，CI 卡口机械对比两侧（类型名集合、生命周期字面量、逐名声明文本），漂移即失败。
 
 ## 核心设计决策
 

@@ -52,6 +52,7 @@ export default defineConfig({
             { text: "产品定位与架构理念", link: "/guide/overview" },
             { text: "可交互组件（L0–L3）", link: "/guide/interactive-components" },
             { text: "快速接入现有 Vue 项目", link: "/guide/getting-started" },
+            { text: "10 分钟全栈联调（Server + HITL）", link: "/guide/fullstack-starter" },
             { text: "接入项目特有工具与自定义 UI", link: "/guide/custom-tools-and-ui" },
             { text: "自定义交互组件（interaction 契约）", link: "/guide/custom-interactive-components" },
             { text: "流式消费 Hooks（自建数据域）", link: "/guide/streaming-hooks" },
