@@ -84,18 +84,49 @@ for (const { dir, rel, pkg } of packages) {
     }
   }
 
-  // 入口存在性：npm 发布时以 publishConfig 覆盖为准（开发期 main/exports 指向 src/ 是常态）
+  // 入口存在性：npm 发布时以 publishConfig 覆盖为准（覆盖 "." 与全部子路径导出）
   const entries = new Set();
   const main = pkg.publishConfig?.main ?? pkg.main;
   if (typeof main === "string") entries.add(main);
-  const rootExport = (pkg.publishConfig?.exports ?? pkg.exports)?.["."];
-  if (typeof rootExport === "string") entries.add(rootExport);
-  else if (rootExport && typeof rootExport === "object") {
-    for (const v of Object.values(rootExport)) if (typeof v === "string") entries.add(v);
+  const exportsMap = pkg.publishConfig?.exports ?? pkg.exports;
+  if (typeof exportsMap === "string") {
+    entries.add(exportsMap);
+  } else if (exportsMap && typeof exportsMap === "object") {
+    for (const sub of Object.values(exportsMap)) {
+      if (typeof sub === "string") entries.add(sub);
+      else if (sub && typeof sub === "object") {
+        for (const v of Object.values(sub)) if (typeof v === "string") entries.add(v);
+      }
+    }
   }
   for (const entry of entries) {
     const clean = entry.replace(/^\.\//, "");
     if (!set.has(clean)) problems.push(`${pkg.name}: 入口 ${entry} 不在发布内容里`);
+  }
+
+  // @vuagent/ui 额外发布校验：sideEffects 须含 **/*.css（样式自足；JS 入口不得标记副作用，
+  // 否则消费方 tree-shaking 失效——dist JS 已无 CSS 引用，样式靠显式引入 styles.css）；
+  // .d.ts 不应泄露 GlobalComponents
+  if (pkg.name === "@vuagent/ui") {
+    const sideEffects = Array.isArray(pkg.sideEffects) ? pkg.sideEffects : [];
+    const cssCovered = sideEffects.some(
+      (s) => typeof s === "string" && (s === "**/*.css" || s.endsWith("/*.css")),
+    );
+    if (!cssCovered) {
+      problems.push(`${pkg.name}: sideEffects 缺少 **/*.css（防组件样式导入被 tree-shake）`);
+    }
+    const markedJs = sideEffects.filter(
+      (s) => typeof s === "string" && (s.endsWith(".js") || s.endsWith(".mjs")),
+    );
+    if (markedJs.length) {
+      problems.push(`${pkg.name}: sideEffects 不应标记 JS 入口（关闭消费方 tree-shaking）：${markedJs.join(", ")}`);
+    }
+    const leakedDts = packed.files.filter(
+      (f) => f.endsWith(".d.ts") && fs.readFileSync(path.join(dir, f), "utf8").includes("GlobalComponents"),
+    );
+    if (leakedDts.length) {
+      problems.push(`${pkg.name}: 以下 .d.ts 泄露 GlobalComponents（skipLibCheck:false 会报错）：${leakedDts.join(", ")}`);
+    }
   }
 
   // bin 可执行性
