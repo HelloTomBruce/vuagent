@@ -116,7 +116,7 @@ function onAgentEvent(event: HarnessStreamEvent) {
 <!-- components/CopilotDrawer.vue -->
 <script setup lang="ts">
 import { ref } from "vue";
-import { useAgentChat, VaAgentRenderer } from "@vuagent/ui";
+import { useAgentChat, VaAgentRenderer, VaComposer } from "@vuagent/ui";
 
 const props = defineProps<{
   visible: boolean;
@@ -128,7 +128,7 @@ const inputPrompt = ref("");
 
 // 初始化流式状态机（消费 server 直发的 HarnessStreamEvent 词表：
 // 文本/思考链/卡片生命周期全部内建；HITL 挂起自动物化为组件块，走 registry 渲染）
-const { messages, isStreaming, sendMessage, submitAction } = useAgentChat({
+const { messages, isStreaming, sendMessage, submitAction, abort } = useAgentChat({
   apiBaseUrl: "http://localhost:6880",
   sessionId: "copilot_drawer_session",
   onError: (err) => {
@@ -137,11 +137,9 @@ const { messages, isStreaming, sendMessage, submitAction } = useAgentChat({
 });
 
 // 发送用户指令（permission: "review" 开启高危操作阻断审批）
-async function handleSend() {
-  if (!inputPrompt.value.trim() || isStreaming.value) return;
-  const prompt = inputPrompt.value;
-  inputPrompt.value = "";
-
+// 空值拦截 / 回车提交 / 发送后清空均由 VaComposer 内建；
+// 运行中重复发送被状态机静默拒绝（isStreaming 守卫），busy 态停止钮走 abort
+async function handleSend(prompt: string) {
   await sendMessage(prompt, {
     mode: "ask",
     permission: "review",
@@ -186,17 +184,16 @@ async function handleSend() {
       </div>
     </div>
 
-    <!-- 底部输入框 -->
+    <!-- 底部输入区：组件库 VaComposer——回车提交、发送后清空内建；
+         busy 时发送钮自动变停止钮（终止在途轮），无需宿主自绘双状态按钮 -->
     <div class="drawer-footer">
-      <input
-        v-model="inputPrompt"
-        :disabled="isStreaming"
+      <VaComposer
+        v-model:text="inputPrompt"
+        :busy="isStreaming"
         placeholder="向 Copilot 提问或指派任务..."
-        @keydown.enter="handleSend"
+        @send="handleSend"
+        @stop="abort"
       />
-      <button :disabled="isStreaming" @click="handleSend">
-        {{ isStreaming ? "执行中..." : "发送" }}
-      </button>
     </div>
   </div>
 </template>
@@ -232,14 +229,6 @@ async function handleSend() {
 .drawer-footer {
   padding: 16px;
   border-top: 1px solid var(--va-color-border, #e5e7eb);
-  display: flex;
-  gap: 8px;
-}
-.drawer-footer input {
-  flex: 1;
-  padding: 8px 12px;
-  border: 1px solid var(--va-color-border, #d1d5db);
-  border-radius: 6px;
 }
 </style>
 ```

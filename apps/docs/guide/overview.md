@@ -2,6 +2,11 @@
 
 > Vuagent 是 Vue 3 生态中面向生产级业务系统的嵌入式 Agent 运行时与操作层套件。
 
+<script setup>
+// 组件计数与组件参考页同源（meta/components.mjs 单一数据源），避免手写数字漂移
+import { categories, components } from "../../../meta/components.mjs";
+</script>
+
 传统的 AI 对话组件通常局限于「文本输入框 + Markdown 流式消息」，无法满足真实业务场景中对 **复杂任务执行、高风险操作审批、状态可观测与业务逻辑深度联动** 的要求。
 
 Vuagent 彻底打破了这一局限，围绕三大核心定位构建：
@@ -69,7 +74,7 @@ Vuagent 坚守「**界面与执行解耦**」的架构哲学。前端不是任�
    ┌───────────────────────────┐                 ┌───────────────────────────┐
    │ 官方 @vuagent/server 或    │                 │ 宿主 Vue 3 项目            │
    │ 任意符合协议的自定义后端   │                 │                           │
-   │ (Python/Go/Java)          │                 │ 73+ 运行时组件 (@vuagent/ui)│
+   │ (Python/Go/Java)          │                 │ 全量运行时组件 (@vuagent/ui)│
    │                           │                 │ 业务专属 UI 卡片           │
    │ ReAct 循环 · HITL 挂起    │                 │ useAgentChat 流式状态机    │
    │ 工具沙箱 · 崩溃恢复       │                 │ VaAgentRenderer 动态分发器 │
@@ -97,5 +102,5 @@ Vuagent 坚守「**界面与执行解耦**」的架构哲学。前端不是任�
 | 模块 | 包名 | 职责 | 适用人群 / 场景 |
 | :--- | :--- | :--- | :--- |
 | **契约层** | [`@vuagent/protocol`](/protocol/overview) | 定义全链路共享的 TypeBox Schema、18 种流式事件、工具声明与生命周期。 | 所有开发者、以及希望自研 Harness 服务端的团队。 |
-| **界面层** | [`@vuagent/ui`](/guide/getting-started) | 提供 88 个 Agent Ops 组件（10 个分类：Agent-Ops / Chat / 基础 / 动效 / 表单 / 反馈 / 图表 / Screens / Blocks / Illustrations）、流式状态机、动态渲染分发器与样式令牌。 | 需要在 Vue 项目中构建 Agent 页面或嵌入卡片的工程师。 |
+| **界面层** | [`@vuagent/ui`](/guide/getting-started) | 提供 {{ components.length }} 个 Agent Ops 组件（{{ categories.length }} 个分类：Agent-Ops / Chat / 基础 / 表单 / 反馈 / 图表 / Screens / Blocks / Illustrations / 动效）、流式状态机、动态渲染分发器与样式令牌。 | 需要在 Vue 项目中构建 Agent 页面或嵌入卡片的工程师。 |
 | **执行层** | [`@vuagent/server`](/server/overview) | 官方自研生产级 Agent Harness：ReAct 循环、断线重连、HITL 挂起、上下文治理与模型驱动。 | 需要即插即用、开箱可落地的工业级 Agent 后端服务的团队。 |
