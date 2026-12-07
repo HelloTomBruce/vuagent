@@ -1,12 +1,20 @@
 import { defineConfig, postcssIsolateStyles } from "vitepress";
 
+// 站点部署在子路径（GitHub Pages /vuagent/）。实证：本版 VitePress（1.6.x）不会给
+// head 里的 link[href] 自动拼 base，绝对路径图标链接必须显式带前缀，否则线上 404。
+const base = "/vuagent/";
+
 export default defineConfig({
   lang: "zh-CN",
-  base: "/vuagent/",
+  base,
   title: "Vuagent",
   description: "Vue 生态 Agent 运行时与操作层套件：业务快速嵌入、自定义工具/UI、协议解耦对接、工业级 Harness 服务端",
   head: [
-    ["link", { rel: "icon", href: "/favicon.ico" }],
+    // Favicon（品牌规范见 logo/README.md）：SVG 现代浏览器优先，PNG 32px 回退，
+    // /favicon.ico 兜底「按默认路径探测」的客户端（此前该文件缺失，整站图标 404）
+    ["link", { rel: "icon", type: "image/svg+xml", href: `${base}logo/vuagent-favicon.svg` }],
+    ["link", { rel: "icon", type: "image/png", sizes: "32x32", href: `${base}logo/favicon-32.png` }],
+    ["link", { rel: "shortcut icon", href: `${base}favicon.ico` }],
   ],
   vite: {
     server: {
