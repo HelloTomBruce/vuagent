@@ -2,18 +2,18 @@
 /**
  * Agent Harness 控制台（编排层）
  * 视图层已组件化至 ./console/components/，数据层在 ./console/composables/：
- *   ConsoleSidebar / VaComposer(座位区 slot) / TurnList(AssistantTurn/CardRenderer)
+ *   ConsoleSidebar / VaComposer(座位区 slot) / ConsoleChatView(插槽: ConsoleUserBubble/ConsoleThoughtChrome/ConsoleCardSlot/ConsoleTurnFoot)
  *   DockedPlanBar / settings/SettingsModal(+ModelProfilesPanel/InteractionPanel)；
  *   消息区顶部「对话/轨迹」tab（轨迹宽幅视图）；右侧栏仅保留审批收件箱；
  *   样式集中于 console/styles/console.css
  * 本文件只保留：组合式装配、欢迎页 hero 文案与用户动作编排。
  */
 import { computed, nextTick, onMounted, onUnmounted, ref, useTemplateRef, watch } from "vue";
-import { ArrowDown, ArrowRight, ChevronDown, History, PanelRight, Route } from "lucide-vue-next";
-import { formatTokens, useStickToBottom, VaCommandMenu, VaComposer, VaConfirmHost, VaContextWindow, VaEmptyHero, VaPopover, VaQueueDock, VaSegmentedControl, VaSkeleton, VaSkillsPanel, VaToaster, VaTooltip, VaTrajectory, VaTurnRail, vaToaster } from "@vuagent/ui";
-import type { CommandItem, NotificationItem, QueueItem, ComposerAttachment } from "@vuagent/ui";
+import { ArrowRight, ChevronDown, History, PanelRight, Route } from "lucide-vue-next";
+import { formatTokens, VaCommandMenu, VaComposer, VaConfirmHost, VaContextWindow, VaEmptyHero, VaPopover, VaQueueDock, VaSegmentedControl, VaSkeleton, VaSkillsPanel, VaToaster, VaTooltip, VaTrajectory, vaToaster } from "@vuagent/ui";
+import type { CommandItem, NotificationItem } from "@vuagent/ui";
 import type { ContextPart } from "@vuagent/ui";
-import type { Decision, TurnRailItem } from "@vuagent/ui";
+import type { Decision } from "@vuagent/ui";
 import ConsoleSidebar from "./console/components/ConsoleSidebar.vue";
 import ComposerMenu from "./console/components/ComposerMenu.vue";
 import ConsoleRightSidebar from "./console/components/ConsoleRightSidebar.vue";
@@ -26,7 +26,7 @@ import ToolsPanel from "./console/components/settings/ToolsPanel.vue";
 import McpPanel from "./console/components/settings/McpPanel.vue";
 import ConfigPanel from "./console/components/settings/ConfigPanel.vue";
 import type { SettingsTab } from "./console/components/settings/types";
-import TurnList from "./console/components/TurnList.vue";
+import ConsoleChatView from "./console/components/ConsoleChatView.vue";
 import ConsoleContextTab from "./console/components/ConsoleContextTab.vue";
 import ReasoningEffortMenu from "./console/components/ReasoningEffortMenu.vue";
 import {
@@ -40,11 +40,13 @@ import {
   collectTurnAttachments,
   collectTurnImages,
   disposeAttachments,
-  readImageToBase64,
   snapshotAttachments,
 } from "./console/composables/attachments";
-import type { AttachmentSource } from "./console/composables/attachments";
 import { useApprovals } from "./console/composables/useApprovals";
+import { useMessageQueue } from "./console/composables/composer/useMessageQueue";
+import { useMentions } from "./console/composables/composer/useMentions";
+import { useSlashSkills } from "./console/composables/composer/useSlashSkills";
+import { useAttachments } from "./console/composables/composer/useAttachments";
 import { useConsoleToolsConfig } from "./console/composables/useConsoleToolsConfig";
 import { useConsoleSkills } from "./console/composables/useConsoleSkills";
 import { useConsoleMcp } from "./console/composables/useConsoleMcp";
@@ -118,15 +120,19 @@ const {
 const activeWorkspaceName = computed(() => ws.currentWorkspace.value?.name || "");
 
 
-const chatScrollRef = useTemplateRef<HTMLElement>("chatScrollRef");
 const composerRef = useTemplateRef<{ focus: () => void }>("composerRef");
-
 /**
- * 贴底跟随：流式输出仅在用户位于底部时自动跟随；用户上翻后立即解除，
- * 不再每个 SSE 数据块强制 scrollTop = scrollHeight（此前与用户滚轮互相打架导致卡顿）。
- * 发送消息 / 切换会话等显式动作用 { force: true } 强制回底。
+ * 消息流滚动所有权（B2 迁移）：滚动容器移交 VaMessageStream（内部 useStickToBottom 同源），
+ * Console 经 expose 委托钉底/回底；VaTurnRail 的定位容器经 chatStreamEl 传入。
  */
-const { isPinned: isChatPinned, onScroll: onChatScroll, scrollToBottom } = useStickToBottom(chatScrollRef);
+const chatViewComp = useTemplateRef<{
+  scrollToBottom: (options?: { force?: boolean }) => void;
+}>("chatViewComp");
+/** useChatStream / useSessions 的滚动回调契约（plain / {force} 两形态）原样兼容——
+ * 实现委托给 ConsoleChatView 的 expose（滚动所有权在其内部） */
+function scrollToBottom(options?: { force?: boolean }) {
+  chatViewComp.value?.scrollToBottom(options);
+}
 
 /* ==========================================================================
    组合式装配（数据层）
@@ -488,372 +494,68 @@ const isCompacting = ref(false);
 /** 流式间隙指示已移除（原 TASK-075 的 VaThinkingLoader）：与 AssistantTurn 轮内的
  *  思考折叠框占位 + 「正在分析中」光标重复——三重指示并存且观感差，轮内指示位置更准确 */
 
-/* ---------- 运行中入队（TASK-076 F2：VaQueueDock；composer busy 不拦截 send，宿主自排队） ---------- */
-const messageQueue = ref<QueueItem[]>([]);
-/**
- * 队列项的附件快照（TASK-082）：入队时随文本保存，flush 消费 / 移除时释放。
- * QueueItem 类型属 @vuagent/ui（仅 id/text）不可扩展，故宿主侧以 id 侧车存储。
- */
-const queuedAttachmentSnapshots = new Map<string, AttachmentSource>();
+/* ---------- Composer 四段交互状态机（B2 迁移 TASK-117 P2：自内联段抽离至 composables/composer/，
+ *  导出名与原局部名一致——模板与 handleSend 消费面零改动；交互逻辑首次可单测） ---------- */
+const {
+  attachments,
+  composerAttachmentSource,
+  snapshotForQueue,
+  takeQueuedAttachments,
+  clearAttachments,
+  onRemoveAttachment,
+  onFilesSelected,
+} = useAttachments({ supportsImageInput });
 
-function enqueueMessage(text: string): QueueItem {
-  const item: QueueItem = { id: `q-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, text };
-  messageQueue.value.push(item);
-  vaToaster.add({ title: "已加入队列", description: "当前会话运行中，结束后自动发送", kind: "info" });
-  return item;
-}
-
-/** 取出并摘除队列项的附件快照（一次性消费语义） */
-function takeQueuedAttachments(id: string): AttachmentSource | undefined {
-  const snap = queuedAttachmentSnapshots.get(id);
-  if (snap) queuedAttachmentSnapshots.delete(id);
-  return snap;
-}
-
-function onQueueRemove(index: number) {
-  const [item] = messageQueue.value.splice(index, 1);
-  // 随项保存的附件快照一并释放，对象 URL / 缓存不留孤儿
-  const snap = item ? takeQueuedAttachments(item.id) : undefined;
-  if (snap) disposeAttachments(snap);
-}
-
-/** 插队：移动到队首；会话空闲则立即下发 */
-function onQueueSendNow(index: number) {
-  const [item] = messageQueue.value.splice(index, 1);
-  if (!item) return;
-  if (!isRunning.value) {
-    void handleSend(item.text, item.id);
-    return;
-  }
-  messageQueue.value.unshift(item);
-}
-
-/**
- * 立即发送：中止当前运行并立即下发该条（空闲时等同直发）。
- * 编排：目标项插回队首 → stopExecution → 结束沿 watch 自动下发队首（=目标项）。
- * 下发完全复用既有结束沿机制，不手动补发——避免与 watch 双发的微任务竞态；
- * 中止失败（服务端未受理）时降级为插队语义，由当前 run 自然结束沿下发队首。
- */
-async function onQueueSendImmediately(index: number) {
-  const [item] = messageQueue.value.splice(index, 1);
-  if (!item) return;
-  if (!isRunning.value) {
-    void handleSend(item.text, item.id);
-    return;
-  }
-  messageQueue.value.unshift(item);
-  try {
-    await stopExecution();
-  } catch {
-    vaToaster.add({ title: "中止当前运行失败", description: "已将该条移到队首，运行结束后自动发送", kind: "warning" });
-    return;
-  }
-  vaToaster.add({ title: "已中止当前运行", description: "正在发送该条排队消息", kind: "info" });
-}
-
-function onQueueEdit(index: number, text: string) {
-  if (messageQueue.value[index]) messageQueue.value[index].text = text;
-}
-
-/** 运行结束沿：按队列顺序自动下发（每轮 handleSend 内部仍受 isRunning 保护） */
-watch(isRunning, (running, prev) => {
-  if (prev === true && running === false && messageQueue.value.length > 0 && !isNewChat.value) {
-    const next = messageQueue.value.shift();
-    if (next) setTimeout(() => void handleSend(next.text, next.id), 400);
-  }
+const {
+  messageQueue,
+  enqueueMessage,
+  onQueueRemove,
+  onQueueSendNow,
+  onQueueSendImmediately,
+  onQueueEdit,
+} = useMessageQueue({
+  isRunning,
+  isNewChat,
+  onSend: (text: string, queueItemId?: string) => handleSend(text, queueItemId),
+  onStop: stopExecution,
+  takeQueuedAttachments,
+  disposeAttachments,
 });
 
-/* ---------- @提及 文件引用（TASK-076 重构：弹窗 → 输入框上方浮层，不打断输入） ----------
- * 交互契约：输入框文本末尾匹配 /(?:^|\s)@([^\s@]*)$/ 时打开浮层，继续输入即过滤；
- * ↑↓ 导航、Enter/Tab 选中、Esc 关闭（window capture 拦截，先于 composer 的 Enter=发送）；
- * 选中后以 @<path> 内联令牌插入，发送时在 handleSend 展开为 [@引用文件] 块
- */
-const mentionOpen = ref(false);
-const mentionQuery = ref("");
-const mentionFiles = ref<string[]>([]);
-const mentionFilesLoading = ref(false);
-const mentionActiveIdx = ref(0);
-/** 已插入的引用路径集合（发送时展开；按文本中是否仍存在自清洁） */
-const referencedFiles = new Set<string>();
-let mentionFetchedForWs = "";
-
-const mentionOptions = computed(() => {
-  const q = mentionQuery.value.toLowerCase();
-  const list = q ? mentionFiles.value.filter((f) => f.toLowerCase().includes(q)) : mentionFiles.value;
-  return list.slice(0, 50);
+const {
+  skillOpen,
+  skillOptions,
+  skillActiveIdx,
+  skillActiveSafe,
+  skillAnchor,
+  onSkillPick,
+  onSkillKeydown,
+} = useSlashSkills({
+  composerText,
+  composerRef,
+  skills,
+  fetchSkills,
+  activeWorkspaceId,
 });
 
-/** 评审 N4：过滤收窄时 clamp 高亮下标（0..len-1），Enter 永不落在 undefined 上 */
-const mentionActiveSafe = computed(() => {
-  const n = mentionOptions.value.length;
-  return n === 0 ? 0 : Math.min(mentionActiveIdx.value, n - 1);
+const {
+  mentionOpen,
+  mentionFiles,
+  mentionFilesLoading,
+  mentionActiveIdx,
+  mentionOptions,
+  mentionActiveSafe,
+  mentionAnchor,
+  referencedFiles,
+  onMentionPick,
+  openMentionPanel,
+  onMentionKeydown,
+} = useMentions({
+  composerText,
+  composerRef,
+  activeWorkspaceId,
+  fetchWorkspaceFiles,
 });
-
-/** 可见 composer 元素作为外部锚点（hero / chat 两场景同一时刻仅一个可见） */
-/** 提及浮层锚点：打开时测量可见 composer（两场景共享一个浮层实例） */
-const mentionAnchor = computed<HTMLElement | null>(() =>
-  mentionOpen.value ? findVisibleComposerEl() : null
-);
-
-function findVisibleComposerEl(): HTMLElement | null {
-  for (const el of Array.from(document.querySelectorAll<HTMLElement>(".va-console__main .va-cmp"))) {
-    if (el.offsetParent !== null) return el;
-  }
-  return null;
-}
-
-async function loadMentionFiles(wsId: string) {
-  if (!wsId || mentionFetchedForWs === wsId) return;
-  mentionFilesLoading.value = true;
-  try {
-    const data = await fetchWorkspaceFiles(wsId);
-    const out: string[] = [];
-    const walk = (nodes: Array<{ path: string; type?: string; children?: unknown[] }>): void => {
-      for (const n of nodes ?? []) {
-        if (n.type === "dir" && Array.isArray(n.children)) walk(n.children as never);
-        else out.push(n.path);
-      }
-    };
-    walk((data?.tree ?? []) as never);
-    mentionFiles.value = out;
-    mentionFetchedForWs = wsId;
-  } finally {
-    mentionFilesLoading.value = false;
-  }
-}
-
-watch(composerText, (text) => {
-  const m = /(?:^|\s)@([^\s@]*)$/.exec(text);
-  if (m && activeWorkspaceId.value) {
-    mentionQuery.value = m[1] ?? "";
-    if (!mentionOpen.value) {
-      mentionOpen.value = true;
-      mentionActiveIdx.value = 0;
-      void loadMentionFiles(activeWorkspaceId.value);
-    }
-  } else if (mentionOpen.value) {
-    mentionOpen.value = false;
-  }
-});
-
-function onMentionPick(path: string) {
-  // 以 @<path> 内联令牌替换末尾 @query，并补尾随空格
-  composerText.value = composerText.value.replace(/(?:^|\s)@([^\s@]*)$/, (full) =>
-    full.startsWith("@") ? `@${path} ` : ` @${path} `,
-  );
-  referencedFiles.add(path);
-  mentionOpen.value = false;
-  composerRef.value?.focus();
-}
-
-/** 三点菜单「引用工作区文件…」直达浮层：清空尾随并插入 @ 触发，聚焦输入 */
-function openMentionPanel() {
-  const t = composerText.value;
-  if (!/@([^\s@]*)$/.test(t)) {
-    composerText.value = t && !t.endsWith(" ") && !t.endsWith("\n") ? `${t} @` : `${t}@`;
-  } else {
-    mentionQuery.value = "";
-    mentionOpen.value = true;
-  }
-  void loadMentionFiles(activeWorkspaceId.value);
-  void nextTick(() => composerRef.value?.focus());
-}
-
-/** 浮层打开期间的键盘拦截（capture 先于 composer 自身的 Enter=发送） */
-function onMentionKeydown(e: KeyboardEvent) {
-  if (!mentionOpen.value) return;
-  const n = mentionOptions.value.length;
-  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-    e.preventDefault();
-    e.stopImmediatePropagation();
-    const dir = e.key === "ArrowDown" ? 1 : -1;
-    const base = mentionActiveSafe.value;
-    mentionActiveIdx.value = n > 0 ? (base + dir + n) % n : 0;
-  } else if (e.key === "Enter" || e.key === "Tab") {
-    const path = mentionOptions.value[mentionActiveSafe.value];
-    if (path) {
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      onMentionPick(path);
-    }
-  } else if (e.key === "Escape") {
-    e.preventDefault();
-    e.stopImmediatePropagation();
-    mentionOpen.value = false;
-  }
-}
-
-/* ---------- /技能 斜杠提及（TASK-098，镜像 @提及交互契约） ----------
- * 交互契约：输入框文本末尾匹配 /(?:^|\s)\/([a-z0-9-]*)$/ 时打开浮层（"/" 逐字即出列表），
- * 继续输入即过滤；↑↓ 导航、Enter/Tab 选中、Esc 关闭；
- * 选中后以 /<name> 内联令牌插入，服务端在轮次开始时展开技能正文注入上下文（确定性生效）
- */
-const skillOpen = ref(false);
-const skillQuery = ref("");
-const skillActiveIdx = ref(0);
-
-const skillActiveSafe = computed(() => {
-  const n = skillOptions.value.length;
-  return n === 0 ? 0 : Math.min(skillActiveIdx.value, n - 1);
-});
-
-const skillOptions = computed(() => {
-  // 只列可用技能：设置里停用（含文件级禁用，enabled 恒 false）的不出现在 "/" 列表——
-  // server 侧斜杠展开同样拒绝禁用技能（get 返回 undefined），这里是 UX 对齐
-  const available = skills.value.filter((s) => s.enabled);
-  const q = skillQuery.value.toLowerCase();
-  const list = available.filter(
-    (s) => !q || s.name.toLowerCase().includes(q) || s.description.toLowerCase().includes(q)
-  );
-  return list.slice(0, 50);
-});
-
-/** 提及浮层锚点：打开时测量可见 composer（与 @ 浮层共享定位机制） */
-const skillAnchor = computed<HTMLElement | null>(() =>
-  skillOpen.value ? findVisibleComposerEl() : null
-);
-
-watch(composerText, (text) => {
-  const m = /(?:^|\s)\/([a-z0-9-]*)$/.exec(text);
-  if (m) {
-    skillQuery.value = m[1] ?? "";
-    if (!skillOpen.value) {
-      skillOpen.value = true;
-      skillActiveIdx.value = 0;
-      // 目录缺失（如首拉失败）时补拉；已拉取则直接用内存目录
-      if (skills.value.length === 0) void fetchSkills(activeWorkspaceId.value || undefined);
-    }
-  } else if (skillOpen.value) {
-    skillOpen.value = false;
-  }
-});
-
-function onSkillPick(name: string) {
-  // 以 /<name> 内联令牌替换末尾 /query，并补尾随空格
-  composerText.value = composerText.value.replace(/(?:^|\s)\/([a-z0-9-]*)$/, (full) =>
-    full.startsWith("/") ? `/${name} ` : ` /${name} `,
-  );
-  skillOpen.value = false;
-  composerRef.value?.focus();
-}
-
-/** 浮层打开期间的键盘拦截（capture 先于 composer 自身的 Enter=发送） */
-function onSkillKeydown(e: KeyboardEvent) {
-  if (!skillOpen.value) return;
-  const n = skillOptions.value.length;
-  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-    e.preventDefault();
-    e.stopImmediatePropagation();
-    const dir = e.key === "ArrowDown" ? 1 : -1;
-    const base = skillActiveSafe.value;
-    skillActiveIdx.value = n > 0 ? (base + dir + n) % n : 0;
-  } else if (e.key === "Enter" || e.key === "Tab") {
-    const name = skillOptions.value[skillActiveSafe.value]?.name;
-    if (name) {
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      onSkillPick(name);
-    }
-  } else if (e.key === "Escape") {
-    e.preventDefault();
-    e.stopImmediatePropagation();
-    skillOpen.value = false;
-  }
-}
-
-/* ---------- 附件（TASK-076 F2：composer 内建 attachable；文本客户端读取内联，不绕审批链） ---------- */
-const attachments = ref<ComposerAttachment[]>([]);
-/** 附件文本缓存（filesSelected 时即读；发送时内联进 prompt） */
-const attachmentTexts = new Map<string, string>();
-/** 图片附件 base64 缓存（能力运行时 P2 视觉通道；发送时经 images 字段进 content parts） */
-const imageDatas = new Map<string, { name: string; mediaType: string; data: string }>();
-/** 尚未读完 base64 的图片 File 引用：发送瞬间补读，杜绝「chip 清了、图没发」的静默丢失 */
-const imageFiles = new Map<string, File>();
-
-/** composer 实时附件来源（TASK-082 抽象：与队列项快照同一访问层） */
-function composerAttachmentSource(): AttachmentSource {
-  return { atts: attachments.value, texts: attachmentTexts, images: imageDatas, files: imageFiles };
-}
-
-const ATTACH_INLINE_CAP = 48 * 1024;
-/** 与服务端 /api/chat 校验同口径：类型白名单 / 单张 5MB / 单轮 4 张 */
-const IMAGE_MEDIA_WHITELIST = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
-const IMAGE_MAX_BYTES = 5 * 1024 * 1024;
-const IMAGE_MAX_PER_TURN = 4;
-
-function onFilesSelected(files: File[]) {
-  for (const f of files.slice(0, 6)) {
-    const id = `att-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    const isImage = f.type.startsWith("image/");
-
-    // 能力联动（P0）：模型未声明支持图片时拒绝图片附件并说明原因，
-    // 而不是静默丢弃或等 provider 返回 400。
-    if (isImage && !supportsImageInput.value) {
-      vaToaster.add({
-        title: `当前模型未声明支持图片输入`,
-        description: "在「模型设置 → 能力标记」中勾选图片后即可上传",
-        kind: "warning",
-      });
-      continue;
-    }
-
-    // 视觉通道（P2）：类型/大小预检与服务端同口径，服务端兜底校验
-    if (isImage) {
-      if (!IMAGE_MEDIA_WHITELIST.has(f.type)) {
-        vaToaster.add({ title: `不支持的图片类型 ${f.type || "(未知)"}`, description: "支持 png / jpeg / webp / gif", kind: "warning" });
-        continue;
-      }
-      if (f.size > IMAGE_MAX_BYTES) {
-        vaToaster.add({ title: `图片「${f.name}」超过 5MB 上限`, kind: "warning" });
-        continue;
-      }
-      if (attachments.value.filter((a) => a.kind === "image").length >= IMAGE_MAX_PER_TURN) {
-        vaToaster.add({ title: `单轮最多 ${IMAGE_MAX_PER_TURN} 张图片`, kind: "warning" });
-        continue;
-      }
-    }
-
-    attachments.value.push({
-      id,
-      name: f.name,
-      size: f.size,
-      kind: isImage ? "image" : "file",
-      previewUrl: isImage ? URL.createObjectURL(f) : undefined,
-    });
-    if (isImage) {
-      // 读为 base64（视觉通道：随请求 images 字段发送）；发送时若仍未读完会补读
-      imageFiles.set(id, f);
-      void readImageToBase64(id, f, imageDatas, imageFiles);
-      continue;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      // chip 已移除 / 所有权已转移（入队快照）时不写回，防陈旧缓存
-      if (!attachments.value.some((a) => a.id === id)) return;
-      let content = String(reader.result ?? "");
-      if (content.length > ATTACH_INLINE_CAP) {
-        content = `${content.slice(0, ATTACH_INLINE_CAP)}\n…（超出 48KB 已截断）`;
-      }
-      attachmentTexts.set(id, content);
-    };
-    reader.readAsText(f);
-  }
-}
-
-function clearAttachments() {
-  disposeAttachments(composerAttachmentSource());
-  attachments.value = [];
-}
-
-function onRemoveAttachment(id: string) {
-  const a = attachments.value.find((x) => x.id === id);
-  if (a?.previewUrl) URL.revokeObjectURL(a.previewUrl);
-  attachmentTexts.delete(id);
-  imageDatas.delete(id);
-  imageFiles.delete(id);
-  attachments.value = attachments.value.filter((x) => x.id !== id);
-}
-
 
 /** TASK-008 手动压缩：调服务端压缩接口 → 消费返回的新占用(totalTokens/parts)刷新仪表 → toast 释放量 */
 async function onCompactSession() {
@@ -927,33 +629,6 @@ function onHeroCreateSession(wsId: string) {
 // 会话级聚合轨迹（跨 turn；服务端事件自带轮次编号，台账按「第 N 轮」分组）
 const sessionTrajEvents = computed(() => chatTurns.value.flatMap((t) => t.trajEvents || []));
 
-/**
- * 右侧快速跳转轨（多轮跳转）：每轮用户提问一枚标记（助手回复不单列，避免标记密度翻倍），
- * 预览文案取提问首行；该轮之后的助手轮仍在流式时给对应标记挂脉冲态。
- */
-const chatRailItems = computed<TurnRailItem[]>(() =>
-  chatTurns.value.flatMap((turn, index) => {
-    if (turn.role !== "user") return [];
-    const reply = chatTurns.value[index + 1];
-    const text = (turn.content || "").replace(/\s+/g, " ").trim();
-    const attachmentCount = turn.attachments?.length ?? 0;
-    const label = text
-      ? text.length > 48
-        ? `${text.slice(0, 48)}…`
-        : text
-      : attachmentCount
-        ? `[附件 ×${attachmentCount}]`
-        : "（空消息）";
-    return [
-      {
-        id: turn.id,
-        label,
-        role: "user" as const,
-        status: reply?.role === "assistant" && reply.isStreaming ? ("streaming" as const) : undefined,
-      },
-    ];
-  })
-);
 
 // Context 仪表上限跟随当前选中模型档声明的窗口大小
 // （与服务端 usage 事件携带的 contextWindow 同源；usage 事件到达时同样会覆盖）
@@ -1119,7 +794,7 @@ async function handleSend(promptOverride?: string, queueItemId?: string) {
         : snapshotAttachments(composerAttachmentSource());
     const item = enqueueMessage(queued);
     if (snap) {
-      queuedAttachmentSnapshots.set(item.id, snap);
+      snapshotForQueue(item.id, snap);
       if (!queueItemId && !promptOverride) attachments.value = []; // 所有权已转移给队列项
     }
     return;
@@ -1439,44 +1114,18 @@ function quickFillPrompt(text: string) {
           aria-label="主区视图"
         />
 
-        <!-- 对话视图：消息瀑布流（滚动区域；wrap 提供「回到底部」按钮的定位锚点） -->
+        <!-- 对话视图：消息瀑布流（B2+TASK-117 P1：滚动/锚点/折叠经 ConsoleChatView 承接） -->
         <div v-show="mainViewTab === 'chat'" class="va-console__stream-wrap">
-          <div
-            ref="chatScrollRef"
-            class="va-console__messages-stream"
-            @scroll.passive="onChatScroll"
-          >
-            <!-- 成本迷你占比条已移除：全局 24h 按模型 token 份额挂在会话消息流顶部
-                 语义错位（与 composer 的 Context 上下文占用混淆）、钉底时永远滚出视野、
-                 top-4 截断重归一失真；完整分解见 UsagePanel（byModel 共用同一数据域） -->
-            <TurnList
-              :turns="chatTurns"
-              @approve="onTurnApprove"
-              @deny="onTurnDeny"
-              @regenerate="regenerateTurn"
-              @feedback="onFeedback"
-            />
-            <!-- 流式间隙指示由 AssistantTurn 轮内承担（思考折叠框占位 + 「正在分析中」光标），
-                 此处不再叠加 VaThinkingLoader——三重指示并存且胶囊被 flex 拉伸成通栏长条 -->
-          </div>
-
-          <!-- 多轮快速跳转轨（右侧）：滚动跟随高亮 + 点击定位；轮次 ≤1 自动隐藏 -->
-          <VaTurnRail
-            :items="chatRailItems"
-            :container="chatScrollRef"
-            class="va-console__turn-rail"
+          <ConsoleChatView
+            ref="chatViewComp"
+            :turns="chatTurns"
+            :is-running="isRunning"
+            :active="true"
+            @approve="onTurnApprove"
+            @deny="onTurnDeny"
+            @regenerate="regenerateTurn"
+            @feedback="onFeedback"
           />
-
-          <!-- 上翻解除钉底后出现；点击强制回底并恢复流式跟随 -->
-          <button
-            v-if="!isChatPinned"
-            class="va-console__scroll-bottom"
-            type="button"
-            @click="scrollToBottom({ force: true })"
-          >
-            <ArrowDown :size="13" />
-            <span>回到底部</span>
-          </button>
         </div>
 
         <!-- 轨迹视图：三泳道台账 + 时间线（宽幅去卡片化 + 主从详情） -->

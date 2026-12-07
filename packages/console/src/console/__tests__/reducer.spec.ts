@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { applyStreamEvent, applyUiComponentResult, recordSeq, type ReducerSink } from "../stream/reducer";
 import { setupDefaultAgentRegistry } from "@vuagent/ui";
-import type { MessageTurn, PlanStep } from "../types";
+import type { MessageTurn, PlanStep, ActionCard } from "../types";
 
 // 0.9.0 W3：L2 分发依赖 registry 注册态（ui_option_picker/wizard/data_table）
 setupDefaultAgentRegistry();
@@ -410,7 +410,7 @@ describe("applyUiComponentResult — UI 工具结果 → 卡片分发", () => {
     expect(turn.cards![1].id).toBe("traj-call-5");
   });
 
-  it("ui_approval_card 工具结果不生成卡片（HITL 流负责）", () => {
+  it("ui_approval_card 直接渲染（无挂起）→ 落 ui 卡（只读审批卡演示）", () => {
     const turn = makeTurn();
     applyUiComponentResult(
       turn,
@@ -418,7 +418,31 @@ describe("applyUiComponentResult — UI 工具结果 → 卡片分发", () => {
       "call-6",
       makeSink().sink
     );
-    expect(turn.cards).toHaveLength(0);
+    // 修复前无条件丢弃 → 只剩裸工具调用卡（「审批卡没有正确渲染」根因）
+    expect(turn.cards!.map((c) => c.id)).toEqual(["ui-call-6"]);
+    expect(turn.cards![0].type).toBe("ui");
+    expect(turn.cards![0].data.component).toBe("ui_approval_card");
+    // 伴生 call 卡被双卡治理移除，blocks 占位同步
+    expect(turn.blocks!.some((b) => b.kind === "card" && b.cardId === "call-6")).toBe(false);
+  });
+
+  it("ui_approval_card HITL 挂起回声（同 toolCallId 已有审批卡）→ 不重复建卡", () => {
+    const turn = makeTurn();
+    // 模拟 suspended 事件已落审批卡（actionId = toolCallId）
+    turn.cards = [
+      {
+        id: "approval-call-6",
+        type: "approval",
+        data: { actionId: "call-6", status: "pending" },
+      } as unknown as ActionCard,
+    ];
+    applyUiComponentResult(
+      turn,
+      { rendered: true, component: "ui_approval_card", props: { title: "x" } },
+      "call-6",
+      makeSink().sink
+    );
+    expect(turn.cards!.map((c) => c.id)).toEqual(["approval-call-6"]); // 不新增 ui 卡
   });
 
   it("同一 toolCallId 的工具结果重放自动去重", () => {
@@ -541,13 +565,19 @@ describe("双卡治理（纯 UI 工具调用卡抑制）", () => {
     expect(turn.cards![0].data.status).toBe("error");
   });
 
-  it("L1/L2/L3 交互工具：call 卡保留（审计轨迹），交互结果不额外落通用 ui 卡", () => {
+  it("L1/L2/L3 交互工具 HITL 挂起回声：call 卡保留（审计轨迹），交互结果不额外落通用 ui 卡", () => {
     for (const [toolCallId, component, extra] of [
       ["c-l1", "ui_approval_card", {}],
       ["c-l3", "ui_agent_plan", { steps: [{ id: "s1", title: "a", status: "pending" }] }],
       ["c-l2", "ui_option_picker", { options: [{ id: "a", label: "A" }] }],
     ] as const) {
       const turn = turnWithCallCard(toolCallId);
+      // 挂起回声场景前置：同 toolCallId 已有挂起卡（approval/form）
+      turn.cards!.push({
+        id: `susp-${toolCallId}`,
+        type: component === "ui_approval_card" ? "approval" : "form",
+        data: { actionId: toolCallId, status: "pending" },
+      } as unknown as ActionCard);
       applyStreamEvent(
         turn,
         {
@@ -560,7 +590,46 @@ describe("双卡治理（纯 UI 工具调用卡抑制）", () => {
         { isActiveSession: true },
         makeSink().sink
       );
-      expect(turn.cards!.map((c) => c.id)).toEqual([`call-${toolCallId}`]);
+      // 挂起卡保留、call 卡保留、不新增 ui 卡
+      expect(turn.cards!.some((c) => c.id === `susp-${toolCallId}`)).toBe(true);
+      expect(turn.cards!.some((c) => c.id === `call-${toolCallId}`)).toBe(true);
+      expect(turn.cards!.some((c) => c.id === `ui-${toolCallId}`)).toBe(false);
     }
+  });
+
+  it("L1/L2/L3 交互工具直接渲染（无挂起卡）→ 落通用 ui 卡（只读呈现）", () => {
+    // L2（ui_option_picker）落 default 分支 → ui 卡替换 call 卡（双卡治理）
+    const l2Turn = turnWithCallCard("d-l2");
+    applyStreamEvent(
+      l2Turn,
+      {
+        type: "tool_call_result",
+        toolName: "ui_option_picker",
+        toolCallId: "d-l2",
+        status: "done",
+        data: { rendered: true, component: "ui_option_picker", props: { status: "submitted", options: [{ id: "a", label: "A" }] } },
+      },
+      { isActiveSession: true },
+      makeSink().sink
+    );
+    expect(l2Turn.cards!.map((c) => c.id)).toEqual(["ui-d-l2"]);
+    expect(l2Turn.cards![0].type).toBe("ui");
+
+    // L3（ui_agent_plan）走专属 planSteps/DockedPlanBar 通道（不动 call 卡，例外清单原文语义）
+    const l3Turn = turnWithCallCard("d-l3");
+    applyStreamEvent(
+      l3Turn,
+      {
+        type: "tool_call_result",
+        toolName: "ui_agent_plan",
+        toolCallId: "d-l3",
+        status: "done",
+        data: { rendered: true, component: "ui_agent_plan", props: { status: "submitted", steps: [{ id: "s1", title: "a", status: "pending" }] } },
+      },
+      { isActiveSession: true },
+      makeSink().sink
+    );
+    expect(l3Turn.cards!.some((c) => c.id === "call-d-l3")).toBe(true);
+    expect(l3Turn.cards!.some((c) => c.id === "ui-d-l3")).toBe(false);
   });
 });

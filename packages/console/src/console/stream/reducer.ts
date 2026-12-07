@@ -70,9 +70,11 @@ function placeTurnCard(turn: MessageTurn, card: ActionCard): ActionCard {
  * 双卡治理（已拍板方案 A）：纯 UI 工具成功产出业务卡后，移除伴生的技术向
  * VaToolCallCard（tool_call_start→executing 期间的进度反馈已完成使命）；
  * 执行失败不产业务卡、自然不会走到这里，call 卡保留报错详情供排障。
- * 例外（各有专属流通道，不动 call 卡）：ui_approval_card（HITL）、
- * ui_agent_plan（planSteps/DockedPlanBar）、声明 interaction 的 L2/L3 组件
- * （suspended 表单卡通道——call 卡保留作审计轨迹）。
+ * 例外（各有专属流通道，不动 call 卡）：ui_agent_plan（planSteps/DockedPlanBar）、
+ * 声明 interaction 的 L2/L3 组件与 ui_approval_card 的 **HITL 挂起回声**
+ * （suspended 卡已在场时工具结果不重复建卡——该流由审批/表单卡专属呈现）。
+ * 非 HITL 回声的**直接渲染**（如模型演示性调用 ui_approval_card）正常落 ui 卡，
+ * 免得只留一张裸工具调用卡（B2 后修复：原实现无条件丢弃，演示场景审批卡不渲染）。
  */
 export function applyUiComponentResult(
   turn: MessageTurn,
@@ -84,6 +86,14 @@ export function applyUiComponentResult(
   if (!result || typeof result !== "object" || !result.component) return;
 
   const props = (result.props || {}) as Record<string, any>;
+
+  /** 该 toolCallId 是否已有 HITL 挂起卡（approval/form）——有 = HITL 流负责呈现，工具结果不重复建卡 */
+  const hasSuspensionCard = () =>
+    (turn.cards ?? []).some(
+      (c) =>
+        (c.type === "approval" || c.type === "form") &&
+        String((c.data as { actionId?: string } | undefined)?.actionId ?? "") === String(toolCallId)
+    );
 
   /** 移除伴生调用链卡（含其在 blocks 时序中的占位） */
   const supersedeCallCard = () => {
@@ -153,13 +163,26 @@ export function applyUiComponentResult(
       break;
 
     case "ui_approval_card":
-      // 审批卡片由 suspended/resumed 的 HITL 流负责渲染，工具结果无需重复建卡
+      // HITL 审批流（suspended/resumed）在场 → 审批卡已由挂起呈现，工具结果不重复建卡；
+      // 直接渲染（模型演示性调用，无挂起）→ 落 ui 卡渲染只读审批卡（原先无条件丢弃，
+      // 导致演示场景只剩一张裸工具调用卡——「审批卡没有正确渲染」的根因）
+      if (hasSuspensionCard()) break;
+      placeTurnCard(turn, {
+        id: `ui-${toolCallId}`,
+        type: "ui",
+        data: {
+          component: "ui_approval_card",
+          props,
+        },
+      });
+      supersedeCallCard();
       break;
 
     default:
-      // 声明交互级别（L1/L2/L3）的组件由 HITL 审批卡 / suspended 表单卡专属通道
-      // 负责——此处再落通用 ui 卡会在提交后多出一张虚线降级卡（重复 + 泄露 values）
-      if (getAgentComponent(result.component)?.interaction) break;
+      // 声明交互级别（L1/L2/L3）组件的 **HITL 挂起回声** 由专属通道负责——
+      // 此处再落通用 ui 卡会在提交后多出一张虚线降级卡（重复 + 泄露 values）；
+      // 无挂起卡的直接渲染正常落 ui 卡（只读呈现， CardRenderer/registry 负责）
+      if (hasSuspensionCard()) break;
       // 业务场景自定义组件（Generative UI）：以 "ui" 契约卡片派发，交由 CardRenderer 动态分发给注册组件
       placeTurnCard(turn, {
         id: `ui-${toolCallId}`,

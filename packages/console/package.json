@@ -14,7 +14,7 @@
     "./styles/shell.css": "./src/styles/shell.css"
   },
   "scripts": {
-    "typecheck": "vue-tsc --noEmit",
+    "typecheck": "vue-tsc --noEmit -p tsconfig.check-tests.json",
     "test": "vitest run"
   },
   "dependencies": {
