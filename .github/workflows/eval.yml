@@ -30,6 +30,10 @@ jobs:
   eval:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    # 凭证提升到 job 级 env：step 级 `if` 的可用上下文不含 secrets（只有 env/vars/
+    # github/needs/…），把判断改成 `env.OPENAI_API_KEY` 才能被 Actions 解析。
+    env:
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
     steps:
       - uses: actions/checkout@v4
 
@@ -49,16 +53,15 @@ jobs:
         run: pnpm --filter @vuagent/eval lint
 
       - name: Skip notice（无凭证）
-        if: ${{ secrets.OPENAI_API_KEY == '' }}
+        if: env.OPENAI_API_KEY == ''
         run: |
           echo "⚠️ 未配置 OPENAI_API_KEY secret，跳过真实模型评测。"
           echo "配置路径：仓库 Settings → Secrets and variables → Actions"
           exit 0
 
       - name: Run eval suite（真实模型）
-        if: ${{ secrets.OPENAI_API_KEY != '' }}
+        if: env.OPENAI_API_KEY != ''
         env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           OPENAI_BASE_URL: ${{ secrets.OPENAI_BASE_URL }}
           DEFAULT_MODEL: ${{ vars.EVAL_DEFAULT_MODEL }}
           EVAL_JUDGE_MODEL: ${{ vars.EVAL_JUDGE_MODEL }}
@@ -78,7 +81,7 @@ jobs:
 
       # 报告与基线变更直接进 artifact，趋势人工审阅；基线更新若要进库走 PR
       - name: Upload eval reports
-        if: ${{ secrets.OPENAI_API_KEY != '' }}
+        if: env.OPENAI_API_KEY != ''
         uses: actions/upload-artifact@v4
         with:
           name: eval-runs

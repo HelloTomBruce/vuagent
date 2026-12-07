@@ -21,7 +21,8 @@ apps/ag-ui-langgraph/workspaces/
 # VitePress cache
 .vitepress/cache/
 **/.vitepress/cache/
-tasks/
+# 仅忽略仓库根目录的本地工作日志（勿写成 tasks/：会误伤 examples 下的 scenes/tasks）
+/tasks/
 .zcode
 
 # 视频制作源项目（HyperFrames，含 30MB+ 字体与渲染产物，不入库）
