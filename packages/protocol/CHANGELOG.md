@@ -1,5 +1,43 @@
 # @vuagent/protocol
 
+## 0.14.0
+
+### Minor Changes
+
+- 79a3a56: feat(server,protocol,ui): mid-turn resume 转正——checkpoint 续跑 + 声明式副作用豁免 + 归因面（TASK-101）
+  
+  `VUAGENT_EXPERIMENT_RESUME` 门控移除，续跑成为一等请求能力（诚实语义不变：
+  续跑永远是叠加选项，缺省路径行为逐字节不变）。
+  
+  - server：`/api/chat` 接受 `resumeFromCheckpointId` / `resumeSideEffectFreeTools`
+    （程序化字段同步保留）；快照命中 → 快照重建续跑 + ops `TURN_RESUMED` +
+    turn_start `resumed` 归因字段 + 诚实续跑注释注入上下文；快照缺失回落常规口径
+  - 副作用豁免（重放策略声明化）：豁免清单内工具在续跑中被重发且 (name, args)
+    与快照一致时，回放快照原值、不重发执行器（`toolReplayKey` 规范化键构建与
+    查询两端共用）；缺省空 = 全部真实重发（保守默认）
+  - protocol：turn_start 事件新增可选 `resumed` / `resumedCheckpointId`（向后兼容）
+  - ui：runtime 新增 `resumedFromCheckpointId` 续跑归因数据面（宿主徽标数据源）；
+    `SendMessageOptions` 新增 `resumeFromCheckpointId` / `resumeSideEffectFreeTools`
+    透传（官方 runtime 可直接发起续跑，此前仅 HTTP 裸调可用）
+  - eval：Scenario 契约新增 `resume` 字段（priming 轮 → checkpoint 续跑两阶段
+    编排 + 内建确定性归因断言）；种子套件 `evals/suites/resume.yaml`；
+    runner 支持 `customTools` 透传
+- 1e43792: feat(protocol)!: 退役 UIStreamEvent 词表（TASK-056 退役计划兑现）
+  
+  events.ts（UIStreamEvent，FROZEN）删除，事件契约全链路收敛至
+  HarnessStreamEvent（stream-schema.ts 单一事实来源）。退役条件 1 兑现：
+  @vuagent/ui runtime 已迁移至本词表。
+  
+  - lifecycle.ts：MessageBlock 新增 `thought` 独立块成员（思考链承载，
+    与 text/component 并列，块序语义统一）
+  - stream.ts：头注释更新退役事实；守卫函数不变（isToolCallEvent/isUsageEvent）
+  - 迁移指引：消费 UIStreamEvent 的宿主改用 HarnessStreamEvent——
+    text_delta/turn_end/error 同名兼容；component_* 对应 tool_call_*；
+    suspended/resumed/aborted/usage 为新增可消费事件
+  
+  BREAKING CHANGE：`UIStreamEvent` / `isTextDeltaEvent` / `isComponentEvent`
+  从 @vuagent/protocol 移除（0.x minor 按 breaking 处理，随版本注释迁移）
+
 ## 0.13.0
 
 No changes in this release.
