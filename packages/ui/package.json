@@ -13,6 +13,7 @@
       "types": "./src/index.ts",
       "default": "./src/index.ts"
     },
+    "./base.css": "./src/styles/base.css",
     "./tokens.css": "./src/styles/tokens.css",
     "./styles.css": "./dist/vuagent-ui.css"
   },
@@ -31,6 +32,7 @@
         "types": "./dist/types/index.d.ts",
         "default": "./dist/index.js"
       },
+      "./base.css": "./src/styles/base.css",
       "./tokens.css": "./src/styles/tokens.css",
       "./styles.css": "./dist/vuagent-ui.css"
     }

@@ -542,6 +542,12 @@
       "title": "Data Table",
       "description": "L2 结构化行采集卡（ui_data_table，0.9.0）：可增删行表格，四型列（text/number/boolean/select），预填初始行与行数边界（minRows/maxRows）。resultSchema 的 values=行对象数组按 columns 派生；422 fieldErrors 就地回显（humanizePath 行级定位）。",
       "type": "registry:ui"
+    },
+    {
+      "name": "tokens",
+      "title": "Design Tokens & Base Canvas",
+      "description": "Vuagent 亮暗双主题设计令牌（--va-*）与可选画布基准样式，支持 [data-theme=\"dark\"] 与 .dark。",
+      "type": "registry:style"
     }
   ]
 }
