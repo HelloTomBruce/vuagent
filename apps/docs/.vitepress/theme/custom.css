@@ -1,5 +1,5 @@
 /*
- * Docs 站品牌对齐（TASK-006）
+ * Docs 站品牌对齐
  *
  * --vp-c-brand 系 → --va-accent：brand 变量全部指向 var(--va-accent)，
  * 而非复制字面色值——令牌单一事实来源在 tokens.css，库内改 accent 文档站自动跟随。

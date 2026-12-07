@@ -81,7 +81,7 @@ function setPreference(value: Pref) {
 
 `prefers-reduced-motion: reduce` 下：装饰动画（shimmer/breathe 等循环）全关；功能动画（浮层进出/按压反馈）降级为纯 opacity 过渡，保留状态可感知。
 
-### 动效/光影 token（TASK-102 新增）
+### 动效/光影 token
 
 blur 档位、发光、渐变端点、舞台表面与错峰步长的规范档位（亮暗独立取值见 `tokens.css` 内注释）：
 
@@ -122,7 +122,7 @@ const { delayStyle } = useStagger();
 stepperRef.value?.shake();
 ```
 
-### 按压反馈 / 错误微振 / 光斑 / 复制反馈（TASK-105/106 标准扩展）
+### 按压反馈 / 错误微振 / 光斑 / 复制反馈
 
 - **按压反馈**：动作按钮统一挂 `.va-act` 基类（`styles/button.css`），`:active` 统一 `translateY(0.5px) scale(0.985)`（`--va-dur-1`）；reduced-motion 下去位移只留透明度反馈。组件不再逐个发明缩放值。
 - **行级按压（分轨口径）**：全宽交互行（文件树/通知/会话行）与浮层选项行（command-menu/dropdown/select）不做位移/缩放，`:active` 统一「表面朝 `--va-ink` 混 15% 加深」——ink 随主题翻转，亮色变深/暗色变浅方向自适应；选中/高亮行保持自身色相（accent 面混 accent）。
@@ -153,7 +153,7 @@ const spot = useSpotlight();
 </script>
 ```
 
-### 光影组件与 Glass / Noise 表面（TASK-109/110）
+### 光影组件与 Glass / Noise 表面
 
 「追光」手法沉淀的三个光影原语（`动效` 分类，见 [动效与插画组件](/components/effects)）直接消费本文件上方表中的光影 token，宿主无需自行组合阴影：
 

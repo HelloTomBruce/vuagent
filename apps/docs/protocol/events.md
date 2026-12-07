@@ -42,7 +42,7 @@
 }
 ```
 
-**续跑归因（v0.14 转正，TASK-101）**：mid-turn resume 的轮次（宿主显式携带
+**续跑归因（v0.14 转正）**：mid-turn resume 的轮次（宿主显式携带
 `resumeFromCheckpointId` 发起）会额外携带两个可选字段——
 
 ```json

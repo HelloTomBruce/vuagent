@@ -527,7 +527,7 @@ import { VaScrimEdge } from "@vuagent/ui";
   <div style="display:flex;flex-wrap:wrap;gap:24px;align-items:stretch;">
     <VaGradientBorder :variant="borderVariant" :width="1.5" style="flex:1;min-width:280px;">
       <div style="padding:18px;">
-        <div style="font-size:12px;font-weight:600;letter-spacing:1px;color:var(--va-accent);">TASK-1092</div>
+        <div style="font-size:12px;font-weight:600;letter-spacing:1px;color:var(--va-accent);">PIPELINE-42</div>
         <div style="margin-top:8px;font-size:15px;font-weight:700;">发布流水线 · 全量回归</div>
         <p style="margin:6px 0 0;font-size:13px;line-height:1.7;color:var(--vp-c-text-2);">{{ borderVariant === "running" ? "光环慢速旋转 = Agent 正在执行（周期跟随 --va-dur-loop）" : "静态双色描边 = 待命/完成态（accent → info 渐变）" }}</p>
       </div>
