@@ -31,7 +31,7 @@ import {
   Trash2,
   Wrench,
   Zap,
-} from "lucide-vue-next";
+} from "@lucide/vue";
 import { VaSelect } from "@vuagent/ui";
 import type { ModelProfileItem, ProviderItem } from "../../types";
 import type { DetectedModelInfo } from "../../api/client";

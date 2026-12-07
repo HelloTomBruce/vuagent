@@ -8,7 +8,7 @@
  * - 用量面板在左栏 footer（全局口径与会话作用域 tab 分离）
  */
 import { computed, ref, watch } from "vue";
-import { Maximize2, Minimize2, PanelRight } from "lucide-vue-next";
+import { Maximize2, Minimize2, PanelRight } from "@lucide/vue";
 import { VaDecisionInbox, VaFileTree, VaSkeleton, VaTooltip } from "@vuagent/ui";
 import type { Decision } from "@vuagent/ui";
 import GitPanel from "./GitPanel.vue";

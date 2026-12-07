@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useTemplateRef } from "vue";
-import { Check, Pen, X } from "lucide-vue-next";
+import { Check, Pen, X } from "@lucide/vue";
 import type { ConversationHeaderEvents, ConversationHeaderProps, HeaderView } from "./types";
 
 const props = withDefaults(defineProps<ConversationHeaderProps>(), {

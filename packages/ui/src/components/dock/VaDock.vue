@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
-import { Columns2, Maximize2, Minimize2, Minus, Plus, Square, X } from "lucide-vue-next";
+import { Columns2, Maximize2, Minimize2, Minus, Plus, Square, X } from "@lucide/vue";
 import type { DockEvents, DockProps } from "./types";
 
 const props = withDefaults(defineProps<DockProps>(), {

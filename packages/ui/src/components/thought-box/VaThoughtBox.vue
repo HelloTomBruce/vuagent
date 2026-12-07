@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { Brain, CheckCircle2, ChevronDown } from "lucide-vue-next";
+import { Brain, CheckCircle2, ChevronDown } from "@lucide/vue";
 import type { ThoughtBoxEvents, ThoughtBoxProps } from "./types";
 
 const props = withDefaults(defineProps<ThoughtBoxProps>(), {

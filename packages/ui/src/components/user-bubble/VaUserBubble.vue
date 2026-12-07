@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { User } from "lucide-vue-next";
+import { User } from "@lucide/vue";
 import type { UserBubbleProps } from "./types";
 
 const props = withDefaults(defineProps<UserBubbleProps>(), {

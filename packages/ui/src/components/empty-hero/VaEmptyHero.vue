@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { FolderClosed, Plus, Sparkles } from "lucide-vue-next";
+import { FolderClosed, Plus, Sparkles } from "@lucide/vue";
 import type { EmptyHeroEvents, EmptyHeroProps } from "./types";
 
 const props = withDefaults(defineProps<EmptyHeroProps>(), {

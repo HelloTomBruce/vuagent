@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nextTick, ref, useTemplateRef } from "vue";
-import { Check, Pen, Send, X, Zap } from "lucide-vue-next";
+import { Check, Pen, Send, X, Zap } from "@lucide/vue";
 import type { QueueDockEvents, QueueDockProps } from "./types";
 
 const props = withDefaults(defineProps<QueueDockProps>(), {

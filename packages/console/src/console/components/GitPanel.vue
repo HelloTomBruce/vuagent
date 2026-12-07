@@ -9,7 +9,7 @@
  *   （数据经 /git-file-diff；untracked 旧版为空、deleted 新版为空、二进制提示不渲染）。
  */
 import { computed, ref, watch } from "vue";
-import { RefreshCw } from "lucide-vue-next";
+import { RefreshCw } from "@lucide/vue";
 import { VaCodeDiff, VaDialog, VaFileTree, VaSkeleton, VaTooltip } from "@vuagent/ui";
 import {
   fetchGitFileDiff,

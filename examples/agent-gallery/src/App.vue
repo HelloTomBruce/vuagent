@@ -7,7 +7,7 @@
  * 此前 ~200 行渲染胶水（blocks 循环/挂起 UI/表单回填/钉底/submitAction 接线）全部内建化。
  */
 import { computed, provide, reactive, ref } from "vue";
-import { Bot, ChevronDown, Sparkles, X } from "lucide-vue-next";
+import { Bot, ChevronDown, Sparkles, X } from "@lucide/vue";
 import { VaAgentChat } from "@vuagent/ui";
 import type { HarnessStreamEvent } from "@vuagent/ui";
 import {

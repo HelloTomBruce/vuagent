@@ -4,7 +4,7 @@
  * 附件回显（TASK-050：当日真图/历史占位/文本附件 chip）+ 正文 + 用户头像。
  * 经 VaMessageStream 的 #user-bubble 插槽注入，随 VaMessageStream 渲染。
  */
-import { User } from "lucide-vue-next";
+import { User } from "@lucide/vue";
 import type { MessageTurn } from "../types";
 
 defineProps<{ turn: MessageTurn }>();

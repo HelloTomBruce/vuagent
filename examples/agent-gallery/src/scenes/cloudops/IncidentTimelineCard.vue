@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AlertOctagon } from "lucide-vue-next";
+import { AlertOctagon } from "@lucide/vue";
 
 export interface IncidentItem {
   id: string;

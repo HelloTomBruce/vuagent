@@ -4,7 +4,7 @@
  * 仅当模型声明 supportedEfforts 时由父级渲染（v-if 在父级）；选中经
  * select 事件上抛，会话级隔离与读取侧兜底在 useModelProfiles（TASK-052/081）。
  */
-import { Check, ChevronDown, Sparkles } from "lucide-vue-next";
+import { Check, ChevronDown, Sparkles } from "@lucide/vue";
 import { VaPopover } from "@vuagent/ui";
 
 defineProps<{

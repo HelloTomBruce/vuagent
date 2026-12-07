@@ -9,7 +9,7 @@
  * 本文件只保留：组合式装配、欢迎页 hero 文案与用户动作编排。
  */
 import { computed, nextTick, onMounted, onUnmounted, ref, useTemplateRef, watch } from "vue";
-import { ArrowRight, ChevronDown, History, PanelRight, Route } from "lucide-vue-next";
+import { ArrowRight, ChevronDown, History, PanelRight, Route } from "@lucide/vue";
 import { formatTokens, VaCommandMenu, VaComposer, VaConfirmHost, VaContextWindow, VaEmptyHero, VaPopover, VaQueueDock, VaSegmentedControl, VaSkeleton, VaSkillsPanel, VaToaster, VaTooltip, VaTrajectory, vaToaster } from "@vuagent/ui";
 import type { CommandItem, NotificationItem } from "@vuagent/ui";
 import type { ContextPart } from "@vuagent/ui";

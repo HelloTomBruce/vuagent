@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { TrendingUp } from "lucide-vue-next";
+import { TrendingUp } from "@lucide/vue";
 import { VaKpiChart, VaBreakdownChart } from "@vuagent/ui";
 
 export interface AnalysisReportProps {

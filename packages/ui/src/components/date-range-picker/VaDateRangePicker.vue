@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useTemplateRef } from "vue";
-import { Calendar } from "lucide-vue-next";
+import { Calendar } from "@lucide/vue";
 import type { DateRangePickerEvents, DateRangePickerProps } from "./types";
 import { useDateRange } from "./useDateRange";
 

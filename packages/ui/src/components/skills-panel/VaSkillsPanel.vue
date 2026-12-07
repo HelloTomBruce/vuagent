@@ -5,7 +5,7 @@
  * 搜索为组件内部展示态。文件级禁用（fileDisabled）的条目开关锁定且不触发事件。
  */
 import { computed, ref } from "vue";
-import { Sparkles } from "lucide-vue-next";
+import { Sparkles } from "@lucide/vue";
 import type { SkillItem, SkillSourceMeta, SkillsPanelEvents, SkillsPanelProps } from "./types";
 
 const props = withDefaults(defineProps<SkillsPanelProps>(), {

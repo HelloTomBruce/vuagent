@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { TerminalSquare } from "lucide-vue-next";
+import { TerminalSquare } from "@lucide/vue";
 import { VaTerminalLog } from "@vuagent/ui";
 
 export interface TaskLogProps {

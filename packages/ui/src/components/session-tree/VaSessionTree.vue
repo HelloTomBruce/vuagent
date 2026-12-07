@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
-import { Archive, ArchiveRestore, Check, ChevronDown, ChevronRight, FolderClosed, Pen, Pin, PinOff, Plus, Search, Trash2, X } from "lucide-vue-next";
+import { Archive, ArchiveRestore, Check, ChevronDown, ChevronRight, FolderClosed, Pen, Pin, PinOff, Plus, Search, Trash2, X } from "@lucide/vue";
 import type { SessionTreeEvents, SessionTreeProps, TreeSession } from "./types";
 
 const props = withDefaults(defineProps<SessionTreeProps>(), {

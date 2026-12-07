@@ -9,7 +9,7 @@ import {
   FileJson,
   FileText,
   Image,
-} from "lucide-vue-next";
+} from "@lucide/vue";
 import type { FileNode, FileTreeEvents, FileTreeProps } from "./types";
 import { FILE_STATUS_LABEL } from "./types";
 import { countStatus } from "./tree";

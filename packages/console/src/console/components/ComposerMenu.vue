@@ -7,7 +7,7 @@
  * - 导入文本：input[type=file] 客户端读取内联（≤48KB，超出截断标注）——不经服务端、不绕审批链
  */
 import { ref } from "vue";
-import { MoreHorizontal } from "lucide-vue-next";
+import { MoreHorizontal } from "@lucide/vue";
 import { VaDropdown } from "@vuagent/ui";
 import type { DropdownItem } from "@vuagent/ui";
 

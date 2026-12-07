@@ -8,7 +8,7 @@
  * emit 上抛，由 Console.vue 编排。
  */
 import { computed, useTemplateRef } from "vue";
-import { ArrowDown } from "lucide-vue-next";
+import { ArrowDown } from "@lucide/vue";
 import { VaMessageStream, VaTurnRail } from "@vuagent/ui";
 import ConsoleUserBubble from "./ConsoleUserBubble.vue";
 import ConsoleThoughtChrome from "./ConsoleThoughtChrome.vue";

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Lightbulb } from "lucide-vue-next";
+import { Lightbulb } from "@lucide/vue";
 import { useStagger } from "../../composables/useStagger";
 import type { TipsPanelEvents, TipsPanelProps } from "./types";
 

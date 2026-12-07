@@ -9,7 +9,7 @@
  * - 本组件只上报 patch/reset 意图，乐观更新 + 失败回滚 + 持久化由父级编排
  *   （与 ToolsPanel 同一模式）；新增配置项只需扩展服务端 schema，零组件改动。
  */
-import { Lock, RotateCcw } from "lucide-vue-next";
+import { Lock, RotateCcw } from "@lucide/vue";
 import { reactive, watch } from "vue";
 import { VaSelect, vaToaster } from "@vuagent/ui";
 import { toolRiskMetaOf } from "./types";

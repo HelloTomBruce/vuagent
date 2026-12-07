@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Table2 } from "lucide-vue-next";
+import { Table2 } from "@lucide/vue";
 
 export interface AnalysisTableProps {
   topic?: string;

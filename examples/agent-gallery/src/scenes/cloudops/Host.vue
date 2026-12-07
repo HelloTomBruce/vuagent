@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, inject, reactive, watch } from "vue";
-import { Clock, Database, GitBranch, RefreshCw, Search, Server } from "lucide-vue-next";
+import { Clock, Database, GitBranch, RefreshCw, Search, Server } from "@lucide/vue";
 import { AGENT_ACTIVITY_KEY } from "../../composables/useAgentChat";
 
 const emit = defineEmits<{ (e: "quick", prompt: string): void }>();

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
-import { ChevronDown, ChevronRight, Copy, Crosshair, Download, RotateCw } from "lucide-vue-next";
+import { ChevronDown, ChevronRight, Copy, Crosshair, Download, RotateCw } from "@lucide/vue";
 import { VaContextWindow } from "../context-window";
 import { formatTokens } from "../../utils/format";
 import {

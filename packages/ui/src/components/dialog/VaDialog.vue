@@ -38,7 +38,7 @@ function unlockBodyScroll() {
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, useSlots, useTemplateRef, watch, type Slots } from "vue";
-import { X } from "lucide-vue-next";
+import { X } from "@lucide/vue";
 import type { DialogEvents, DialogProps, DialogSize } from "./types";
 import { useFocusTrap } from "./useFocusTrap";
 

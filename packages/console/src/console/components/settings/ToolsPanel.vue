@@ -7,7 +7,7 @@
  * - 启停配置提交与乐观更新回滚由父级编排，修改即时生效并由服务端持久化
  */
 import { ref, computed } from "vue";
-import { Wrench, Layers, Briefcase, ShieldAlert, Plug } from "lucide-vue-next";
+import { Wrench, Layers, Briefcase, ShieldAlert, Plug } from "@lucide/vue";
 import { toolRiskMetaOf } from "./types";
 import type { ToolItem } from "../../api/client";
 import { getCardComponent } from "@vuagent/ui";

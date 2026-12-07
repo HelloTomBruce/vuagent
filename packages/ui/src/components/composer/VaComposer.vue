@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, useTemplateRef } from "vue";
-import { Check, ChevronDown, FileText, Loader2, Paperclip, Shield, X, Zap } from "lucide-vue-next";
+import { Check, ChevronDown, FileText, Loader2, Paperclip, Shield, X, Zap } from "@lucide/vue";
 import type { ComposerEvents, ComposerProps } from "./types";
 import { useComposer } from "./useComposer";
 import { VaModelPicker } from "../model-picker";

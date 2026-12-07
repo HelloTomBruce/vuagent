@@ -5,7 +5,7 @@
  * - 支持查看实时连接状态/错误信息/暴露工具清单、添加/编辑/导入 JSON/删除/启停/重连 MCP Server
  */
 import { computed, reactive, ref } from "vue";
-import { ChevronDown, ChevronRight, FileCode2, Pencil, Plug, Plus, RefreshCw, Trash2 } from "lucide-vue-next";
+import { ChevronDown, ChevronRight, FileCode2, Pencil, Plug, Plus, RefreshCw, Trash2 } from "@lucide/vue";
 import { VaSelect } from "@vuagent/ui";
 import type { McpServerItem, McpServerPayload } from "../../api/client";
 

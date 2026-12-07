@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowDownRight, ArrowUpRight, Calendar, Database, FileBarChart, Table2 } from "lucide-vue-next";
+import { ArrowDownRight, ArrowUpRight, Calendar, Database, FileBarChart, Table2 } from "@lucide/vue";
 import { VaKpiChart, VaBreakdownChart } from "@vuagent/ui";
 
 const emit = defineEmits<{ (e: "quick", prompt: string): void }>();

@@ -22,7 +22,7 @@ export default defineConfig({
       cssFileName: "vuagent-ui",
     },
     rollupOptions: {
-      external: ["vue"],
+      external: ["vue", "@lucide/vue", "markdown-it", /^@lucide\/vue\//, /^markdown-it\//],
     },
   },
   test: {

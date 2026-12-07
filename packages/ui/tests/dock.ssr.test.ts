@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { markRaw } from "vue";
 import { createSSRApp, h } from "vue";
 import { renderToString } from "@vue/server-renderer";
-import { FolderTree } from "lucide-vue-next";
+import { FolderTree } from "@lucide/vue";
 import { VaDock } from "../src";
 
 const tab = (id: string, label: string) => ({ id, label });

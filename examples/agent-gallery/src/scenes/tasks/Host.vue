@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Activity, CircleDot, Cpu, HardDrive, Play, ScrollText } from "lucide-vue-next";
+import { Activity, CircleDot, Cpu, HardDrive, Play, ScrollText } from "@lucide/vue";
 
 const emit = defineEmits<{ (e: "quick", prompt: string): void }>();
 

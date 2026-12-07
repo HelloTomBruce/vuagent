@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from "vue";
-import { ArrowRight, CheckCircle2, RefreshCw, Server, ShieldCheck, Zap } from "lucide-vue-next";
+import { ArrowRight, CheckCircle2, RefreshCw, Server, ShieldCheck, Zap } from "@lucide/vue";
 
 export interface CanaryDeployProps {
   serviceName?: string;

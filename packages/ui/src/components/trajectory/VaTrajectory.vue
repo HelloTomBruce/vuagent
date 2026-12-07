@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, type PropType } from "vue";
-import { Clock3, Layers, Repeat2, Search, Wrench, X } from "lucide-vue-next";
+import { Clock3, Layers, Repeat2, Search, Wrench, X } from "@lucide/vue";
 import type { TrajEvent, TrajectoryEvents } from "./types";
 import { useTrajectoryReveal } from "./useTrajectoryReveal";
 

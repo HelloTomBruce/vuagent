@@ -50,6 +50,9 @@ importers:
 
   apps/playground:
     dependencies:
+      '@lucide/vue':
+        specifier: ^1.88.0
+        version: 1.88.0(vue@3.5.45(typescript@5.9.3))
       '@vuagent/console-app':
         specifier: workspace:*
         version: link:../../packages/console
@@ -59,9 +62,6 @@ importers:
       '@vuagent/ui':
         specifier: workspace:*
         version: link:../../packages/ui
-      lucide-vue-next:
-        specifier: ^0.477.0
-        version: 0.477.0(vue@3.5.45(typescript@5.9.3))
       markdown-it:
         specifier: ^15.0.3
         version: 15.0.3
@@ -96,12 +96,12 @@ importers:
 
   examples/agent-gallery:
     dependencies:
+      '@lucide/vue':
+        specifier: ^1.88.0
+        version: 1.88.0(vue@3.5.45(typescript@5.9.3))
       '@vuagent/ui':
         specifier: workspace:*
         version: link:../../packages/ui
-      lucide-vue-next:
-        specifier: ^1.0.0
-        version: 1.0.0(vue@3.5.45(typescript@5.9.3))
       vue:
         specifier: ^3.5.45
         version: 3.5.45(typescript@5.9.3)
@@ -174,6 +174,9 @@ importers:
 
   packages/console:
     dependencies:
+      '@lucide/vue':
+        specifier: ^1.88.0
+        version: 1.88.0(vue@3.5.45(typescript@5.9.3))
       '@vuagent/protocol':
         specifier: workspace:*
         version: link:../protocol
@@ -186,9 +189,6 @@ importers:
       '@xterm/xterm':
         specifier: ^6.0.0
         version: 6.0.0
-      lucide-vue-next:
-        specifier: ^0.477.0
-        version: 0.477.0(vue@3.5.45(typescript@5.9.3))
       markdown-it:
         specifier: ^15.0.3
         version: 15.0.3
@@ -298,9 +298,9 @@ importers:
 
   packages/ui:
     dependencies:
-      lucide-vue-next:
-        specifier: ^1.0.0
-        version: 1.0.0(vue@3.5.45(typescript@5.9.3))
+      '@lucide/vue':
+        specifier: ^1.88.0
+        version: 1.88.0(vue@3.5.45(typescript@5.9.3))
       markdown-it:
         specifier: ^15.0.3
         version: 15.0.3
@@ -993,6 +993,11 @@ packages:
 
   '@jridgewell/sourcemap-codec@1.6.0':
     resolution: {integrity: sha512-T7jf+5zgsZHwNJ4lvQ7/aezbyk0nNX+zJVWpmHA7VYsEx7a7qr5Rg5IbtJFqkgze5Y2sruq1RUY8Q837Od7iFw==}
+
+  '@lucide/vue@1.88.0':
+    resolution: {integrity: sha512-+wtuGkpUt7XrEzVWRt7Licm5rZRuNatdHtyBjKfqNipEnqGy4I8a6nC42u3+MLNvhU90i6TQ2AqZzZHTgt2UUQ==}
+    peerDependencies:
+      vue: '>=3.0.1'
 
   '@manypkg/find-root@3.1.0':
     resolution: {integrity: sha512-BcSqCyKhBVZ5YkSzOiheMCV41kqAFptW6xGqYSTjkVTl9XQpr+pqHhwgGCOHQtjDCv7Is6EFyA14Sm5GVbVABA==}
@@ -2035,18 +2040,6 @@ packages:
   lru-cache@11.5.3:
     resolution: {integrity: sha512-U4N8FgzmWxc8k1VH8Kr6lQg18U7Fjvby6wXHVRX/ZZ7IwWbRMgrRbP0Wrb5q5NVinryp4SQampHKdvtecItxUg==}
     engines: {node: 20 || >=22}
-
-  lucide-vue-next@0.477.0:
-    resolution: {integrity: sha512-C7azIKO7aJKf5MD7OIzV7NRDtnjXH3KSXfyJgGqRIMemuMzW/9esuMxDXIXDhBZcJgRtXMUN0FcJwOJZQ8SywA==}
-    deprecated: Package deprecated. Please use @lucide/vue instead.
-    peerDependencies:
-      vue: '>=3.0.1'
-
-  lucide-vue-next@1.0.0:
-    resolution: {integrity: sha512-V6SPvx1IHTj/UY+FrIYWV5faISsPSb8BnWSFDxAtezWKvWc9ZZ40PDrdu1/Qb5vg4lHWr1hs1BAMGVGm6V1Xdg==}
-    deprecated: Package deprecated. Please use @lucide/vue instead.
-    peerDependencies:
-      vue: '>=3.0.1'
 
   magic-string@0.30.21:
     resolution: {integrity: sha512-vd2F4YUyEXKGcLHoq+TEyCjxueSeHnFxyyjNp80yg0XV4vUhnDer/lvvlqM/arB5bXQN5K2/3oinyCRyx8T2CQ==}
@@ -3311,6 +3304,10 @@ snapshots:
 
   '@jridgewell/sourcemap-codec@1.6.0': {}
 
+  '@lucide/vue@1.88.0(vue@3.5.45(typescript@5.9.3))':
+    dependencies:
+      vue: 3.5.45(typescript@5.9.3)
+
   '@manypkg/find-root@3.1.0':
     dependencies:
       '@manypkg/tools': 2.1.2
@@ -4449,14 +4446,6 @@ snapshots:
   loupe@3.2.1: {}
 
   lru-cache@11.5.3: {}
-
-  lucide-vue-next@0.477.0(vue@3.5.45(typescript@5.9.3)):
-    dependencies:
-      vue: 3.5.45(typescript@5.9.3)
-
-  lucide-vue-next@1.0.0(vue@3.5.45(typescript@5.9.3)):
-    dependencies:
-      vue: 3.5.45(typescript@5.9.3)
 
   magic-string@0.30.21:
     dependencies:

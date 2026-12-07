@@ -6,7 +6,7 @@
  * 宿主走 TASK-038 的模态确认）。
  */
 import { computed } from "vue";
-import { Bell, Gauge, Settings } from "lucide-vue-next";
+import { Bell, Gauge, Settings } from "@lucide/vue";
 import { VaButton, VaNotificationStack, VaPopover, VaSessionTree, VaSkeleton } from "@vuagent/ui";
 import type { NotificationItem } from "@vuagent/ui";
 import UsagePanel from "./UsagePanel.vue";

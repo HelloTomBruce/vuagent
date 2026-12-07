@@ -4,7 +4,7 @@
  * 体现 vuagent 开放场景组件能力：大模型执行工具后下发数据，由业务端自定义组件完成高质感渲染。
  */
 import { ref, computed } from "vue";
-import { Server, Check, Copy, RefreshCw } from "lucide-vue-next";
+import { Server, Check, Copy, RefreshCw } from "@lucide/vue";
 
 export interface DeployStatusProps {
   serviceName: string;

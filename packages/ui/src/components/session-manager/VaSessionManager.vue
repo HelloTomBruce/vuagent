@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef } from "vue";
-import { Archive, ArchiveRestore, Check, ChevronDown, Pen, Plus, Trash2, X } from "lucide-vue-next";
+import { Archive, ArchiveRestore, Check, ChevronDown, Pen, Plus, Trash2, X } from "@lucide/vue";
 import type { SessionItem, SessionManagerEvents, SessionManagerProps } from "./types";
 
 const props = withDefaults(defineProps<SessionManagerProps>(), {

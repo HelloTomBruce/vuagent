@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { Bot } from "lucide-vue-next";
+import { Bot } from "@lucide/vue";
 import { VaMarkdown } from "../markdown";
 import { VaThoughtBox } from "../thought-box";
 import { VaMessageActions } from "../message-actions";

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { Server, Activity, AlertTriangle, Cpu, HardDrive, ShieldCheck, Zap } from "lucide-vue-next";
+import { Server, Activity, AlertTriangle, Cpu, HardDrive, ShieldCheck, Zap } from "@lucide/vue";
 import { VaKpiChart } from "@vuagent/ui";
 
 export interface PodItem {

@@ -3,7 +3,7 @@
  * 固定在输入框上方的任务执行计划条 (VaAgentPlan 包装)
  * 支持折叠/展开，计划步骤由流事件全量同步
  */
-import { ChevronDown, ChevronUp, ListTodo, Loader2 } from "lucide-vue-next";
+import { ChevronDown, ChevronUp, ListTodo, Loader2 } from "@lucide/vue";
 import { VaAgentPlan } from "@vuagent/ui";
 import type { PlanStep } from "../types";
 
