@@ -9,6 +9,7 @@
 
 import type { RegisteredComponentEntry } from "./types.js";
 import { readApprovalOutcome } from "./approval-outcome.js";
+import { readFormOutcome } from "./form-outcome.js";
 import { VaApprovalCard } from "../components/approval-card/index.js";
 import { VaTrajectory } from "../components/trajectory/index.js";
 import { VaCodeDiff } from "../components/code-diff/index.js";
@@ -41,10 +42,8 @@ const registry = new Map<string, RegisteredComponentEntry>();
 /* ---------- propAdapter 入参守卫 ----------
  * args 来自大模型流式输出，必须视为不可信输入：可能为 null/非对象、字段类型错乱。
  * 这里统一做空值与类型兜底，避免裸取 args.xxx 导致渲染崩溃或透出脏值。 */
-type RawArgs = Record<string, any> | null | undefined;
-
-const asRecord = (v: RawArgs): Record<string, any> =>
-  v !== null && typeof v === "object" && !Array.isArray(v) ? v : {};
+const asRecord = (v: unknown): Record<string, any> =>
+  v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, any>) : {};
 
 const asString = (v: unknown): string | undefined =>
   typeof v === "string" && v.length > 0 ? v : undefined;
@@ -480,6 +479,8 @@ export function setupDefaultAgentRegistry(): void {
         fields: sanitizeFormFields(args.fields),
         submitLabel: asString(args.submitLabel) ?? "提交",
         disabled: ctx.status !== "executing",
+        // 终态回执映射收敛至纯函数 form-outcome.ts（对齐 approval-outcome.ts 单一事实源模式）
+        settledStatus: readFormOutcome(ctx.status, ctx.result),
         // server 422 / 本地预校验的逐字段错误就地回显（form-errors 响应式通道）
         fieldErrors: formFieldErrors.get(ctx.toolCallId),
         onSubmit: async (values: Record<string, unknown>, editedFields: string[]) => {

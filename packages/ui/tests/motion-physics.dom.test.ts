@@ -15,6 +15,9 @@ import VaThoughtBox from "../src/components/thought-box/VaThoughtBox.vue";
 import VaOtpInput from "../src/components/otp-input/VaOtpInput.vue";
 import VaToaster from "../src/components/toaster/VaToaster.vue";
 import { vaToaster } from "../src/components/toaster/store";
+import VaForm from "../src/components/form/VaForm.vue";
+import VaAgentRenderer from "../src/runtime/VaAgentRenderer.vue";
+import { setupDefaultAgentRegistry } from "../src/runtime/registry";
 
 const mounted: VueWrapper[] = [];
 function track<T extends VueWrapper>(w: T): T {
@@ -274,5 +277,103 @@ describe("VaOtpInput & VaToaster 交互细节", () => {
     await item.trigger("pointermove", { pointerId: 2, clientX: 220, clientY: 10 });
     await item.trigger("pointerup", { pointerId: 2, clientX: 220, clientY: 10 });
     expect(vaToaster.state.toasts.some((t) => t.id === id)).toBe(false);
+  });
+});
+
+describe("VaForm settled compact receipt & VaAgentRenderer executing badge", () => {
+  it("VaForm settledStatus 收起已填表单、隐藏底部按钮并支持点击展开回看", async () => {
+    const fields = [{ key: "note", label: "变更说明", type: "text" as const, default: "CHG-1001" }];
+    const settled = track(
+      mount(VaForm, {
+        props: {
+          title: "扩容参数采集",
+          fields,
+          disabled: true,
+          settledStatus: "submitted",
+        },
+      }),
+    );
+
+    expect(settled.find(".va-form").classes()).toContain("va-form--settled");
+    expect(settled.find(".va-form").classes()).toContain("va-form--collapsed");
+    expect(settled.find(".va-form__status-badge").text()).toContain("已提交");
+    expect(settled.find(".va-form__actions").exists()).toBe(false);
+    expect(settled.find(".va-form__body").attributes("aria-hidden")).toBe("true");
+    expect(settled.find(".va-form__body").attributes("inert")).toBeDefined();
+
+    // 点击表头切换展开，再点击按钮收起
+    await settled.find(".va-form__head").trigger("click");
+    await nextTick();
+    expect(settled.find(".va-form").classes()).not.toContain("va-form--collapsed");
+    expect(settled.find(".va-form__body").attributes("inert")).toBeUndefined();
+
+    // 仅传 disabled 但无 settledStatus 时保持向后兼容
+    const legacy = track(
+      mount(VaForm, {
+        props: {
+          title: "遗留禁用表单",
+          fields,
+          disabled: true,
+        },
+      }),
+    );
+    expect(legacy.find(".va-form").classes()).toContain("va-form--disabled");
+    expect(legacy.find(".va-form").classes()).not.toContain("va-form--settled");
+    expect(legacy.find(".va-form__actions").exists()).toBe(true);
+
+    // settled 态隐含只读：宿主只传 settledStatus（不传 disabled）时字段也不可编辑
+    const readonly = track(mount(VaForm, { props: { title: "只读回执", fields, settledStatus: "submitted" } }));
+    await readonly.find(".va-form__head").trigger("click");
+    await nextTick();
+    expect(readonly.find(".va-form__control").attributes("disabled")).toBeDefined();
+  });
+
+  it("VaAgentRenderer 在 executing 时仅对非交互 L0 组件展示处理中角标，不遮挡 L2 表单头", () => {
+    setupDefaultAgentRegistry();
+
+    const l0 = track(
+      mount(VaAgentRenderer, {
+        props: {
+          componentName: "ui_code_diff",
+          toolCallId: "tc-l0",
+          args: { oldText: "a", newText: "b" },
+          status: "executing",
+        },
+      }),
+    );
+    expect(l0.find(".va-agent-renderer-badge.executing").exists()).toBe(true);
+
+    const l2 = track(
+      mount(VaAgentRenderer, {
+        props: {
+          componentName: "ui_form",
+          toolCallId: "tc-l2",
+          args: {
+            title: "扩容表单",
+            fields: [{ key: "note", label: "说明", type: "text" }],
+          },
+          status: "executing",
+        },
+      }),
+    );
+    expect(l2.find(".va-agent-renderer-badge.executing").exists()).toBe(false);
+
+    // resumed payload 形状（{ envelope: { kind: "submit" } }）也应触发 settled 态收起
+    const l2Done = track(
+      mount(VaAgentRenderer, {
+        props: {
+          componentName: "ui_form",
+          toolCallId: "tc-l2-done",
+          args: {
+            title: "扩容表单",
+            fields: [{ key: "note", label: "说明", type: "text" }],
+          },
+          status: "done",
+          result: { ok: true, envelope: { kind: "submit", values: { note: "CHG-1" } } },
+        },
+      }),
+    );
+    expect(l2Done.find(".va-form").classes()).toContain("va-form--settled");
+    expect(l2Done.find(".va-form__actions").exists()).toBe(false);
   });
 });

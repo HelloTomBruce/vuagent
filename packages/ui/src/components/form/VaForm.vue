@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { VaButton } from "../button";
 import { VaSelect } from "../select";
 import type { FormFieldItem, VaFormProps } from "./types";
@@ -12,6 +12,29 @@ const props = withDefaults(defineProps<VaFormProps>(), {
   disabled: false,
   loading: false,
   fieldErrors: undefined,
+  settledStatus: undefined,
+});
+
+const isSettled = computed(() => Boolean(props.settledStatus));
+const isCollapsed = ref(Boolean(props.settledStatus));
+watch(
+  () => props.settledStatus,
+  (next, prev) => {
+    if (next && !prev) isCollapsed.value = true;
+    else if (!next) isCollapsed.value = false;
+  },
+);
+function toggleCollapse() {
+  if (!isSettled.value) return;
+  isCollapsed.value = !isCollapsed.value;
+}
+const settledLabel = computed(() => {
+  switch (props.settledStatus) {
+    case "submitted": return "已提交";
+    case "cancelled": return "已放弃";
+    case "timeout": return "超时已关";
+    default: return "";
+  }
 });
 
 const emit = defineEmits<{
@@ -133,126 +156,173 @@ const onSubmit = () => {
 </script>
 
 <template>
-  <section class="va-form" :class="{ 'va-form--disabled': disabled }">
-    <header v-if="title || description" class="va-form__head">
-      <h4 v-if="title" class="va-form__title">{{ title }}</h4>
-      <p v-if="description" class="va-form__desc">{{ description }}</p>
+  <section
+    class="va-form"
+    :class="{
+      'va-form--disabled': disabled && !isSettled,
+      'va-form--settled': isSettled,
+      'va-form--collapsed': isSettled && isCollapsed,
+    }"
+  >
+    <!-- 终态双触点意图：表头整体 click 是鼠标大热区便利；键盘/读屏路径由内部
+         collapse 按钮承担（type=button + aria-expanded，唯一键盘可达控件），
+         故表头本身不设 role/tabindex，避免「交互元素嵌套交互元素」。 -->
+    <header
+      v-if="title || description || isSettled"
+      class="va-form__head"
+      :class="{ 'va-form__head--clickable': isSettled }"
+      @click="toggleCollapse"
+    >
+      <div class="va-form__head-row">
+        <h4 v-if="title" class="va-form__title">{{ title }}</h4>
+        <span v-else-if="isSettled" class="va-form__title">表单</span>
+        <span v-if="isSettled" class="va-form__status-badge" :class="`va-form__status-badge--${props.settledStatus}`">
+          <svg v-if="props.settledStatus === 'submitted'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+            <path d="M5.5 12.5l4 4L18.5 8" />
+          </svg>
+          <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <path d="m7.5 7.5 9 9m0-9-9 9" />
+          </svg>
+          <span>{{ settledLabel }}</span>
+        </span>
+        <button
+          v-if="isSettled"
+          class="va-form__collapse-btn"
+          type="button"
+          :aria-expanded="!isCollapsed"
+          :title="isCollapsed ? '展开已填表单' : '收起表单'"
+          @click.stop="toggleCollapse"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <polyline points="6 9 12 15 18 9" />
+          </svg>
+        </button>
+      </div>
+      <p v-if="description && !(isSettled && isCollapsed)" class="va-form__desc">{{ description }}</p>
     </header>
 
-    <p v-if="props.fieldErrors?._root" class="va-form__error" role="alert">
-      {{ props.fieldErrors._root }}
-    </p>
+    <div
+      class="va-form__body"
+      :aria-hidden="(isSettled && isCollapsed) || undefined"
+      :inert="(isSettled && isCollapsed) || undefined"
+    >
+      <div class="va-form__inner">
+        <p v-if="props.fieldErrors?._root" class="va-form__error" role="alert">
+          {{ props.fieldErrors._root }}
+        </p>
 
-    <div class="va-form__fields">
-      <div
-        v-for="field in fields"
-        :key="field.key"
-        class="va-form__field"
-      >
-        <label
-          v-if="field.type !== 'select'"
-          :for="`va-form-${field.key}`"
-          class="va-form__label"
-        >
-          {{ field.label }}
-          <span v-if="field.required" class="va-form__req" aria-hidden="true">*</span>
-          <span v-if="field.secret" class="va-form__badge">敏感</span>
-        </label>
-        <span v-else :id="`va-form-lbl-${field.key}`" class="va-form__label">
-          {{ field.label }}
-          <span v-if="field.required" class="va-form__req" aria-hidden="true">*</span>
-          <span v-if="field.secret" class="va-form__badge">敏感</span>
-        </span>
-
-        <div class="va-form__control-row">
-          <textarea
-            v-if="field.type === 'textarea'"
-            :id="`va-form-${field.key}`"
-            v-model="values[field.key] as string"
-            class="va-form__control va-form__control--area"
-            :class="{ 'va-form__control--error': errorOf(field.key) }"
-            :placeholder="field.placeholder"
-            :disabled="disabled"
-            rows="3"
-            maxlength="2000"
-            :aria-invalid="errorOf(field.key) ? 'true' : undefined"
-            :aria-describedby="errorOf(field.key) ? `va-form-err-${field.key}` : undefined"
-            @input="markEdited(field.key)"
-          ></textarea>
-
-          <!-- TASK-092 方案 A：select 组合库内 VaSelect（combobox 触发器 + 弹层，
-               可搜索/键盘导航与全库交互一致）；label 转 aria（触发器是 button 形态） -->
-          <VaSelect
-            v-else-if="field.type === 'select'"
-            class="va-form__select"
-            :model-value="(values[field.key] as string) || ''"
-            :options="field.options || []"
-            :disabled="disabled"
-            :invalid="!!errorOf(field.key)"
-            :placeholder="field.placeholder || '请选择'"
-            :label="field.label"
-            @update:model-value="(v) => { values[field.key] = v; markEdited(field.key); }"
-          />
-
-          <template v-else-if="field.type === 'boolean'">
-            <label class="va-form__switch">
-              <input
-                :id="`va-form-${field.key}`"
-                type="checkbox"
-                :checked="values[field.key] === true"
-                :disabled="disabled"
-                @change="values[field.key] = ($event.target as HTMLInputElement).checked; markEdited(field.key)"
-              />
-              <span>{{ values[field.key] === true ? "是" : "否" }}</span>
-            </label>
-          </template>
-
-          <template v-else>
-            <input
-              :id="`va-form-${field.key}`"
-              v-model="values[field.key] as string"
-              class="va-form__control"
-              :class="{ 'va-form__control--error': errorOf(field.key) }"
-              :type="inputTypeOf(field)"
-              :placeholder="field.placeholder"
-              :disabled="disabled"
-              :step="field.type === 'number' ? 'any' : undefined"
-              maxlength="2000"
-              :aria-invalid="errorOf(field.key) ? 'true' : undefined"
-              :aria-describedby="errorOf(field.key) ? `va-form-err-${field.key}` : undefined"
-              @input="markEdited(field.key)"
-            />
-            <VaButton
-              v-if="field.secret"
-              variant="ghost"
-              size="sm"
-              :disabled="disabled"
-              @click="secretVisible[field.key] = !secretVisible[field.key]"
+        <div class="va-form__fields">
+          <div
+            v-for="field in fields"
+            :key="field.key"
+            class="va-form__field"
+          >
+            <label
+              v-if="field.type !== 'select'"
+              :for="`va-form-${field.key}`"
+              class="va-form__label"
             >
-              {{ secretVisible[field.key] ? "隐藏" : "显示" }}
-            </VaButton>
-            <span v-if="field.unit" class="va-form__unit">{{ field.unit }}</span>
-          </template>
+              {{ field.label }}
+              <span v-if="field.required" class="va-form__req" aria-hidden="true">*</span>
+              <span v-if="field.secret" class="va-form__badge">敏感</span>
+            </label>
+            <span v-else :id="`va-form-lbl-${field.key}`" class="va-form__label">
+              {{ field.label }}
+              <span v-if="field.required" class="va-form__req" aria-hidden="true">*</span>
+              <span v-if="field.secret" class="va-form__badge">敏感</span>
+            </span>
+
+            <div class="va-form__control-row">
+              <textarea
+                v-if="field.type === 'textarea'"
+                :id="`va-form-${field.key}`"
+                v-model="values[field.key] as string"
+                class="va-form__control va-form__control--area"
+                :class="{ 'va-form__control--error': errorOf(field.key) }"
+                :placeholder="field.placeholder"
+                :disabled="disabled || isSettled"
+                rows="3"
+                maxlength="2000"
+                :aria-invalid="errorOf(field.key) ? 'true' : undefined"
+                :aria-describedby="errorOf(field.key) ? `va-form-err-${field.key}` : undefined"
+                @input="markEdited(field.key)"
+              ></textarea>
+
+              <!-- TASK-092 方案 A：select 组合库内 VaSelect（combobox 触发器 + 弹层，
+                   可搜索/键盘导航与全库交互一致）；label 转 aria（触发器是 button 形态） -->
+              <VaSelect
+                v-else-if="field.type === 'select'"
+                class="va-form__select"
+                :model-value="(values[field.key] as string) || ''"
+                :options="field.options || []"
+                :disabled="disabled || isSettled"
+                :invalid="!!errorOf(field.key)"
+                :placeholder="field.placeholder || '请选择'"
+                :label="field.label"
+                @update:model-value="(v) => { values[field.key] = v; markEdited(field.key); }"
+              />
+
+              <template v-else-if="field.type === 'boolean'">
+                <label class="va-form__switch">
+                  <input
+                    :id="`va-form-${field.key}`"
+                    type="checkbox"
+                    :checked="values[field.key] === true"
+                    :disabled="disabled || isSettled"
+                    @change="values[field.key] = ($event.target as HTMLInputElement).checked; markEdited(field.key)"
+                  />
+                  <span>{{ values[field.key] === true ? "是" : "否" }}</span>
+                </label>
+              </template>
+
+              <template v-else>
+                <input
+                  :id="`va-form-${field.key}`"
+                  v-model="values[field.key] as string"
+                  class="va-form__control"
+                  :class="{ 'va-form__control--error': errorOf(field.key) }"
+                  :type="inputTypeOf(field)"
+                  :placeholder="field.placeholder"
+                  :disabled="disabled || isSettled"
+                  :step="field.type === 'number' ? 'any' : undefined"
+                  maxlength="2000"
+                  :aria-invalid="errorOf(field.key) ? 'true' : undefined"
+                  :aria-describedby="errorOf(field.key) ? `va-form-err-${field.key}` : undefined"
+                  @input="markEdited(field.key)"
+                />
+                <VaButton
+                  v-if="field.secret"
+                  variant="ghost"
+                  size="sm"
+                  :disabled="disabled || isSettled"
+                  @click="secretVisible[field.key] = !secretVisible[field.key]"
+                >
+                  {{ secretVisible[field.key] ? "隐藏" : "显示" }}
+                </VaButton>
+                <span v-if="field.unit" class="va-form__unit">{{ field.unit }}</span>
+              </template>
+            </div>
+
+            <p v-if="errorOf(field.key)" :id="`va-form-err-${field.key}`" class="va-form__error">
+              {{ errorOf(field.key) }}
+            </p>
+            <p v-else-if="field.description" class="va-form__hint">{{ field.description }}</p>
+          </div>
         </div>
 
-        <p v-if="errorOf(field.key)" :id="`va-form-err-${field.key}`" class="va-form__error">
-          {{ errorOf(field.key) }}
-        </p>
-        <p v-else-if="field.description" class="va-form__hint">{{ field.description }}</p>
+        <footer v-if="!isSettled" class="va-form__actions">
+          <VaButton variant="primary" :disabled="disabled || loading" @click="onSubmit">
+            {{ submitLabel }}
+          </VaButton>
+          <VaButton variant="secondary" :disabled="disabled" @click="emit('cancel')">
+            {{ cancelLabel }}
+          </VaButton>
+        </footer>
+
+        <!-- 收口/附加信息插槽（如「已提交」「已超时关闭」回执说明） -->
+        <slot name="after-actions" />
       </div>
     </div>
-
-    <footer class="va-form__actions">
-      <VaButton variant="primary" :disabled="disabled || loading" @click="onSubmit">
-        {{ submitLabel }}
-      </VaButton>
-      <VaButton variant="secondary" :disabled="disabled" @click="emit('cancel')">
-        {{ cancelLabel }}
-      </VaButton>
-    </footer>
-
-    <!-- 收口/附加信息插槽（如「已提交」「已超时关闭」回执说明） -->
-    <slot name="after-actions" />
   </section>
 </template>
 

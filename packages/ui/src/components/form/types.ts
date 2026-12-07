@@ -29,6 +29,8 @@ export interface FormFieldItem {
   placeholder?: string;
 }
 
+export type FormSettledStatus = "submitted" | "cancelled" | "timeout";
+
 export interface VaFormProps {
   title?: string;
   /** 为什么需要这些信息（模型给用户的说明） */
@@ -41,6 +43,8 @@ export interface VaFormProps {
   loading?: boolean;
   /** server 422 / 本地预校验回填的逐字段错误（form-errors 通道） */
   fieldErrors?: Record<string, string>;
+  /** 终态回执（submitted/cancelled/timeout）：隐藏操作按钮并默认折叠表单细节，保留点击展开回看 */
+  settledStatus?: FormSettledStatus;
 }
 
 export interface VaFormEvents {

@@ -30,12 +30,91 @@
 
 /* 头部 */
 .va-form__head { display: flex; flex-direction: column; gap: 2px; }
+.va-form__head--clickable { cursor: pointer; user-select: none; }
+.va-form__head-row { display: flex; align-items: center; gap: var(--va-s3, 8px); }
 .va-form__title {
   margin: 0;
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: var(--va-fs-lg, 14px);
   font-weight: var(--va-fw-medium, 500);
 }
 .va-form__desc { margin: 0; color: var(--_ink2); font-size: var(--va-fs-md, 13px); }
+
+/* 终态紧凑回执与平滑折叠 */
+.va-form--settled.va-form--collapsed {
+  gap: 0;
+  padding: var(--va-s3, 8px) var(--va-s4, 12px);
+}
+.va-form__status-badge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--va-fs-xs, 11px);
+  font-weight: var(--va-fw-semibold, 600);
+  padding: 2px 8px;
+  border-radius: var(--va-radius-pill, 999px);
+}
+.va-form__status-badge svg { width: 12px; height: 12px; }
+.va-form__status-badge--submitted {
+  color: var(--va-success, #1a7f4b);
+  background: color-mix(in srgb, var(--va-success, #1a7f4b) 12%, transparent);
+}
+.va-form__status-badge--cancelled {
+  color: var(--va-muted, #6f6d66);
+  background: color-mix(in srgb, var(--va-muted, #6f6d66) 12%, transparent);
+}
+.va-form__status-badge--timeout {
+  color: var(--va-warning, #b45309);
+  background: color-mix(in srgb, var(--va-warning, #b45309) 14%, transparent);
+}
+.va-form__collapse-btn {
+  flex: none;
+  background: none;
+  border: none;
+  padding: 3px;
+  border-radius: 4px;
+  color: var(--_ink2);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.va-form__collapse-btn:hover { background: var(--_subtle); color: var(--_ink); }
+.va-form__collapse-btn svg {
+  width: 14px;
+  height: 14px;
+  transition: transform var(--va-dur-2, 200ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1));
+  transform: rotate(180deg);
+}
+.va-form--collapsed .va-form__collapse-btn svg { transform: rotate(0deg); }
+
+.va-form__body {
+  display: grid;
+  grid-template-rows: 1fr;
+  visibility: visible;
+  transition:
+    grid-template-rows var(--va-dur-3, 300ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    visibility 0s;
+}
+.va-form--collapsed .va-form__body {
+  grid-template-rows: 0fr;
+  visibility: hidden;
+  transition:
+    grid-template-rows var(--va-dur-3, 300ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    visibility 0s var(--va-dur-3, 300ms);
+}
+.va-form__inner {
+  overflow: hidden;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--va-s4, 12px);
+}
 
 /* 字段区 */
 .va-form__fields { display: flex; flex-direction: column; gap: var(--va-s4, 12px); }
@@ -127,5 +206,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .va-form__control { transition: none; }
+  .va-form__control,
+  .va-form__body,
+  .va-form__collapse-btn svg { transition: none; }
 }

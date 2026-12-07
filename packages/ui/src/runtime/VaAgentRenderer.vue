@@ -28,6 +28,8 @@ const statusLabel = computed(() => {
     default: return "";
   }
 });
+/** L1/L2/L3 交互卡自身在 executing 态已有倒计时/按钮等明确交互态，避免悬浮「处理中」角标压盖头部控件 */
+const hideExecutingBadge = computed(() => props.status === "executing" && Boolean(entry.value?.interaction));
 
 const toError = (err: unknown): Error => (err instanceof Error ? err : new Error(String(err)));
 
@@ -135,8 +137,8 @@ const activeProps = computed(() => {
 
 <template>
   <div class="va-agent-renderer" :data-status="status">
-    <!-- 状态指示徽章：done 不显示（卡片自身即结果呈现，裸状态文本是调试噪音） -->
-    <div v-if="status !== 'done'" :class="['va-agent-renderer-badge', status]">
+    <!-- 状态指示徽章：done 不显示，L1/L2/L3 交互卡 executing 态由卡片自身承接（避免角标压盖头部按钮） -->
+    <div v-if="status !== 'done' && !hideExecutingBadge" :class="['va-agent-renderer-badge', status]">
       {{ statusLabel }}
     </div>
 
