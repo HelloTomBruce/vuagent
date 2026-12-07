@@ -449,6 +449,8 @@ describe("AgentLoop 执行层配置接线（TASK-025）", () => {
       | Extract<HarnessStreamEvent, { type: "suspended" }>
       | undefined;
     expect(suspended?.timeoutMs).toBe(99_000);
+    // 工具声明的风险级别随事件透传（bash_run 声明 high），前端审批卡据此呈现真实级别
+    expect(suspended?.riskLevel).toBe("high");
     // 批准（已在 run 内收口）后工具执行、轮次正常结束
     expect(events.some((e) => e.type === "tool_call_result")).toBe(true);
     expect(events.some((e) => e.type === "turn_end")).toBe(true);

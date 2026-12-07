@@ -12,7 +12,7 @@ function clipError(msg: string, max = 500): string {
 }
 
 /**
- * McpHostService（0.9.0 W1，docs/design/v0.9-plan.md §2）：
+ * McpHostService（0.9.0 W1）：
  *
  * MCP server 连接管理 + 「MCP tool → HarnessTool」Adapter。设计取舍：
  * - **Adapter 不是平行体系**：转换后的工具 register 进现有 ToolRegistry，校验/

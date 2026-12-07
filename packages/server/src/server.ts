@@ -279,6 +279,16 @@ export interface ServerOptions {
   /** 自定义业务动作工具（非 UI 契约的函数/动作工具） */
   customTools?: HarnessTool[];
   /**
+   * 内置工具注册裁剪（v0.14 注册即渲染，部署形态决定工具面）：
+   * - include 缺省 = 全部内置（不传零差异）；include/exclude 互斥，同给启动报错；
+   * - 未知名 fail-fast（报错附可裁名清单）；裁掉的内置工具不进 registry /
+   *   系统提示词工具目录 / /api/tools，运行期 PATCH 对其 404；
+   * - 作用域 = 内置系统工具 + 内置 ui_* 契约工具（AllBuiltinTools + 默认场景组件派生）；
+   *   customTools / customUIComponents / MCP 为宿主自有面，不受此选项影响。
+   * 运行期启停（toolConfigRepo / PATCH）与其正交：那层管「注册但禁用」，本层管「存在」。
+   */
+  builtInTools?: { include?: string[]; exclude?: string[] };
+  /**
    * 敏感值存储（TASK-092，设计文档 §5 宿主注入点）：表单 secret 字段的真实值归属。
    * 缺省进程内存形态（与 ActionHub 内存挂起的单机语义对齐，重启即失效）；
    * Redis 形态（多副本共享/重启可还原）留作后续任务尾巴——实现同一契约即可替换。
@@ -532,12 +542,49 @@ export function createHarnessServer(options: ServerOptions = {}) {
 
   // 2. 初始化核心组件与工具注册中心
   const toolRegistry = new ToolRegistry();
+
+  // 内置工具注册裁剪闸（v0.14 注册即渲染）：include/exclude 互斥 + 未知名 fail-fast。
+  // 合法名清单在注册过程中收集（CoreSystemTools + bash_run + Glob/Grep + web_fetch/search
+  // + skill + finish_task + context.*/tool_search + AllBuiltinTools(ui_* 契约) + 默认场景组件），
+  // 收集完成后的未知名校验在最后一个内置注册点（uiRegistry.toHarnessTools 之后）执行。
+  const trimCfg = options.builtInTools;
+  if (trimCfg?.include?.length && trimCfg.exclude?.length) {
+    throw new Error(
+      "[Vuagent Server] builtInTools.include 与 exclude 互斥（部署形态是显式决定，拒绝歧义配置），请二选一"
+    );
+  }
+  if (trimCfg && trimCfg.include && trimCfg.include.length === 0) {
+    throw new Error(
+      "[Vuagent Server] builtInTools.include 为空数组（歧义配置：显式传入却被当作缺省全量）。" +
+        "部署形态是显式决定——全量请不传 include，裁剪请用 exclude 或非空 include"
+    );
+  }
+  const legalBuiltInNames = new Set<string>();
+  const trimmedBuiltInNames = new Set<string>();
+  const registerBuiltIn = (tool: HarnessTool) => {
+    legalBuiltInNames.add(tool.name);
+    const { include, exclude } = trimCfg ?? {};
+    const blocked = include?.length
+      ? !include.includes(tool.name)
+      : exclude?.length
+        ? exclude.includes(tool.name)
+        : false;
+    if (blocked) {
+      trimmedBuiltInNames.add(tool.name); // 诊断面：启动日志输出裁剪清单（不进 API 面——裁剪语义 = 「不存在」）
+      return;
+    }
+    toolRegistry.register(tool);
+  };
+
   for (const t of CoreSystemTools) {
     // TASK-088：bash_run 以下方配置中心驱动的工厂注册（环境策略运行中生效），跳过静态注册
-    if (t === BashRunTool) continue;
-    toolRegistry.register(t);
+    if (t === BashRunTool) {
+      legalBuiltInNames.add(t.name); // bash_run 是合法可裁名（工厂注册点受闸）
+      continue;
+    }
+    registerBuiltIn(t);
   }
-  toolRegistry.register(
+  registerBuiltIn(
     createBashRunTool(async () => {
       // envLock 的 env 值不经选项校验直通（config-resolver 口径），此处防御性归一：非法值 fail-closed 回落 safe
       const tools = await configResolver.resolve("tools");
@@ -545,8 +592,8 @@ export function createHarnessServer(options: ServerOptions = {}) {
       return raw === "inherit" || raw === "strict" ? raw : "safe";
     })
   );
-  toolRegistry.register(GlobTool);
-  toolRegistry.register(GrepTool);
+  registerBuiltIn(GlobTool);
+  registerBuiltIn(GrepTool);
   // TASK-095：技能注册中心（分层发现 + 按需加载）+ skill 工具注册
   // 评审 C1：宿主可经 options.skillRegistry 注入自定义实现（对齐 uiRegistry 先例）
   const skillRegistry = options.skillRegistry ?? new SkillRegistry();
@@ -562,20 +609,20 @@ export function createHarnessServer(options: ServerOptions = {}) {
     .catch(() => {
       // fail-open：名单加载失败不阻断启动；PATCH 时以仓储为准自纠
     });
-  toolRegistry.register(createSkillTool(skillRegistry));
+  registerBuiltIn(createSkillTool(skillRegistry));
   // 显式终态协议工具：注册进 registry（执行链可见性由 finishTaskMode 推导的
   // hideTools 控制——off 时对模型不可见；enforced 时由 agent-loop 拦截裁决）
-  toolRegistry.register(FinishTaskTool);
+  registerBuiltIn(FinishTaskTool);
   // 模型自管上下文（TASK-104/105）：工具无状态注册——句柄经 ToolExecutionContext
   // 逐调用穿线（评审修复：原 broker 单槽在并发轮次下串扰，已移除）；可见性由
   // contextManagementMode 推导的 hideTools 控制——harness 时整族对模型隐藏。
-  toolRegistry.register(createContextStatusTool());
-  toolRegistry.register(createContextArchiveTool());
-  toolRegistry.register(createContextRecallTool());
-  toolRegistry.register(createToolSearchTool());
+  registerBuiltIn(createContextStatusTool());
+  registerBuiltIn(createContextArchiveTool());
+  registerBuiltIn(createContextRecallTool());
+  registerBuiltIn(createToolSearchTool());
   // TASK-026：私网放行改走配置中心 security.allowPrivateFetch（env 显式设置时
   // 由 resolver 的 envLock 锁定为 env 值），运行中改档逐次执行即时生效
-  toolRegistry.register(
+  registerBuiltIn(
     createWebFetchTool(async () => {
       const sec = await configResolver.resolve("security");
       return sec?.allowPrivateFetch === true;
@@ -586,7 +633,7 @@ export function createHarnessServer(options: ServerOptions = {}) {
   // 描述里的「如已配置」语义保持准确
   const searchConfig = resolveSearchConfig();
   if (searchConfig) {
-    toolRegistry.register(createWebSearchTool(searchConfig.provider));
+    registerBuiltIn(createWebSearchTool(searchConfig.provider));
   }
 
   // MCP server 接入（0.9.0 W1 + Console 动态管理）：
@@ -607,7 +654,22 @@ export function createHarnessServer(options: ServerOptions = {}) {
     }
   }
   for (const t of AllBuiltinTools) {
-    toolRegistry.register(t);
+    registerBuiltIn(t);
+  }
+
+  // 未知名 fail-fast（部署形态是显式决定）：合法名 = 可裁内置全集（含条件注册缺席者不在列——
+  // 如无搜索 key 时的 web_search，报错清单自洽）；宿主自有面（customTools/customUIComponents/MCP）
+  // 不在裁剪作用域，写入其名按未知处理。
+  if (trimCfg) {
+    const requested = [...(trimCfg.include ?? []), ...(trimCfg.exclude ?? [])];
+    const unknown = requested.filter((n) => !legalBuiltInNames.has(n));
+    if (unknown.length > 0) {
+      throw new Error(
+        `[Vuagent Server] builtInTools 含未知内置工具名: ${unknown.join("、")}。` +
+          `可裁内置清单: ${[...legalBuiltInNames].sort().join("、")}；` +
+          `customTools / customUIComponents / MCP 为宿主自有面，不受 builtInTools 影响。`
+      );
+    }
   }
 
   // 开放场景 UI 组件注册中心 (UIComponentRegistry)
@@ -620,8 +682,22 @@ export function createHarnessServer(options: ServerOptions = {}) {
       uiRegistry.register(def);
     }
   }
+  const customUiToolNames = new Set((options.customUIComponents ?? []).map((d) => d.name));
   for (const t of uiRegistry.toHarnessTools()) {
-    toolRegistry.register(t);
+    if (customUiToolNames.has(t.name)) {
+      toolRegistry.register(t); // 宿主自有面：不受 builtInTools 裁剪
+      continue;
+    }
+    registerBuiltIn(t); // 默认场景组件派生的 ui_* 契约工具：可裁
+  }
+
+  // 裁剪诊断日志（最后一个内置注册点之后）：运维可诊断「工具为什么不可见」，
+  // 清单只在启动日志——/api/tools 不输出（被裁工具的语义是「不存在」，见 ServerOptions.builtInTools）
+  if (trimmedBuiltInNames.size > 0) {
+    console.log(
+      `[Vuagent Server] builtInTools 裁剪生效：已裁剪 ${trimmedBuiltInNames.size} 个内置工具（${[...trimmedBuiltInNames].sort().join("、")}）` +
+        `——不进 registry / 系统提示词工具目录 / /api/tools，运行期 PATCH 对其 404。`
+    );
   }
 
   // 业务自定义动作工具（由使用方通过 options.customTools 显式注册）

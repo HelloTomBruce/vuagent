@@ -190,6 +190,13 @@ export const SuspendedEventSchema = Type.Object({
   toolName: Type.String(),
   args: Type.Record(Type.String(), Type.Unknown()),
   timeoutMs: Type.Number(),
+  /**
+   * 被挂起工具声明的风险级别（透传 HarnessTool.riskLevel；可选 = 向后兼容）。
+   * 前端审批卡增形据此呈现真实级别，缺省时保守回退 high（老 server 无此字段）。
+   */
+  riskLevel: Type.Optional(
+    Type.Union([Type.Literal("low"), Type.Literal("medium"), Type.Literal("high")])
+  ),
 });
 
 export const TrajStreamEnvelopeSchema = Type.Object({

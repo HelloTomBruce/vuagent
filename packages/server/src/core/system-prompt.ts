@@ -99,15 +99,22 @@ function formatLocalTime(now: Date, timezone: string): string {
 /** 运行环境披露块（对标 Codex ## Environment / Claude Code <env>） */
 export function buildEnvironmentBlock(
   workspace: WorkspaceEntity,
-  env: RuntimeEnvInfo
+  env: RuntimeEnvInfo,
+  opts?: { bashRunVisible?: boolean }
 ): string {
   const platformLabel = PLATFORM_LABELS[env.platform] || env.platform;
+  // bash_run 执行机制的提示仅在工具对模型可见时注入——bootstrap 裁剪（builtInTools）
+  // 后被裁工具不得出现在提示词任何位置（词汇表级消失，防模型尝试调用不存在的工具）
+  const shellLine =
+    opts?.bashRunVisible === false
+      ? `- Shell: ${env.shell}`
+      : `- Shell: ${env.shell}（bash_run 工具经 /bin/sh -c 执行）`;
   return [
     "## 运行环境（Runtime Environment）",
     "以下环境信息为运行时实测注入，以此为准——不要凭训练印象假设平台、路径或日期：",
     `- 平台: ${env.platform} (${platformLabel} ${env.osRelease})`,
     `- 架构: ${env.arch}`,
-    `- Shell: ${env.shell}（bash_run 工具经 /bin/sh -c 执行）`,
+    shellLine,
     `- Node.js: ${env.nodeVersion}`,
     `- HOME: ${env.homeDir}`,
     `- 工作区: ${workspace.name}（路径: ${workspace.rootPath}）`,
@@ -136,7 +143,10 @@ export function buildPermissionBlock(
 }
 
 /** 操作纪律块（对标 Codex 失败重试纪律 / Claude Code 行为规范；支持 concise 精简版向 Pi 对齐） */
-export function buildDisciplineBlock(style: "standard" | "concise" = "standard"): string {
+export function buildDisciplineBlock(
+  style: "standard" | "concise" = "standard",
+  opts?: { bashRunVisible?: boolean }
+): string {
   if (style === "concise") {
     return [
       "## 操作纪律",
@@ -144,13 +154,18 @@ export function buildDisciplineBlock(style: "standard" | "concise" = "standard")
       "- 忠于真实执行结果：未执行不谎称执行，结合输出与退出码判断真实状态，不盲目死循环重试。",
     ].join("\n");
   }
+  // bash_run 被裁（builtInTools）时第 5 条去工具名：被裁工具不得出现在提示词任何位置
+  const toolResultRule =
+    opts?.bashRunVisible === false
+      ? "5. 工具结果只信实际返回：非零退出码不代表工具故障（检索类工具无匹配也会返回非零），结合 stdout/stderr 判断；空输出不等于失败。"
+      : "5. 工具结果只信实际返回：bash_run 的非零退出码不代表工具故障（grep 无匹配也会返回 1），结合 stdout/stderr 判断；空输出不等于失败。";
   return [
     "## 操作纪律",
     "1. 同一命令或操作连续失败 2~3 次后停止重试：总结已尝试的方案与失败现象，向用户说明并请示下一步，不要盲目换参数硬试。",
     "2. 绝不谎称执行过命令，绝不虚构命令输出、文件内容或测试结果；没跑过就说没跑过。",
     "3. 优先使用非交互式命令（加 -y/--yes、用管道或重定向喂输入）；本环境无法响应交互式提示，交互命令会挂起直到超时。",
     "4. 改动前先了解现状：先搜索定位，再读取相关文件，再执行验证，最后才修改；修改已有文件前必须先读过它。",
-    "5. 工具结果只信实际返回：bash_run 的非零退出码不代表工具故障（grep 无匹配也会返回 1），结合 stdout/stderr 判断；空输出不等于失败。",
+    toolResultRule,
   ].join("\n");
 }
 
@@ -234,13 +249,26 @@ export function buildSkillCatalogBlock(catalog: SkillSummary[]): string {
  * 外部知识源块（TASK-096）：只注入带 description 的声明（alias+path+description），
  * 检索复用已有 glob/grep/fs_read。空列表 / 全部缺失降级后不注入。
  */
-export function buildReferenceBlock(refs: ResolvedReference[]): string {
+export function buildReferenceBlock(
+  refs: ResolvedReference[],
+  opts?: { bashRunVisible?: boolean; retrievalTools?: string[] }
+): string {
   const withDesc = refs.filter((r) => r.description?.trim());
   if (withDesc.length === 0) return "";
+  // 检索手段按真实可见性注入（builtInTools 裁剪贯通）：三种检索工具全被裁时整块不注入
+  // ——教模型用不存在的工具只会诱发无效调用。缺省（未传）视为三种全可见。
+  const retrievalTools = opts?.retrievalTools ?? ["glob", "grep", "fs_read"];
+  if (retrievalTools.length === 0) return "";
+  // bash_run 被裁（builtInTools）时不出现跨工作区读取提示——被裁工具不得出现在提示词任何位置
+  const crossWsNote =
+    opts?.bashRunVisible === false
+      ? ""
+      : "（工作区外的绝对路径可经 bash_run 读取，仍受现有权限边界约束）";
   return [
     "## 外部知识源",
-    "以下为宿主声明的可检索知识源目录。需要其中内容时优先用 glob/grep/fs_read 检索" +
-      "（工作区外的绝对路径可经 bash_run 读取，仍受现有权限边界约束），不要假设其内容或凭记忆编造。",
+    `以下为宿主声明的可检索知识源目录。需要其中内容时优先用 ${retrievalTools.join("/")} 检索` +
+      crossWsNote +
+      "，不要假设其内容或凭记忆编造。",
     ...withDesc.map((r) => `- \`${r.alias}\`（${r.path}）：${r.description!.trim()}`),
   ].join("\n");
 }
@@ -306,6 +334,12 @@ export interface BuildSystemPromptOptions {
   references?: ResolvedReference[];
   /** 延迟加载工具目录（name + catalogSummary/description 摘要；空数组/缺省不注入） */
   deferredTools?: Array<{ name: string; description: string; catalogSummary?: string }>;
+  /**
+   * 本轮对模型可见的工具名全集（agent-loop 传 exposure.visible 的名字投影）。
+   * 用途：环境块内「bash_run 执行机制」提示按真实可见性注入——被裁工具不在
+   * 提示词任何位置出现。缺省（未传）视为全量可见（golden 组装零扰动）。
+   */
+  visibleToolNames?: string[];
 }
 
 /**
@@ -379,6 +413,13 @@ export interface PromptBlock {
  */
 export function buildSystemPromptBlocks(opts: BuildSystemPromptOptions): PromptBlock[] {
   const blocks: PromptBlock[] = [];
+  // bash_run 等工具的可见性投影（builtInTools 裁剪贯通）：环境块/操作纪律/外部知识源
+  // 三处的工具名提示按真实可见性注入；未传 visibleToolNames 视为全量可见（golden 零扰动）
+  const visibleToolNameSet = opts.visibleToolNames ? new Set(opts.visibleToolNames) : null;
+  const seesTool = (name: string) => !visibleToolNameSet || visibleToolNameSet.has(name);
+  const bashRunVisible = visibleToolNameSet ? seesTool("bash_run") : undefined;
+  /** 可见的检索工具（外部知识源块的引导只列真实可见者；全不可见 → 整块不注入） */
+  const retrievalTools = ["glob", "grep", "fs_read"].filter(seesTool);
   const add = (
     id: PromptBlockId,
     label: string,
@@ -395,7 +436,7 @@ export function buildSystemPromptBlocks(opts: BuildSystemPromptOptions): PromptB
   // ② 运行环境：环境采集有文件系统探测（.git），块关闭时跳过采集
   if (opts.promptConfig?.includeEnvironmentBlock ?? true) {
     const env = opts.env ?? collectRuntimeEnv(opts.workspace.rootPath);
-    add("environment", "运行环境", "builtin", buildEnvironmentBlock(opts.workspace, env));
+    add("environment", "运行环境", "builtin", buildEnvironmentBlock(opts.workspace, env, { bashRunVisible }));
   } else {
     add("environment", "运行环境", "builtin", "", "config-off");
   }
@@ -410,7 +451,7 @@ export function buildSystemPromptBlocks(opts: BuildSystemPromptOptions): PromptB
   // ④ 操作纪律
   if (opts.promptConfig?.includeDisciplineBlock ?? true) {
     const disciplineStyle = opts.promptConfig?.disciplineStyle ?? "standard";
-    add("discipline", "操作纪律", "builtin", buildDisciplineBlock(disciplineStyle));
+    add("discipline", "操作纪律", "builtin", buildDisciplineBlock(disciplineStyle, { bashRunVisible }));
   } else {
     add("discipline", "操作纪律", "builtin", "", "config-off");
   }
@@ -433,7 +474,10 @@ export function buildSystemPromptBlocks(opts: BuildSystemPromptOptions): PromptB
   add("deferred-tools", "可按需加载工具", "builtin", deferredBlock, deferredBlock ? undefined : "empty");
 
   // ⑧ 外部知识源（TASK-096）：声明式目录引导
-  const referenceBlock = buildReferenceBlock(opts.references ?? []);
+  const referenceBlock = buildReferenceBlock(opts.references ?? [], {
+    bashRunVisible,
+    retrievalTools,
+  });
   add("references", "外部知识源", "builtin", referenceBlock, referenceBlock ? undefined : "empty");
 
   // ⑨ 显式终态协议块（finishTaskMode=enforced）：与引擎侧交付断言同源声明

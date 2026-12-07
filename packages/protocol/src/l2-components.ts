@@ -1,6 +1,6 @@
 /**
  * @vuagent/protocol
- * L2 组件家族契约（0.9.0 W3，docs/design/v0.9-plan.md §4）：
+ * L2 组件家族契约（0.9.0 W3）：
  * ui_option_picker（方案拍板）/ ui_wizard（多步表单）/ ui_data_table（结构化采集）。
  *
  * 沿用 ui_form 确立的 L2 模式（docs/design/ui-llm-interaction-contract.md §7）：

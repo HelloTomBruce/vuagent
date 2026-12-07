@@ -152,7 +152,7 @@ describe("W2 checkpoint 拆行（split 模式端到端）", () => {
     expect(miss.status).toBe(404);
   });
 
-  // 0.9.0 兑现 v0.7-plan §13 承诺：VUAGENT_CHECKPOINT_STORE=inline 回退开关已移除
+  // 0.9.0 兑现 0.7.0 规划 §13 承诺：VUAGENT_CHECKPOINT_STORE=inline 回退开关已移除
   // （env 不再被读取，写路径恒为拆行）。inline 形态数据的**读取**兼容由仓储层
   // 惰性迁移承担（checkpoint-split 其余用例 + session.repository 测试覆盖）。
 });

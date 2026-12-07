@@ -1,5 +1,5 @@
 /**
- * 数据路径解析（0.7.0 CLI 数据目录规范，docs/design/cli-data-dir-architecture.md §4）。
+ * 数据路径解析（0.7.0 CLI 数据目录规范 §4）。
  *
  * 解析优先级（单一事实源，CLI 与直接 `node dist/index.js` 共用）：
  *   1. --data-dir <path>        显式目录（flag）

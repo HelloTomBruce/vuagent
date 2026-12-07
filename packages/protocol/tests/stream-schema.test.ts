@@ -32,7 +32,7 @@ const HAPPY_SAMPLES: Record<string, HarnessStreamEvent> = {
     contextWindow: 128000,
     parts: [{ id: "system", label: "系统提示", tokens: 10, kind: "system" }],
   },
-  suspended: { type: "suspended", actionId: "a1", toolName: "bash_run", args: {}, timeoutMs: 180000 },
+  suspended: { type: "suspended", actionId: "a1", toolName: "bash_run", args: {}, timeoutMs: 180000, riskLevel: "high" },
   traj: {
     type: "traj",
     event: {
@@ -108,6 +108,7 @@ describe("HarnessStreamEventSchema（TASK-053 契约运行时化）", () => {
       { type: "usage", promptTokens: "10", completionTokens: 5, totalTokens: 15 }, // tokens 类型错
       { type: "usage", promptTokens: 1, completionTokens: 1, totalTokens: 2, parts: [{ id: "x", label: "l", tokens: 1, kind: "file" }] }, // parts.kind 越界
       { type: "suspended", actionId: "a", toolName: "t", args: {}, timeoutMs: "180" }, // timeoutMs 类型错
+      { type: "suspended", actionId: "a", toolName: "t", args: {}, timeoutMs: 180, riskLevel: "critical" }, // riskLevel 越界
       { type: "turn_end", stepCount: 1 }, // durationMs 缺失
       { type: "error" }, // message 缺失
       { type: "traj", event: { id: "e", at: 1, lane: "oops", role: "tool", title: "t", turn: 1 } }, // lane 越界

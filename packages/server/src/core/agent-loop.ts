@@ -536,6 +536,9 @@ export class AgentLoop {
         sessionSystemContext: session.systemContext,
         skillCatalog,
         references: referencesResolved,
+        // 本轮模型可见工具名全集（exposure.visible 投影）：环境块内 bash_run
+        // 执行机制提示按真实可见性注入——被 builtInTools 裁剪的工具不出现在提示词
+        visibleToolNames: visibleCandidates.map((t) => t.name),
         deferredTools: shouldDeferTools
           ? deferrableCandidates.map((t) => ({
               name: t.name,

@@ -5,7 +5,7 @@ import { isFullCheckpoint, toCheckpointMeta } from "../interfaces.js";
 import { checkpointKey, turnRowKey } from "../keys.js";
 
 /**
- * checkpoint 独立仓储（0.7.0 W2 拆行存储，docs/design/checkpoint-store-split.md）。
+ * checkpoint 独立仓储（0.7.0 W2 拆行存储）。
  *
  * 背景：checkpoint（含 messagesSnapshot 全量上下文投影）此前内联在 turn 行里——
  * 32 步轮次的 turn 行达 ~12MB（快照占 99%），每 250ms 进度落盘整行重写，

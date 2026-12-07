@@ -359,6 +359,9 @@ export async function* executeToolCallStep(
         toolName: call.name,
         args: parsedArgs,
         timeoutMs: approvalTimeoutMs,
+        // 工具声明的风险级别透传（前端审批卡增形据此呈现真实级别；缺省由前端保守回退 high，
+        // 与上方 approvalCard.data.risk 同口径）
+        riskLevel: toolDef?.riskLevel ?? "high",
       };
 
       // TASK-091：挂起窗口前强制落盘（挂起可达 approvalTimeoutMs=180s，期间崩溃须留痕）
@@ -459,6 +462,8 @@ export async function* executeToolCallStep(
         toolName: call.name,
         args: parsedArgs,
         timeoutMs: approvalTimeoutMs,
+        // 交互组件挂起同样透传声明风险级别（ui_form 等 L2 通常 low）
+        riskLevel: toolDef?.riskLevel,
       };
 
       // 表单/交互卡历史恢复（L2 全家族 + L3 协作）：记录真实 component 与 interactionLevel，

@@ -162,6 +162,32 @@ describe("buildReferenceBlock", () => {
     expect(block).toContain("## 外部知识源");
     expect(block).toContain("`docs`（/repo/docs）：产品行为与术语文档");
   });
+
+  it("R9：被 builtInTools 裁剪的检索工具不出现在引导文案（词汇表级消失）", () => {
+    const block = buildReferenceBlock(
+      [{ alias: "docs", path: "/repo/docs", description: "产品行为与术语文档" }],
+      { bashRunVisible: false, retrievalTools: ["fs_read"] }
+    );
+    expect(block).toContain("fs_read");
+    expect(block).not.toContain("glob");
+    expect(block).not.toContain("grep");
+    expect(block).not.toContain("bash_run");
+  });
+
+  it("R9：三种检索工具全被裁 → 整块不注入（教模型用不存在的工具只会诱发无效调用）", () => {
+    expect(
+      buildReferenceBlock(
+        [{ alias: "docs", path: "/repo/docs", description: "产品行为与术语文档" }],
+        { bashRunVisible: false, retrievalTools: [] }
+      )
+    ).toBe("");
+  });
+
+  it("R9：缺省（未传可见集）与旧行为逐字节一致（golden 零扰动）", () => {
+    const refs = [{ alias: "docs", path: "/repo/docs", description: "文档" }];
+    expect(buildReferenceBlock(refs)).toBe(buildReferenceBlock(refs, {}));
+    expect(buildReferenceBlock(refs)).toContain("优先用 glob/grep/fs_read 检索");
+  });
 });
 
 describe("references 配置命名空间（TASK-096）", () => {

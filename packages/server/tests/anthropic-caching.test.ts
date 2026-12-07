@@ -9,7 +9,7 @@ import type { ModelDriverRequest, ModelStreamChunk } from "../src/adapters/model
 
 /**
  * TASK-099：Anthropic prompt caching 请求形态断言（stub fetch 捕获 body）。
- * 真实端点的缓存收益验证挂 docs/verification.md 清单（TASK-053 遗留合并），此处只测请求形态。
+ * 真实端点的缓存收益验证挂 TASK-053 遗留验收清单（已归档），此处只测请求形态。
  */
 
 /** 注入 fetch 捕获的请求信息（断言 body 用） */

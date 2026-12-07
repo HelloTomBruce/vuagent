@@ -5,7 +5,7 @@ import type { HarnessTool } from "../../core/types.js";
  * web_search（0.9.0 W2）：为「不知道 URL」的实时信息场景补上搜索——web_fetch 的
  * 工具描述早已预留该语义（「如已配置」），本文件兑现它。
  *
- * 设计（docs/design/v0.9-plan.md §3）：
+ * 设计：
  * - Provider 策略（Strategy）：SearchProvider 统一 {title,url,snippet} 输出，v0.9
  *   内置 Tavily / Brave 两家（REST 直连，无 SDK 依赖）；
  * - key 只走 env（TAVILY_API_KEY / BRAVE_API_KEY）：配置中心的 text 字段会明文

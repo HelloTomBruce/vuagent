@@ -283,7 +283,7 @@ export const UIAiAnswerTool: HarnessTool = {
 };
 
 /**
- * 0.9.0 W3（docs/design/v0.9-plan.md §4）：L2 组件家族第二、三、四个落地组件。
+ * 0.9.0 W3：L2 组件家族第二、三、四个落地组件。
  * 语义与 UIFormTool 完全同构（「L2 挂起≠审批」：无审批挂起由 interaction.level 驱动；
  * resultSchema 一律派生不允许模型声明；超时=cancel），差异只在入参形状与派生器：
  * - ui_option_picker：方案拍板（单选/多选），selected 恒为 id 数组（单选长度 1）；
