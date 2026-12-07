@@ -15,6 +15,7 @@ import VaThoughtBox from "../src/components/thought-box/VaThoughtBox.vue";
 import VaOtpInput from "../src/components/otp-input/VaOtpInput.vue";
 import VaToaster from "../src/components/toaster/VaToaster.vue";
 import { vaToaster } from "../src/components/toaster/store";
+import VaFilterMenu from "../src/components/filter-menu/VaFilterMenu.vue";
 import VaForm from "../src/components/form/VaForm.vue";
 import VaAgentRenderer from "../src/runtime/VaAgentRenderer.vue";
 import { setupDefaultAgentRegistry } from "../src/runtime/registry";
@@ -277,6 +278,33 @@ describe("VaOtpInput & VaToaster 交互细节", () => {
     await item.trigger("pointermove", { pointerId: 2, clientX: 220, clientY: 10 });
     await item.trigger("pointerup", { pointerId: 2, clientX: 220, clientY: 10 });
     expect(vaToaster.state.toasts.some((t) => t.id === id)).toBe(false);
+  });
+});
+
+describe("VaFilterMenu 左右对齐与左侧越界自动翻转", () => {
+  it("显式 align='left' 或贴近左边缘触发器时自动设置 data-align='left'", async () => {
+    const groups = [{ id: "s", label: "状态", options: [{ value: "ok", label: "正常" }] }];
+    const explicit = track(mount(VaFilterMenu, { props: { groups, align: "left" } }));
+    await explicit.find(".va-fm__trigger").trigger("click");
+    await nextTick();
+    expect(explicit.find(".va-fm__panel").attributes("data-align")).toBe("left");
+
+    const autoFlip = track(mount(VaFilterMenu, { props: { groups } }));
+    vi.spyOn(autoFlip.find(".va-fm").element, "getBoundingClientRect").mockReturnValue({
+      left: 16,
+      right: 70,
+      top: 20,
+      bottom: 52,
+      width: 54,
+      height: 32,
+      x: 16,
+      y: 20,
+      toJSON: () => ({}),
+    } as DOMRect);
+    await autoFlip.find(".va-fm__trigger").trigger("click");
+    await nextTick();
+    await nextTick();
+    expect(autoFlip.find(".va-fm__panel").attributes("data-align")).toBe("left");
   });
 });
 

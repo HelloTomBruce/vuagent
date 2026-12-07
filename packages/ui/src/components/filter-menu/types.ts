@@ -25,6 +25,8 @@ export interface FilterMenuProps {
   triggerLabel?: string;
   /** 非受控初始值 */
   defaultValue?: FilterValue;
+  /** 面板水平对齐方向；缺省时默认右对齐并在左视口越界时自动翻转为 left */
+  align?: "left" | "right";
 }
 
 export interface FilterMenuEvents {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
 import type { FilterMenuEvents, FilterMenuProps, FilterValue } from "./types";
 
 const props = defineProps<FilterMenuProps>();
@@ -15,6 +15,16 @@ const value = computed<FilterValue>(() =>
 
 const open = ref(false);
 const rootEl = useTemplateRef<HTMLElement>("root");
+const panelEl = useTemplateRef<HTMLElement>("panel");
+const resolvedAlign = ref<"left" | "right">(props.align ?? "right");
+/** 上一次实测的面板宽度：缓存后开合可在渲染前同步定对齐，避免「先右后左」的一帧跳动 */
+let lastPanelWidth = 0;
+watch(
+  () => props.align,
+  (next) => {
+    if (next) resolvedAlign.value = next;
+  },
+);
 
 const activeCount = computed(() => {
   let n = 0;
@@ -52,8 +62,23 @@ function clearAll() {
   emit("clear");
 }
 
-function toggle() {
+async function toggle() {
   open.value = !open.value;
+  if (!open.value) return;
+  if (props.align) {
+    resolvedAlign.value = props.align;
+    return;
+  }
+  if (typeof window === "undefined") return;
+  const triggerRight = rootEl.value?.getBoundingClientRect().right ?? 0;
+  // 已有实测宽度：渲染前同步定对齐（无翻转帧）；首开才需要等面板进 DOM 实测
+  if (lastPanelWidth > 0) {
+    resolvedAlign.value = triggerRight - lastPanelWidth < 8 ? "left" : "right";
+    return;
+  }
+  await nextTick();
+  lastPanelWidth = panelEl.value?.offsetWidth || 240;
+  resolvedAlign.value = triggerRight - lastPanelWidth < 8 ? "left" : "right";
 }
 
 const onDocMousedown = (e: MouseEvent) => {
@@ -87,7 +112,7 @@ const checked = (groupId: string, opt: string) => {
     </button>
 
     <Transition name="va-fm-pop">
-      <div v-if="open" class="va-fm__panel" role="group" :aria-label="props.triggerLabel ?? '筛选'">
+      <div v-if="open" ref="panel" class="va-fm__panel" :data-align="resolvedAlign" role="group" :aria-label="props.triggerLabel ?? '筛选'">
       <section v-for="g in props.groups" :key="g.id" class="va-fm__group">
         <h4 class="va-fm__label">{{ g.label }}</h4>
         <div class="va-fm__opts">

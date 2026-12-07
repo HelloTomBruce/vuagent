@@ -47,6 +47,10 @@
   box-shadow: var(--va-shadow-2, 0 4px 12px rgba(26, 25, 23, 0.08));
   padding: var(--va-s4, 12px);
 }
+.va-fm__panel[data-align="left"] {
+  left: 0;
+  right: auto;
+}
 
 .va-fm__group + .va-fm__group { margin-top: var(--va-s4, 12px); }
 
