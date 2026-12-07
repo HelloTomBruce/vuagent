@@ -1,7 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { createRequire } from "node:module";
+import type { DatabaseSync } from "node:sqlite";
 import type { IStorageDriver } from "./base.driver.js";
+
+const require = createRequire(import.meta.url);
 
 /**
  * SQL LIKE 模式转义（存储域审查 R2 纯函数）：把用户可控的 id 前缀中的
@@ -27,10 +30,12 @@ export class SQLiteStorageDriver implements IStorageDriver {
   private db: DatabaseSync;
 
   constructor(dbPath: string = ":memory:") {
+    // 延迟到实际构造 SQLite 实例时再按需加载 node:sqlite，避免 Memory / Redis 形态导入即打印 ExperimentalWarning
+    const { DatabaseSync: DatabaseSyncCtor } = require("node:sqlite") as typeof import("node:sqlite");
     if (dbPath !== ":memory:") {
       fs.mkdirSync(path.dirname(path.resolve(dbPath)), { recursive: true });
     }
-    this.db = new DatabaseSync(dbPath);
+    this.db = new DatabaseSyncCtor(dbPath);
     if (dbPath !== ":memory:") {
       this.db.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;");
     }
