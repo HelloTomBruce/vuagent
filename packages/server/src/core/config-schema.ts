@@ -474,6 +474,37 @@ export function getNamespaceSchema(id: string): ConfigNamespaceSchema | undefine
   return CONFIG_SCHEMA.find((ns) => ns.id === id);
 }
 
+/**
+ * 按文案目录本地化 CONFIG_SCHEMA（i18n-plan Phase 3）。
+ *
+ * schema 定义内的 title/description/option label 是「zh 基线文案」，键规则：
+ *   s.config.<ns>.__title|__desc、s.config.<ns>.<field>.title|desc、
+ *   s.config.<ns>.<field>.opt.<value>
+ * （zh-CN 目录值由 scripts 提取自本文件，逐字一致；键覆盖由 tests/config-schema-locale.test.ts 钉死）
+ *
+ * 仅 UI 输出面使用（/api/config 端点按 Accept-Language 调用）；resolver/agent-loop
+ * 等内部消费只读 default 值，不受影响——模型的配置值契约与语言无关。
+ */
+export function localizeConfigSchema(
+  CONFIG_SOURCE: ConfigNamespaceSchema[],
+  t: (key: string, params?: Record<string, string | number>) => string
+): ConfigNamespaceSchema[] {
+  return CONFIG_SOURCE.map((ns) => ({
+    ...ns,
+    title: t(`s.config.${ns.id}.__title`),
+    description: t(`s.config.${ns.id}.__desc`),
+    fields: ns.fields.map((f) => ({
+      ...f,
+      title: t(`s.config.${ns.id}.${f.key}.title`),
+      description: t(`s.config.${ns.id}.${f.key}.desc`),
+      options: f.options?.map((o) => ({
+        value: o.value,
+        label: t(`s.config.${ns.id}.${f.key}.opt.${o.value}`),
+      })),
+    })),
+  }));
+}
+
 /** 命名空间的全默认值（解析链最底层快照） */
 export function defaultNamespaceValues(ns: ConfigNamespaceSchema): Record<string, unknown> {
   const out: Record<string, unknown> = {};

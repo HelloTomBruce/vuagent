@@ -9,6 +9,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { openDb, openDbReadonly, vacuumInto } from "../lib/db.js";
+import { resolveCliCopy, type CliCopyFn } from "../locale/index.js";
 
 function timestamp(): string {
   const d = new Date();
@@ -16,9 +17,10 @@ function timestamp(): string {
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
 }
 
-export async function runBackup(paths: { dbPath: string; exportsDir: string }, options: { out?: string; json?: boolean }): Promise<number> {
+export async function runBackup(paths: { dbPath: string; exportsDir: string }, options: { out?: string; json?: boolean }, t?: CliCopyFn): Promise<number> {
+  const copy = t ?? resolveCliCopy(process.env.VUAGENT_LANG);
   if (!fs.existsSync(paths.dbPath)) {
-    console.error(`✗ 库不存在：${paths.dbPath}（先 vuagent start 创建）`);
+    console.error(copy("c.backup.errDbMissing", { path: paths.dbPath }));
     return 1;
   }
   fs.mkdirSync(paths.exportsDir, { recursive: true, mode: 0o700 });
@@ -45,15 +47,15 @@ export async function runBackup(paths: { dbPath: string; exportsDir: string }, o
   verify.close();
 
   if (integrity !== "ok") {
-    console.error(`✗ 备份完整性异常：${integrity}（产物 ${out}）`);
+    console.error(copy("c.backup.errIntegrity", { integrity, out }));
     return 1;
   }
   if (options.json) {
     console.log(JSON.stringify({ ok: true, out, outSize, integrity, rowCount, before: before }, null, 2));
   } else {
-    console.log(`✓ 备份完成：${out}`);
-    console.log(`  源 ${formatBytes(before.db)} + WAL ${formatBytes(before.wal)} → 产物 ${formatBytes(outSize)}（${rowCount} 行，integrity ok）`);
-    console.log(`  恢复：停服后把产物拷回 ${paths.dbPath}（覆盖前先备份当前文件）`);
+    console.log(copy("c.backup.done", { out }));
+    console.log(copy("c.backup.summary", { source: formatBytes(before.db), wal: formatBytes(before.wal), out: formatBytes(outSize), rows: rowCount }));
+    console.log(copy("c.backup.restoreHint", { path: paths.dbPath }));
   }
   return 0;
 }

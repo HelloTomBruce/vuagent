@@ -16,6 +16,7 @@ import {
   type ConfigNamespaceSchema,
 } from "./config-schema.js";
 import type { HarnessConfigRepository } from "../storage/repositories/harness-config.repository.js";
+import { defaultServerCopy, type ServerCopyFn } from "../locale/index.js";
 
 /** env 布尔解析口径与 security.ts resolveSecurityConfig 一致（"1"/"true" 为真） */
 function parseEnvBoolean(raw: string): boolean | null {
@@ -105,38 +106,43 @@ export type PatchValidation =
  * 写路径严格校验：unknown key / 类型不符 / select 非法 / env 锁定 → 拒绝；
  * number 越界钳制、text 超长截断后作为待落库值返回。
  */
-export function validateNamespacePatch(ns: ConfigNamespaceSchema, patch: unknown): PatchValidation {
+export function validateNamespacePatch(
+  ns: ConfigNamespaceSchema,
+  patch: unknown,
+  t?: ServerCopyFn
+): PatchValidation {
+  const copy = t ?? defaultServerCopy;
   if (typeof patch !== "object" || patch === null || Array.isArray(patch)) {
-    return { ok: false, error: "body 必须是 { key: value } 对象" };
+    return { ok: false, error: copy("s.configResolver.bodyObject") };
   }
   const values: Record<string, unknown> = {};
   for (const [key, raw] of Object.entries(patch as Record<string, unknown>)) {
     const field = ns.fields.find((f) => f.key === key);
     if (!field) {
-      return { ok: false, error: `未知配置项 [${key}]（命名空间 ${ns.id}）` };
+      return { ok: false, error: copy("s.configResolver.unknownKey", { key, namespace: ns.id }) };
     }
     if (isEnvLocked(field)) {
-      return { ok: false, error: `配置项 [${key}] 由环境变量 ${field.envLock} 锁定，不可修改` };
+      return { ok: false, error: copy("s.configResolver.envLocked", { key, env: field.envLock ?? "" }) };
     }
     switch (field.type) {
       case "boolean":
-        if (typeof raw !== "boolean") return { ok: false, error: `配置项 [${key}] 需要 boolean` };
+        if (typeof raw !== "boolean") return { ok: false, error: copy("s.configResolver.needBoolean", { key }) };
         values[key] = raw;
         break;
       case "number":
         if (typeof raw !== "number" || !Number.isFinite(raw)) {
-          return { ok: false, error: `配置项 [${key}] 需要有限数值` };
+          return { ok: false, error: copy("s.configResolver.needNumber", { key }) };
         }
         values[key] = clampNumber(raw, field);
         break;
       case "string":
       case "text":
-        if (typeof raw !== "string") return { ok: false, error: `配置项 [${key}] 需要字符串` };
+        if (typeof raw !== "string") return { ok: false, error: copy("s.configResolver.needString", { key }) };
         values[key] = clampString(raw, field);
         break;
       case "select":
         if (typeof raw !== "string" || !field.options?.some((o) => o.value === raw)) {
-          return { ok: false, error: `配置项 [${key}] 需要可选值之一` };
+          return { ok: false, error: copy("s.configResolver.needEnumOption", { key }) };
         }
         values[key] = raw;
         break;

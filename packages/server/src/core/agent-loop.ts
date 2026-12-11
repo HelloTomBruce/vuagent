@@ -54,6 +54,7 @@ import { TurnPersistence } from "./turn-persistence.js";
 import { buildHistoryMessages, SLASH_SKILL_INJECTION_PREFIX, CONTEXT_PRESSURE_PREFIX } from "./history-builder.js";
 import { executeToolCallStep, toolReplayKey } from "./tool-step-executor.js";
 import { LiveContextHandle } from "./context-handle.js";
+import { defaultServerCopy, type ServerCopyFn } from "../locale/index.js";
 import { TOOL_SEARCH_TOOL_NAME } from "@vuagent/protocol";
 
 /**
@@ -197,9 +198,13 @@ export class AgentLoop {
    */
   async *runTurn(
     req: AgentTurnRequest,
-    abortSignal?: AbortSignal
+    abortSignal?: AbortSignal,
+    locale?: { t?: ServerCopyFn }
   ): AsyncIterable<HarnessStreamEvent> {
     const startAt = Date.now();
+    // i18n（Phase 3）：SSE 轨迹标题与工具链用户可见文案按请求语言取词；
+    // 未透传（存量调用方/测试）回退 zh-CN 默认目录，默认语言零行为变化。
+    const t = locale?.t ?? defaultServerCopy;
 
     // TASK-025：执行层配置每轮解析一次（运行中改配置下一轮生效，与工具启停同口径）；
     // 未注入 resolver 时回落 schema 默认。
@@ -668,7 +673,7 @@ export class AgentLoop {
         at: startAt,
         lane: "input",
         role: "user",
-        title: "用户输入",
+        title: t("s.agentLoop.userInputTitle"),
         detail: req.prompt,
       });
       yield { type: "traj", event: clipTrajectoryEvent(ev) };
@@ -689,6 +694,7 @@ export class AgentLoop {
     const effectiveBudgetRatio = contextPolicy.effectiveBudgetRatio;
     let currentStepToolDefsTokens = 0;
     const contextHandle = new LiveContextHandle({
+      t,
       messages,
       compactor: this.compactor,
       effectiveWindowTokens: effectiveContextWindow,
@@ -1078,7 +1084,7 @@ export class AgentLoop {
             } else if (chunk.usage.completionTokens > 0) {
               parts.push({
                 id: "history",
-                label: "对话历史",
+                label: t("s.agentLoop.historyTrajLabel"),
                 tokens: chunk.usage.completionTokens,
                 kind: "history",
               });
@@ -1166,7 +1172,7 @@ export class AgentLoop {
             at: notice.at,
             lane: "model",
             role: "system",
-            title: `模型降级：${notice.from} → ${notice.to}`,
+            title: t("s.agentLoop.modelFallbackTitle", { from: notice.from, to: notice.to }),
             detail: notice.reason,
           });
           yield { type: "traj", event: clipTrajectoryEvent(ev) };
@@ -1179,7 +1185,7 @@ export class AgentLoop {
             at: Date.now(),
             lane: "model",
             role: "assistant",
-            title: "模型思考回复",
+            title: t("s.agentLoop.modelThinkingTitle"),
             detail: stepContent,
           });
           yield { type: "traj", event: clipTrajectoryEvent(ev) };
@@ -1205,7 +1211,7 @@ export class AgentLoop {
                 at: Date.now(),
                 lane: "tool",
                 role: "tool",
-                title: "交付断言未通过（自然停机拦截）",
+                title: t("s.agentLoop.deliverableAssertionBlocked"),
                 detail: verdict.ok ? "" : verdict.reason,
               });
               yield { type: "traj", event: clipTrajectoryEvent(ev) };
@@ -1287,6 +1293,7 @@ export class AgentLoop {
                 ops,
                 contextHandle,
                 toolActivationHandle,
+                t,
               },
               {
                 calls: restCalls,
@@ -1366,6 +1373,7 @@ export class AgentLoop {
             ops,
             contextHandle,
             toolActivationHandle,
+            t,
           },
           {
             calls: callsArray,
@@ -1459,7 +1467,7 @@ export class AgentLoop {
           at: notice.at,
           lane: "model",
           role: "system",
-          title: `模型降级：${notice.from} → ${notice.to}`,
+          title: t("s.agentLoop.modelFallbackTitle", { from: notice.from, to: notice.to }),
           detail: notice.reason,
         });
         yield { type: "traj", event: clipTrajectoryEvent(ev) };

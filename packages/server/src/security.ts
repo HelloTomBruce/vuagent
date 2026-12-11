@@ -16,6 +16,7 @@ import type { Hono } from "hono";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { cors } from "hono/cors";
 import type { ModelProfileEntity, ProviderEntity } from "./storage/interfaces.js";
+import { defaultServerCopy, resolveServerCopy } from "./locale/index.js";
 
 /** 默认本地前端白名单（vite dev 5173 / vite preview 4173） */
 export const DEFAULT_LOCAL_ORIGINS = [
@@ -134,9 +135,14 @@ export function applySecurityBaseline(app: Hono<any>, config: SecurityConfig): v
       !isSameOriginLoopback(origin, host) &&
       c.req.path !== "/api/health"
     ) {
+      // i18n（Phase 3）：Origin 拒绝是用户可见 403，按请求语言取词
+      const t = resolveServerCopy(c.req.header("accept-language"));
       return c.json(
         {
-          error: `Forbidden: Origin "${origin}" 不在白名单内（同源回环请求会自动放行）。本地开发请使用 ${DEFAULT_LOCAL_ORIGINS.join(" / ")}；远程访问请配置 VUAGENT_TOKEN 启用 Bearer 鉴权。`,
+          error: t("s.security.originForbidden", {
+            origin,
+            allowed: DEFAULT_LOCAL_ORIGINS.join(" / "),
+          }),
         },
         403
       );
@@ -151,11 +157,10 @@ export function applySecurityBaseline(app: Hono<any>, config: SecurityConfig): v
     app.use("/api/*", async (c, next) => {
       if (c.req.path === "/api/health") return next();
       if (bearerMatches(c.req.header("Authorization") || "", config.authToken)) return next();
-      return c.json(
-        { error: "Unauthorized: 缺少或错误的 Bearer 令牌，请携带 Authorization: Bearer <VUAGENT_TOKEN>" },
-        401,
-        { "WWW-Authenticate": "Bearer" }
-      );
+      const t = resolveServerCopy(c.req.header("accept-language"));
+      return c.json({ error: t("s.security.bearerUnauthorized") }, 401, {
+        "WWW-Authenticate": "Bearer",
+      });
     });
   }
 }
@@ -304,10 +309,13 @@ export function sanitizeForLog(value: unknown, maxChars: number = LOG_LINE_MAX_C
    providerConfig / modelOverride 信任边界
    ========================================================================== */
 
-export const BYO_FORBIDDEN_MESSAGE =
-  "Forbidden: 默认安全基线禁止前端携带 providerConfig/baseUrl 自定义模型配置。" +
-  "如需自备供应商模式，请以 VUAGENT_ALLOW_BYO_PROVIDER=1 启动服务；" +
-  "或将 modelOverride 限定为服务端已登记的 profile（如 { \"id\": \"prof-xxx\" }），或直接使用 modelProfileId。";
+/**
+ * BYO 供应商拒绝文案（i18n Phase 3 起改由 locale 目录供值）：
+ * 常量保留 = 存量导入方兼容；路由响应侧改走 `t("s.security.byoForbidden")` 跟随
+ * 请求语言，zh 值与本常量逐字一致（同一份目录供值，杜绝双写漂移）。
+ * @deprecated 响应侧请改用 resolveServerCopy + "s.security.byoForbidden"。
+ */
+export const BYO_FORBIDDEN_MESSAGE: string = defaultServerCopy("s.security.byoForbidden");
 
 /**
  * modelOverride 是否仅做「切换服务端已登记 profile」：形如 { id } 且不含任何覆盖字段。

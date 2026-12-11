@@ -9,6 +9,7 @@
  */
 type SqliteModule = typeof import("node:sqlite");
 export type SqliteDb = import("node:sqlite").DatabaseSync;
+import { resolveCliCopy } from "../locale/index.js";
 
 /** node:sqlite 不可用（版本过低 / 运行时禁用了该内置模块） */
 export class SqliteUnavailableError extends Error {}
@@ -22,9 +23,9 @@ export async function loadSqlite(): Promise<SqliteModule> {
     cached = (await import("node:sqlite")) as SqliteModule;
     return cached;
   } catch {
+    // 深层模块：主入口的 t 穿不到这里，按 env 兜底（默认 zh）
     throw new SqliteUnavailableError(
-      `当前 Node ${process.version} 不提供可用的 node:sqlite。` +
-        `请升级到 Node ≥ 22.13（或 23.4+）后重试；也可用 \`vuagent doctor\` 复查环境。`,
+      resolveCliCopy(process.env.VUAGENT_LANG)("c.db.sqliteUnavailable", { version: process.version }),
     );
   }
 }

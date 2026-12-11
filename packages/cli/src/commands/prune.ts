@@ -11,6 +11,7 @@
 import fs from "node:fs";
 import { openDb } from "../lib/db.js";
 import { likePrefix } from "@vuagent/server";
+import { resolveCliCopy, type CliCopyFn } from "../locale/index.js";
 
 /** "30d" / "12h" / "45m" → 毫秒 */
 export function parseDuration(input: string): number | null {
@@ -35,18 +36,20 @@ export async function runPrune(
     dryRun?: boolean;
     json?: boolean;
   },
+  t?: CliCopyFn,
 ): Promise<number> {
+  const copy = t ?? resolveCliCopy(process.env.VUAGENT_LANG);
   if (!fs.existsSync(paths.dbPath)) {
-    console.error(`✗ 库不存在：${paths.dbPath}`);
+    console.error(copy("c.prune.errDbMissing", { path: paths.dbPath }));
     return 1;
   }
   if (!options.olderThan) {
-    console.error("✗ 缺 --older-than <duration>（如 30d）——prune 必须显式给删除口径");
+    console.error(copy("c.prune.errMissingOlderThan"));
     return 1;
   }
   const durationMs = parseDuration(options.olderThan);
   if (durationMs === null) {
-    console.error(`✗ --older-than 格式非法：${options.olderThan}（示例 30d / 12h / 45m）`);
+    console.error(copy("c.prune.errInvalidDuration", { value: options.olderThan }));
     return 1;
   }
   const keep = new Set(options.keep ?? []);
@@ -67,16 +70,16 @@ export async function runPrune(
       if (options.json) {
         console.log(JSON.stringify({ dryRun: true, cutoff: new Date(cutoff).toISOString(), wouldDelete: doomed.map((s) => ({ id: s.id, title: s.data.title ?? "" })) }, null, 2));
       } else {
-        console.log(`[dry-run] 截止 ${new Date(cutoff).toISOString()} 之前更新的会话将删除（${doomed.length} 个）：`);
-        for (const s of doomed) console.log(`    ${s.id}  ${s.data.title ?? "（无标题）"}`);
-        if (doomed.length === 0) console.log("    （无）");
-        console.log("  执行（去掉 --dry-run）级联删除 turn 行与 checkpoint 行；--vacuum 回收空间");
+        console.log(copy("c.prune.dryRunHeader", { cutoff: new Date(cutoff).toISOString(), count: doomed.length }));
+        for (const s of doomed) console.log(`    ${s.id}  ${s.data.title ?? copy("c.prune.untitled")}`);
+        if (doomed.length === 0) console.log(copy("c.prune.dryRunNone"));
+        console.log(copy("c.prune.dryRunExecHint"));
       }
       return 0;
     }
 
     if (doomed.length === 0) {
-      console.log("✓ 无符合口径的会话，未删除任何数据");
+      console.log(copy("c.prune.nothingToDelete"));
       return 0;
     }
 
@@ -117,10 +120,10 @@ export async function runPrune(
       const compactConn = await openDb(paths.dbPath);
       compactConn.exec("VACUUM");
       compactConn.close();
-      console.log("✓ VACUUM 完成（库文件已紧凑化）");
+      console.log(copy("c.prune.vacuumDone"));
     }
 
-    return finishReport(doomed.length, costDeleted, doomed, options);
+    return finishReport(doomed.length, costDeleted, doomed, options, t);
   } catch (err) {
     try {
       db.close();
@@ -131,13 +134,14 @@ export async function runPrune(
   }
 }
 
-function finishReport(deletedSessions: number, costDeleted: number, doomed: Array<{ id: string; data: { title?: string } }>, options: { json?: boolean; vacuum?: boolean }): number {
+function finishReport(deletedSessions: number, costDeleted: number, doomed: Array<{ id: string; data: { title?: string } }>, options: { json?: boolean; vacuum?: boolean }, t?: CliCopyFn): number {
+  const copy = t ?? resolveCliCopy(process.env.VUAGENT_LANG);
   if (options.json) {
     console.log(JSON.stringify({ ok: true, deletedSessions, deletedCostRecords: costDeleted, ids: doomed.map((s) => s.id) }, null, 2));
   } else {
-    console.log(`✓ 已删除 ${deletedSessions} 个会话（级联 turn/checkpoint 行）+ ${costDeleted} 条成本记录`);
-    for (const s of doomed) console.log(`    ${s.id}  ${s.data.title ?? "（无标题）"}`);
-    if (!options.vacuum) console.log("  空间回收：加 --vacuum 立即紧凑化（或留给后续写入复用）");
+    console.log(copy("c.prune.done", { sessions: deletedSessions, cost: costDeleted }));
+    for (const s of doomed) console.log(`    ${s.id}  ${s.data.title ?? copy("c.prune.untitled")}`);
+    if (!options.vacuum) console.log(copy("c.prune.vacuumHint"));
   }
   return 0;
 }

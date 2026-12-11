@@ -14,6 +14,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import { resolveCliCopy } from "../locale/index.js";
 
 export interface LockInfo {
   pid: number;
@@ -101,6 +102,8 @@ export function forceClearLock(lockFile: string): boolean {
 
 /** 抢锁。成功返回 release()（正常退出路径调用，先关库后调） */
 export function acquireLock(lockFile: string, info: LockInfo, options: AcquireOptions = {}): AcquireResult {
+  // 深层模块：主入口的 t 穿不到这里，按 env 兜底（默认 zh）
+  const copy = resolveCliCopy(process.env.VUAGENT_LANG);
   if (options.allowShared) {
     return { ok: true, release: () => {}, shared: true };
   }
@@ -135,7 +138,7 @@ export function acquireLock(lockFile: string, info: LockInfo, options: AcquireOp
           const renameCode = (renameErr as NodeJS.ErrnoException).code;
           // ENOENT：另一个实例刚好删掉/挪走了它，直接重试抢锁
           if (renameCode !== "ENOENT") {
-            return { ok: false, reason: "io", error: `清理残留锁失败: ${(renameErr as Error).message}` };
+            return { ok: false, reason: "io", error: copy("c.lock.errStaleRenameFailed", { message: (renameErr as Error).message }) };
           }
         }
       }
@@ -145,5 +148,5 @@ export function acquireLock(lockFile: string, info: LockInfo, options: AcquireOp
   // 两次都 EEXIST：读出当前持有者如实上报
   const holder = readLock(lockFile);
   if (holder) return { ok: false, reason: "held", holder };
-  return { ok: false, reason: "io", error: "锁文件被并发创建，抢锁失败" };
+  return { ok: false, reason: "io", error: copy("c.lock.errConcurrentCreate") };
 }

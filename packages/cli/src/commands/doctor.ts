@@ -15,6 +15,7 @@ import { forceClearLock, readLock, pidAlive } from "../lib/lock.js";
 import { loadSqlite, openDb, turnSizeLeaderboard } from "../lib/db.js";
 import { resolveEndpointHeaders } from "@vuagent/server";
 import { resolveConsoleDir } from "../lib/console-resolve.js";
+import { resolveCliCopy, type CliCopyFn } from "../locale/index.js";
 
 export type CheckStatus = "ok" | "warn" | "error";
 
@@ -33,7 +34,9 @@ export function formatBytes(n: number): string {
 
 const WAL_WARN_BYTES = 32 * 1024 * 1024;
 
-export async function runDoctor(paths: DataPaths, options: { json?: boolean; fixLock?: boolean; port?: number }): Promise<DoctorCheck[]> {
+export async function runDoctor(paths: DataPaths, options: { json?: boolean; fixLock?: boolean; port?: number }, t?: CliCopyFn): Promise<DoctorCheck[]> {
+  // t 未透传（直调/测试）时按 VUAGENT_LANG env 兜底，默认 zh（零行为变化）
+  const copy = t ?? resolveCliCopy(process.env.VUAGENT_LANG);
   const checks: DoctorCheck[] = [];
   const add = (check: string, status: CheckStatus, detail: string, hint?: string) =>
     checks.push({ check, status, detail, hint });
@@ -43,22 +46,22 @@ export async function runDoctor(paths: DataPaths, options: { json?: boolean; fix
     const { DatabaseSync: Probe } = await loadSqlite();
     const mem = new Probe(":memory:");
     const v = (mem.prepare("SELECT sqlite_version() AS v").get() as { v: string }).v;
-    add("node:sqlite", "ok", `可用（SQLite ${v}，node ${process.version}）`);
+    add("node:sqlite", "ok", copy("c.doctor.sqliteOk", { version: v, node: process.version }));
     mem.close();
   } catch (err) {
-    add("node:sqlite", "error", `不可用：${(err as Error).message}`, "升级 Node ≥ 22.13（或 23.4+）");
+    add("node:sqlite", "error", copy("c.doctor.sqliteUnavailable", { message: (err as Error).message }), copy("c.doctor.sqliteUpgradeHint"));
   }
 
   // ② 数据目录与权限
   const dataDirExists = fs.existsSync(paths.dataDir.path);
   if (!dataDirExists) {
-    add("data-dir", "warn", `不存在：${paths.dataDir.path}（${paths.dataDir.source}）`, "首次 vuagent start 时自动创建");
+    add("data-dir", "warn", copy("c.doctor.dataDirMissing", { path: paths.dataDir.path, source: paths.dataDir.source }), copy("c.doctor.dataDirAutoCreateHint"));
   } else if (process.platform !== "win32") {
     const mode = fs.statSync(paths.dataDir.path).mode & 0o777;
     if (mode & 0o077) {
-      add("data-dir", "warn", `权限过宽：${paths.dataDir.path}（${(mode & 0o777).toString(8).padStart(3, "0")}）`, "建议 chmod 700（doctor 不自动改用户目录权限）");
+      add("data-dir", "warn", copy("c.doctor.dataDirPermsTooWide", { path: paths.dataDir.path, mode: (mode & 0o777).toString(8).padStart(3, "0") }), copy("c.doctor.dataDirPermsHint"));
     } else {
-      add("data-dir", "ok", `${paths.dataDir.path}（0700）`);
+      add("data-dir", "ok", copy("c.doctor.dataDirOk0700", { path: paths.dataDir.path }));
     }
   } else {
     add("data-dir", "ok", `${paths.dataDir.path}`);
@@ -68,34 +71,34 @@ export async function runDoctor(paths: DataPaths, options: { json?: boolean; fix
   const dbFile = paths.dbPath.path;
   const walFile = `${dbFile}-wal`;
   if (dbFile === ":memory:") {
-    add("db", "warn", "内存库（--db :memory:）——重启即失忆，不落盘");
+    add("db", "warn", copy("c.doctor.dbInMemory"));
   } else if (!fs.existsSync(dbFile)) {
-    add("db", "warn", `库不存在：${dbFile}`, "首次 vuagent start 时自动创建");
+    add("db", "warn", copy("c.doctor.dbMissing", { path: dbFile }), copy("c.doctor.dataDirAutoCreateHint"));
   } else {
     const dbSize = fs.statSync(dbFile).size;
     try {
       const db = await openDb(dbFile);
       const quick = (db.prepare("PRAGMA quick_check").get() as { quick_check: string }).quick_check;
       if (quick === "ok") {
-        add("db", "ok", `${dbFile}（${formatBytes(dbSize)}，integrity ok）`);
+        add("db", "ok", copy("c.doctor.dbOk", { path: dbFile, size: formatBytes(dbSize) }));
       } else {
-        add("db", "error", `完整性异常：${quick}`, "从最近 backup 恢复，或联系维护者");
+        add("db", "error", copy("c.doctor.dbIntegrityBad", { result: quick }), copy("c.doctor.dbIntegrityHint"));
       }
 
       // W2 性能指标：top sessions by size + 最大 turn 行
       const top = turnSizeLeaderboard(db, 3);
       if (top.length > 0) {
         const maxTurn = Math.max(...top.map((t) => t.maxTurnBytes));
-        for (const t of top.slice(0, 1)) {
+        for (const row of top.slice(0, 1)) {
           add(
             "top-session",
-            t.bytes > 64 * 1048576 ? "warn" : "ok",
-            `最大会话 ${t.sessionId.slice(0, 24)}…：${formatBytes(t.bytes)} / ${t.turns} turns（最大单 turn 行 ${formatBytes(t.maxTurnBytes)}）`,
-            t.bytes > 64 * 1048576 ? "瘦身：vuagent prune --older-than 30d --vacuum" : undefined,
+            row.bytes > 64 * 1048576 ? "warn" : "ok",
+            copy("c.doctor.topSession", { sessionId: row.sessionId.slice(0, 24), bytes: formatBytes(row.bytes), turns: row.turns, maxTurn: formatBytes(row.maxTurnBytes) }),
+            row.bytes > 64 * 1048576 ? copy("c.doctor.topSessionHint") : undefined,
           );
         }
         if (maxTurn > 3 * 1024 * 1024) {
-          add("turn-row", "warn", `最大单 turn 行 ${formatBytes(maxTurn)}（>3MB 多为拆行前的 legacy 数据）`, "迁移：vuagent migrate --checkpoints --dry-run");
+          add("turn-row", "warn", copy("c.doctor.turnRowLarge", { size: formatBytes(maxTurn) }), copy("c.doctor.turnRowHint"));
         }
       }
       // 供应商端点 → 解析后的域名规则（用户能看懂「为什么这个端点多带了头」）
@@ -116,33 +119,35 @@ export async function runDoctor(paths: DataPaths, options: { json?: boolean; fix
           baseUrl: prov.baseUrl,
           protocol: prov.provider === "anthropic" ? "anthropic" : "openai",
         });
-        const applied = resolved.ruleIds.length > 0 ? `注入 ${resolved.ruleIds.join(", ")}` : "";
+        const applied = resolved.ruleIds.length > 0 ? copy("c.doctor.ruleApplied", { rules: resolved.ruleIds.join(", ") }) : "";
         const skipped =
-          resolved.skippedRuleIds.length > 0 ? `待上下文 ${resolved.skippedRuleIds.join(", ")}` : "";
-        const detail = [applied, skipped].filter(Boolean).join("；");
+          resolved.skippedRuleIds.length > 0 ? copy("c.doctor.ruleSkipped", { rules: resolved.skippedRuleIds.join(", ") }) : "";
+        const detail = [applied, skipped].filter(Boolean).join(copy("c.doctor.ruleJoin"));
         if (!detail) continue;
-        ruleRows.push(`${prov.name ?? "(未命名)"} → ${detail}`);
-        if (resolved.notes[0]) add("provider-rule", "ok", `${prov.name ?? "(未命名)"}：${resolved.notes[0]}`);
+        const name = prov.name ?? copy("c.doctor.unnamedProvider");
+        ruleRows.push(copy("c.doctor.ruleRow", { name, detail }));
+        if (resolved.notes[0]) add("provider-rule", "ok", copy("c.doctor.providerRuleNote", { name, note: resolved.notes[0] }));
       }
       if (ruleRows.length > 0) {
         add(
           "provider-rules",
           "ok",
-          `${ruleRows.length} 个供应商命中域名规则：${ruleRows.slice(0, 3).join("；")}${
-            ruleRows.length > 3 ? ` 等 ${ruleRows.length} 个` : ""
-          }`,
+          copy("c.doctor.providerRulesSummary", {
+            count: ruleRows.length,
+            rows: ruleRows.slice(0, 3).join(copy("c.doctor.ruleJoin")),
+          }) + (ruleRows.length > 3 ? copy("c.doctor.providerRulesMore", { count: ruleRows.length }) : ""),
         );
       }
 
       db.close();
     } catch (err) {
-      add("db", "error", `无法打开：${(err as Error).message}`);
+      add("db", "error", copy("c.doctor.dbOpenFailed", { message: (err as Error).message }));
     }
 
     // WAL 阈值
     const walSize = fs.existsSync(walFile) ? fs.statSync(walFile).size : 0;
     if (walSize > WAL_WARN_BYTES) {
-      add("wal", "warn", `WAL ${formatBytes(walSize)}（>32MB）`, "执行 vuagent backup（顺带 checkpoint 回收空间）");
+      add("wal", "warn", copy("c.doctor.walLarge", { size: formatBytes(walSize) }), copy("c.doctor.walHint"));
     } else {
       add("wal", "ok", `${formatBytes(walSize)}`);
     }
@@ -151,16 +156,16 @@ export async function runDoctor(paths: DataPaths, options: { json?: boolean; fix
   // ⑥ 单实例锁
   if (options.fixLock) {
     const removed = forceClearLock(paths.lockFile);
-    add("lock", removed ? "ok" : "ok", removed ? "残留锁已清除" : "无锁可清（--fix-lock 空操作）");
+    add("lock", removed ? "ok" : "ok", removed ? copy("c.doctor.lockCleared") : copy("c.doctor.lockNothingToClear"));
   } else if (fs.existsSync(paths.lockFile)) {
     const holder = readLock(paths.lockFile);
     if (holder && pidAlive(holder.pid)) {
-      add("lock", "warn", `持有中：pid ${holder.pid}（端口 ${holder.port}，版本 ${holder.version || "?"}）`, "确认进程已死后清理：vuagent doctor --fix-lock");
+      add("lock", "warn", copy("c.doctor.lockHeld", { pid: holder.pid, port: holder.port, version: holder.version || "?" }), copy("c.doctor.lockHeldHint"));
     } else {
-      add("lock", "warn", "残留锁（持有进程已死或文件损坏）", "清理：vuagent doctor --fix-lock");
+      add("lock", "warn", copy("c.doctor.lockStale"), copy("c.doctor.lockStaleHint"));
     }
   } else {
-    add("lock", "ok", "无锁");
+    add("lock", "ok", copy("c.doctor.lockNone"));
   }
 
   // ⑦ 端口占用（默认端口或 --port 指定值）
@@ -171,50 +176,55 @@ export async function runDoctor(paths: DataPaths, options: { json?: boolean; fix
     probe.listen(port, "127.0.0.1", () => probe.close(() => resolve(false)));
   });
   if (portBusy) {
-    add("port", "warn", `端口 ${port} 已被占用`, "换端口：vuagent --port 0（随机）；或排查占用者");
+    add("port", "warn", copy("c.doctor.portBusy", { port }), copy("c.doctor.portBusyHint"));
   } else {
-    add("port", "ok", `${port} 可用`);
+    add("port", "ok", copy("c.doctor.portFree", { port }));
   }
 
   // ⑧ 模型凭据
   const hasKey = Boolean(process.env.OPENAI_API_KEY || process.env.ANTHROPIC_API_KEY);
   if (hasKey) {
-    add("credentials", "ok", "环境变量含模型凭据（OPENAI/ANTHROPIC）");
+    add("credentials", "ok", copy("c.doctor.credentialsOk"));
   } else {
-    add("credentials", "warn", "未检测到 OPENAI_API_KEY / ANTHROPIC_API_KEY", "设置后重启；或在 console → 设置 中添加供应商（存于库内）");
+    add("credentials", "warn", copy("c.doctor.credentialsMissing"), copy("c.doctor.credentialsHint"));
   }
 
   // ⑨ console 资源
   const consoleRes = resolveConsoleDir({ env: process.env });
   if (consoleRes.dir) {
-    add("console", "ok", `${consoleRes.dir}（${consoleRes.source}）`);
+    add("console", "ok", copy("c.doctor.consoleOk", { path: consoleRes.dir, source: consoleRes.source }));
   } else {
-    add("console", "warn", "未找到 console 静态资源（API-only）", "安装 @vuagent/console（随 @vuagent/cli 依赖自动带上）；开发期 --console-dir apps/playground/dist");
+    add("console", "warn", copy("c.doctor.consoleMissing"), copy("c.doctor.consoleHint"));
   }
 
   // ⑩ MCP 配置（0.9.0 W1）：静态检查配置文件可解析（连接状态需运行时，见服务日志/API）
   try {
     const mcpConfigs = loadMcpConfigFile(paths.mcpConfigPath.path);
     if (mcpConfigs.length === 0) {
-      add("mcp", "ok", "无 MCP 配置（mcp.json 不存在或为空——MCP 不启用）");
+      add("mcp", "ok", copy("c.doctor.mcpNone"));
     } else {
       const enabled = mcpConfigs.filter((c) => c.enabled !== false);
       const disabled = mcpConfigs.length - enabled.length;
       add(
         "mcp",
         "ok",
-        `mcp.json：${enabled.length} 个启用${disabled ? ` / ${disabled} 个禁用` : ""}（${enabled.map((c) => c.name).join(", ") || "-"}）；连接状态在服务运行时经日志查看`
+        copy("c.doctor.mcpSummary", {
+          enabled: enabled.length,
+          extra: disabled ? copy("c.doctor.mcpDisabledPart", { count: disabled }) : "",
+          names: enabled.map((c) => c.name).join(", ") || "-",
+        }),
       );
     }
   } catch (e) {
-    add("mcp", "error", `mcp.json 解析失败：${e instanceof Error ? e.message : String(e)}`, "修复 JSON 语法或暂时移走该文件（服务会跳过 MCP 初始化）");
+    add("mcp", "error", copy("c.doctor.mcpParseFailed", { message: e instanceof Error ? e.message : String(e) }), copy("c.doctor.mcpParseHint"));
   }
 
   return checks;
 }
 
 /** 输出 + 退出码判定（json 模式下仍返回是否全绿供调用方定退出码） */
-export function printDoctorReport(checks: DoctorCheck[], json: boolean): boolean {
+export function printDoctorReport(checks: DoctorCheck[], json: boolean, t?: CliCopyFn): boolean {
+  const copy = t ?? resolveCliCopy(process.env.VUAGENT_LANG);
   const hasError = checks.some((c) => c.status === "error");
   if (json) {
     console.log(JSON.stringify({ ok: !hasError, checks }, null, 2));
@@ -225,6 +235,6 @@ export function printDoctorReport(checks: DoctorCheck[], json: boolean): boolean
     console.log(`  ${icon[c.status]} ${c.check.padEnd(12)} ${c.detail}`);
     if (c.hint) console.log(`    ↳ ${c.hint}`);
   }
-  console.log(hasError ? "\n✗ 存在 error 项" : "\n✓ 无 error 项（warn 为建议项）");
+  console.log(hasError ? copy("c.doctor.reportHasError") : copy("c.doctor.reportNoError"));
   return !hasError;
 }

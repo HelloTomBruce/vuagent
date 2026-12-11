@@ -1,5 +1,6 @@
 import { Type } from "@sinclair/typebox";
 import type { HarnessTool } from "../../core/types.js";
+import { defaultServerCopy } from "../../locale/index.js";
 
 /**
  * web_search（0.9.0 W2）：为「不知道 URL」的实时信息场景补上搜索——web_fetch 的
@@ -150,7 +151,7 @@ export function createWebSearchTool(provider: SearchProvider): HarnessTool {
     execute: async (ctx) => {
       const query = String(ctx.args?.query || "").trim();
       if (!query) {
-        return { isError: true, error: "query 不能为空" };
+        return { isError: true, error: (ctx.t ?? defaultServerCopy)("s.webSearch.queryRequired") };
       }
       const maxResults = Math.min(10, Math.max(1, Number(ctx.args?.max_results) || 5));
       const topic = ctx.args?.topic ? String(ctx.args.topic) : undefined;

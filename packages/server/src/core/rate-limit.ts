@@ -22,6 +22,7 @@
  */
 import { createHash } from "node:crypto";
 import type { Context, MiddlewareHandler } from "hono";
+import { resolveServerCopy } from "../locale/index.js";
 
 export interface RateLimitRule {
   /** 窗口时长 ms */
@@ -123,9 +124,14 @@ export function createRateLimitMiddleware(options: RateLimitOptions): Middleware
     c.header("X-RateLimit-Limit", String(rule.limit));
     c.header("X-RateLimit-Remaining", String(Math.max(0, rule.limit - count)));
     if (count > rule.limit) {
+      // i18n（Phase 3）：限流中间件有请求上下文，直接按 Accept-Language 取词
+      const t = resolveServerCopy(c.req.header("accept-language"));
       return c.json(
         {
-          error: `请求过于频繁（${rule.limit} 次/${Math.round(rule.windowMs / 1000)}s 窗口），请稍后重试`,
+          error: t("s.rateLimit.tooManyRequests", {
+            limit: rule.limit,
+            seconds: Math.round(rule.windowMs / 1000),
+          }),
           code: "RATE_LIMITED",
         },
         429,

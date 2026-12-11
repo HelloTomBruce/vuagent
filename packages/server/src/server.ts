@@ -12,7 +12,7 @@ import type { RedisLike } from "./storage/drivers/redis.driver.js";
 import { TurnLeaseManager } from "./core/turn-lease.js";
 import type { LeaseOptions } from "./core/session-execution-hub.js";
 import { pickNativeDirectory } from "./core/native-picker.js";
-import { applySecurityBaseline, bearerMatches, BYO_FORBIDDEN_MESSAGE, isProfileSelectionOnly, resolveSecurityConfig, sanitizeForLog, sanitizeModelProfile, sanitizeProvider, secureEqual } from "./security.js";
+import { applySecurityBaseline, bearerMatches, isProfileSelectionOnly, resolveSecurityConfig, sanitizeForLog, sanitizeModelProfile, sanitizeProvider, secureEqual } from "./security.js";
 import type { Context } from "hono";
 import { MetricsRegistry, createOpsMetricsSink } from "./core/metrics-registry.js";
 import { createRateLimitMiddleware, DEFAULT_RATE_LIMITS } from "./core/rate-limit.js";
@@ -61,9 +61,13 @@ function negotiateProtocolOr426(c: { req: { header: (name: string) => string | u
   if (!requested) return null;
   const reqMajor = requested.trim().split(".")[0] ?? "";
   if (reqMajor === PROTOCOL_VERSION.split(".")[0]) return null;
+  const t = resolveServerCopy(c.req.header("accept-language"));
   return new Response(
     JSON.stringify({
-      error: `协议版本不兼容：请求 ${requested.trim()}，服务端支持 ${PROTOCOL_VERSION}（主版本须一致）`,
+      error: t("s.server.protocolVersionMismatch", {
+        requested: requested.trim(),
+        supported: PROTOCOL_VERSION,
+      }),
       code: "PROTOCOL_VERSION_MISMATCH",
       supported: [PROTOCOL_VERSION],
     }),
@@ -141,7 +145,7 @@ import { SettingsRepository } from "./storage/repositories/settings.repository.j
 import { ToolConfigRepository } from "./storage/repositories/tool-config.repository.js";
 import { SkillConfigRepository } from "./storage/repositories/skill-config.repository.js";
 import { HarnessConfigRepository } from "./storage/repositories/harness-config.repository.js";
-import { CONFIG_SCHEMA, getNamespaceSchema } from "./core/config-schema.js";
+import { CONFIG_SCHEMA, getNamespaceSchema, localizeConfigSchema } from "./core/config-schema.js";
 import { ConfigResolver, isEnvLocked, resolveNamespaceValues, validateNamespacePatch } from "./core/config-resolver.js";
 import { ToolRegistry } from "./core/tool-registry.js";
 import { createContextMaterialBuilder } from "./core/context-material.js";
@@ -206,6 +210,7 @@ import {
   type SecretStore,
 } from "./core/secret-store.js";
 import { PatchStash } from "./core/patch-stash.js";
+import { resolveServerCopy } from "./locale/index.js";
 
 /**
  * 4 把核心原子系统工具（对齐 Pi coding agent 极简内核）
@@ -368,7 +373,10 @@ export function createHarnessServer(options: ServerOptions = {}) {
         stack: err instanceof Error ? err.stack : undefined,
       })
     );
-    return c.json({ error: "服务器内部错误（详情见服务端日志）", code: "INTERNAL_ERROR", requestId }, 500);
+    return c.json(
+      { error: resolveServerCopy(c.req.header("accept-language"))("s.server.internalError"), code: "INTERNAL_ERROR", requestId },
+      500
+    );
   });
 
   // TASK-089：404 统一信封（此前落 Hono 默认 404 text，响应格式不一致）
@@ -449,13 +457,20 @@ export function createHarnessServer(options: ServerOptions = {}) {
   // 全量进内存恰是本闸门要堵的 DoS 面）。实例提升为常量（原闭包每请求重建）。
   const globalApiBodyLimit = bodyLimit({
     maxSize: 1024 * 1024,
-    onError: (c) => c.json({ error: "请求体过大（上限 1MB）", code: "PAYLOAD_TOO_LARGE" }, 413),
+    onError: (c) =>
+      c.json(
+        { error: resolveServerCopy(c.req.header("accept-language"))("s.server.payloadTooLarge1MB"), code: "PAYLOAD_TOO_LARGE" },
+        413
+      ),
   });
   const chatBodyLimit = bodyLimit({
     maxSize: 32 * 1024 * 1024,
     onError: (c) =>
       c.json(
-        { error: "请求体过大（上限 32MB）：请压缩图片或减少单次附件数量", code: "PAYLOAD_TOO_LARGE" },
+        {
+          error: resolveServerCopy(c.req.header("accept-language"))("s.server.payloadTooLarge32MB"),
+          code: "PAYLOAD_TOO_LARGE",
+        },
         413
       ),
   });
@@ -823,7 +838,10 @@ export function createHarnessServer(options: ServerOptions = {}) {
   app.get("/metrics", (c) => {
     const security = resolveSecurityConfig(options.security);
     if (security.authToken && !bearerMatches(c.req.header("Authorization") || "", security.authToken)) {
-      return c.json({ error: "Unauthorized: /metrics 需要 Bearer 令牌（VUAGENT_TOKEN）" }, 401);
+      return c.json(
+        { error: resolveServerCopy(c.req.header("accept-language"))("s.server.metricsUnauthorized") },
+        401
+      );
     }
     return c.text(metricsRegistry.renderPrometheus(), 200, {
       "Content-Type": "text/plain; version=0.0.4; charset=utf-8",
@@ -832,6 +850,7 @@ export function createHarnessServer(options: ServerOptions = {}) {
 
   // 健康探针
   app.get("/api/health", async (c) => {
+    const t = resolveServerCopy(c.req.header("accept-language"));
     const base = {
       status: "ok",
       timestamp: Date.now(),
@@ -845,7 +864,7 @@ export function createHarnessServer(options: ServerOptions = {}) {
     if (c.req.query("deep") !== "1") return c.json(base);
     const requestId = c.get("requestId") ?? "req-unknown";
 
-    const checks: Record<string, { ok: boolean; latencyMs: number; detail?: string }> = {};
+    const checks: Record<string, { ok: boolean; latencyMs: number; detail?: string; code?: string }> = {};
     const probe = async (name: string, fn: () => Promise<unknown>) => {
       const start = Date.now();
       try {
@@ -862,7 +881,12 @@ export function createHarnessServer(options: ServerOptions = {}) {
             detail: reason,
           })
         );
-        checks[name] = { ok: false, latencyMs: Date.now() - start, detail: "探测失败（原因见服务端日志）" };
+        checks[name] = {
+          ok: false,
+          latencyMs: Date.now() - start,
+          detail: t("s.server.healthProbeFailed"),
+          code: "probe-failed",
+        };
       }
     };
     // 存储驱动连通性（泛型 get 探针——sqlite prepare / memory / redis GET 均覆盖）
@@ -921,29 +945,30 @@ export function createHarnessServer(options: ServerOptions = {}) {
       return c.json({ error: `Unknown tool [${name}]` }, 404);
     }
     const body = await c.req.json().catch(() => ({}));
+    const t = resolveServerCopy(c.req.header("accept-language"));
     if (typeof body !== "object" || body === null || Array.isArray(body)) {
-      return c.json({ error: "body 必须是 { enabled?, timeoutMs?, requiresApproval? } 对象" }, 400);
+      return c.json({ error: t("s.server.approvalsBodyObject") }, 400);
     }
     const ALLOWED_KEYS = ["enabled", "timeoutMs", "requiresApproval"] as const;
     const patch: { enabled?: boolean; timeoutMs?: number; requiresApproval?: boolean } = {};
     for (const [key, raw] of Object.entries(body as Record<string, unknown>)) {
       if (!(ALLOWED_KEYS as readonly string[]).includes(key)) {
-        return c.json({ error: `未知字段 [${key}]（支持 ${ALLOWED_KEYS.join("/")}）` }, 400);
+        return c.json({ error: t("s.server.approvalsUnknownField", { key, allowed: ALLOWED_KEYS.join("/") }) }, 400);
       }
       if (key === "enabled" || key === "requiresApproval") {
-        if (typeof raw !== "boolean") return c.json({ error: `body.${key} 需要 boolean` }, 400);
+        if (typeof raw !== "boolean") return c.json({ error: t("s.server.approvalsFieldBoolean", { key }) }, 400);
         patch[key] = raw;
       } else {
         // API 下限 1000ms 是 UI 防呆（避免面板误填 50ms 之类自杀值）；
         // 引擎层（agent-loop 对 repo 直写的覆盖）接受 ≥1ms，属有意的分层宽容
         if (typeof raw !== "number" || !Number.isFinite(raw) || raw < 1_000) {
-          return c.json({ error: "body.timeoutMs 需要 ≥1000 的有限数值（毫秒）" }, 400);
+          return c.json({ error: t("s.server.approvalsTimeoutRange") }, 400);
         }
         patch.timeoutMs = raw;
       }
     }
     if (Object.keys(patch).length === 0) {
-      return c.json({ error: "body 至少包含 enabled/timeoutMs/requiresApproval 之一" }, 400);
+      return c.json({ error: t("s.server.approvalsAtLeastOne") }, 400);
     }
     const config = await toolConfigRepo.update(name, patch);
     return c.json(config);
@@ -986,16 +1011,17 @@ export function createHarnessServer(options: ServerOptions = {}) {
       rootPath = ws.rootPath;
     }
     const body = await c.req.json().catch(() => ({}));
+    const t = resolveServerCopy(c.req.header("accept-language"));
     if (typeof body !== "object" || body === null || Array.isArray(body)) {
-      return c.json({ error: "body 必须是 { enabled } 对象" }, 400);
+      return c.json({ error: t("s.server.toolsBodyObject") }, 400);
     }
     const keys = Object.keys(body as Record<string, unknown>);
     if (keys.length !== 1 || keys[0] !== "enabled") {
-      return c.json({ error: "body 仅支持 { enabled: boolean }" }, 400);
+      return c.json({ error: t("s.server.toolsBodyOnlyEnabled") }, 400);
     }
     const enabled = (body as { enabled: unknown }).enabled;
     if (typeof enabled !== "boolean") {
-      return c.json({ error: "body.enabled 需要 boolean" }, 400);
+      return c.json({ error: t("s.server.toolsEnabledBoolean") }, 400);
     }
     // 文件级禁用优先于运行时开关：禁用的技能不可被设置页启用（400 明示而非静默）
     await skillRuntimeReady; // 评审 C3：初载完成后再变更，杜绝旧名单覆盖新决策
@@ -1003,7 +1029,7 @@ export function createHarnessServer(options: ServerOptions = {}) {
     const entry = catalog.find((e) => e.name === name);
     if (entry?.fileDisabled && enabled) {
       return c.json(
-        { error: `技能 [${name}] 由 SKILL.md disable-model-invocation 声明禁用，不可在此启用` },
+        { error: t("s.server.skillDisabledByManifest", { name }) },
         400
       );
     }
@@ -1014,7 +1040,10 @@ export function createHarnessServer(options: ServerOptions = {}) {
 
   // MCP Server 动态管理（Console MCP 设置页）：列表 / 添加 / 编辑启停 / 删除 / 重连
   const mcpUnsupported = (c: Parameters<typeof serverError>[0]) =>
-    c.json({ error: "当前服务未启用 MCP 配置路径（未传入 mcpConfigPath）" }, 400);
+    c.json(
+      { error: resolveServerCopy(c.req.header("accept-language"))("s.server.mcpNotConfigured") },
+      400
+    );
 
   const handleMcpErr = (c: Parameters<typeof serverError>[0], err: unknown) => {
     if (err instanceof McpConfigError) {
@@ -1047,8 +1076,9 @@ export function createHarnessServer(options: ServerOptions = {}) {
   app.post("/api/mcp/servers", async (c) => {
     if (!mcpHost) return mcpUnsupported(c);
     const body = await c.req.json().catch(() => null);
+    const t = resolveServerCopy(c.req.header("accept-language"));
     if (!body || typeof body !== "object" || Array.isArray(body)) {
-      return c.json({ error: "body 必须是 MCP Server 配置对象" }, 400);
+      return c.json({ error: t("s.server.mcpCreateBodyObject") }, 400);
     }
     try {
       const created = await mcpHost.addServer(body as McpServerInput);
@@ -1062,13 +1092,14 @@ export function createHarnessServer(options: ServerOptions = {}) {
     if (!mcpHost) return mcpUnsupported(c);
     const name = c.req.param("name");
     const body = await c.req.json().catch(() => null);
+    const t = resolveServerCopy(c.req.header("accept-language"));
     if (!body || typeof body !== "object" || Array.isArray(body)) {
-      return c.json({ error: "body 必须是 MCP Server 更新对象" }, 400);
+      return c.json({ error: t("s.server.mcpUpdateBodyObject") }, 400);
     }
     const allowedKeys = new Set(["command", "args", "env", "trust", "timeoutMs", "enabled", "defer"]);
     for (const key of Object.keys(body as Record<string, unknown>)) {
       if (!allowedKeys.has(key)) {
-        return c.json({ error: `未知字段 [${key}]` }, 400);
+        return c.json({ error: t("s.server.mcpUnknownField", { key }) }, 400);
       }
     }
     try {
@@ -1106,8 +1137,11 @@ export function createHarnessServer(options: ServerOptions = {}) {
   // PATCH 严格校验（未知 key/类型不符/env 锁定 → 400，number 钳制、text 截断）；
   // reset 删除记录恢复全默认（缺记录=全默认）。
   app.get("/api/config", async (c) => {
+    // schema 文案按 Accept-Language 本地化（缺省 zh；i18n-plan Phase 3）
+    const tSchema = resolveServerCopy(c.req.header("accept-language"));
+    const localized = localizeConfigSchema(CONFIG_SCHEMA, tSchema);
     const namespaces = await Promise.all(
-      CONFIG_SCHEMA.map(async (ns) => {
+      localized.map(async (ns) => {
         const stored = await harnessConfigRepo.getNamespace(ns.id);
         return {
           id: ns.id,
@@ -1129,7 +1163,9 @@ export function createHarnessServer(options: ServerOptions = {}) {
       return c.json({ error: `Unknown config namespace [${c.req.param("namespace")}]` }, 404);
     }
     const body = await c.req.json().catch(() => ({}));
-    const validation = validateNamespacePatch(ns, body);
+    // schema 错误文案按 Accept-Language（i18n Phase 3）
+    const t = resolveServerCopy(c.req.header("accept-language"));
+    const validation = validateNamespacePatch(ns, body, t);
     if (!validation.ok) {
       return c.json({ error: validation.error }, 400);
     }
@@ -1174,6 +1210,8 @@ export function createHarnessServer(options: ServerOptions = {}) {
     if (mismatch) return mismatch;
     const body = await c.req.json().catch(() => ({}));
     const prompt = String(body.prompt || "").trim();
+    // i18n（Phase 3）：按 Accept-Language 解析请求语言（错误信封 / SSE 兜底文案共用）
+    const t = resolveServerCopy(c.req.header("accept-language"));
 
     if (!prompt) {
       return c.json({ error: "prompt is required" }, 400);
@@ -1203,7 +1241,7 @@ export function createHarnessServer(options: ServerOptions = {}) {
         // 自备供应商模式：显式开启后透传（行为与历史版本一致）
         modelOverride = body.modelOverride || body.providerConfig;
       } else if (hasProviderConfig) {
-        return c.json({ error: BYO_FORBIDDEN_MESSAGE, code: "PROVIDER_OVERRIDE_FORBIDDEN" }, 403);
+        return c.json({ error: t("s.security.byoForbidden"), code: "PROVIDER_OVERRIDE_FORBIDDEN" }, 403);
       } else if (isProfileSelectionOnly(body.modelOverride)) {
         // 走 listProfiles 触发默认 profile 懒播种，避免全新库下误判未登记
         const profiles = await settingsRepo.listProfiles();
@@ -1211,7 +1249,7 @@ export function createHarnessServer(options: ServerOptions = {}) {
         if (!profile) {
           return c.json(
             {
-              error: `Forbidden: modelOverride.id "${body.modelOverride.id}" 不是服务端已登记的模型 profile`,
+              error: t("s.server.modelOverrideUnknownProfile", { id: body.modelOverride.id }),
               code: "PROVIDER_OVERRIDE_FORBIDDEN",
             },
             403
@@ -1220,7 +1258,7 @@ export function createHarnessServer(options: ServerOptions = {}) {
         // 合法：仅切换服务端已登记 profile，等价于 modelProfileId
         if (!modelProfileId) modelProfileId = body.modelOverride.id;
       } else {
-        return c.json({ error: BYO_FORBIDDEN_MESSAGE, code: "PROVIDER_OVERRIDE_FORBIDDEN" }, 403);
+        return c.json({ error: t("s.security.byoForbidden"), code: "PROVIDER_OVERRIDE_FORBIDDEN" }, 403);
       }
     }
 
@@ -1229,7 +1267,7 @@ export function createHarnessServer(options: ServerOptions = {}) {
     // 不猜能力（宁可拒收，不传图后吃 provider 400）。
     let turnImages: TurnImageInput[] | undefined;
     if (body.images !== undefined && body.images !== null) {
-      const structCheck = pickTurnImages(body.images);
+      const structCheck = pickTurnImages(body.images, t);
       if ("error" in structCheck) {
         return c.json({ error: structCheck.error, code: "IMAGE_INPUT_REJECTED" }, 400);
       }
@@ -1247,7 +1285,7 @@ export function createHarnessServer(options: ServerOptions = {}) {
         if (!Array.isArray(mods) || !mods.includes("image")) {
           return c.json(
             {
-              error: `当前模型「${effProfile.name}」未声明支持图片输入：请在「模型设置 → 能力标记」勾选图片后重试`,
+              error: t("s.server.modelNoImageSupport", { name: effProfile.name }),
               code: "IMAGE_INPUT_REJECTED",
             },
             400
@@ -1269,7 +1307,7 @@ export function createHarnessServer(options: ServerOptions = {}) {
       { executionHub, configResolver, costRepo, eventSink },
       maxConcurrentTurns
     );
-    const rejection = await admission({ sessionId: body.sessionId, preempt });
+    const rejection = await admission({ sessionId: body.sessionId, preempt, t });
     if (rejection) {
       return c.json(rejection.body, rejection.status);
     }
@@ -1365,7 +1403,8 @@ export function createHarnessServer(options: ServerOptions = {}) {
               : undefined,
           resumeSideEffectFreeTools: pickToolNames(body.resumeSideEffectFreeTools),
         },
-        { preempt }
+        // t：SSE 轨迹标题 / tool guards / 校验错误沿 hub → runTurn → executor 全链本地化（i18n Phase 3）
+        { preempt, t }
       );
     } catch (err: unknown) {
       // TASK-089：详情只进服务端日志，不再把 err.message 原样回传客户端
@@ -1384,8 +1423,8 @@ export function createHarnessServer(options: ServerOptions = {}) {
       });
       const message =
         claim.reason === "running"
-          ? "会话正在执行中，请等待当前轮次完成或停止后再发送（也可携带 preempt:true 顶替当前轮次）"
-          : "顶替超时：上一轮次未能在限时内完成收尾，请稍后重试";
+          ? t("s.server.claimSessionRunning")
+          : t("s.server.claimPreemptTimeout");
       return c.json({ error: message, code }, 409);
     }
 
@@ -1397,6 +1436,7 @@ export function createHarnessServer(options: ServerOptions = {}) {
       signal: c.req.raw.signal,
       heartbeatMs: SSE_HEARTBEAT_MS,
       metrics: sseMetricsOf(metricsRegistry),
+      t,
       attach: (pump) => {
         const sub = executionHub.subscribeFromSeq(sessionId, pump);
         if (!sub) return null;
@@ -1444,6 +1484,8 @@ export function createHarnessServer(options: ServerOptions = {}) {
       : Number.isFinite(fromQuery) && fromQuery >= 0
         ? fromQuery
         : undefined;
+    // i18n（Phase 3）：重连流 attach 失败（顶替）兜底文案按请求语言取词
+    const t = resolveServerCopy(c.req.header("accept-language"));
 
     const activeRun = executionHub.getActiveRun(sessionId);
     if (!activeRun || activeRun.isDone) {
@@ -1491,6 +1533,7 @@ export function createHarnessServer(options: ServerOptions = {}) {
       signal: c.req.raw.signal,
       heartbeatMs: SSE_HEARTBEAT_MS,
       metrics: sseMetricsOf(metricsRegistry),
+      t,
       attach: (pump) => {
         const sub = executionHub.subscribeFromSeq(sessionId, pump, fromSeq);
         if (!sub) return null;
@@ -1509,6 +1552,8 @@ export function createHarnessServer(options: ServerOptions = {}) {
     // 上以不兼容语义提交（覆盖 chat/stream 之外的遗留面）
     const mismatch = negotiateProtocolOr426(c);
     if (mismatch) return mismatch;
+    // i18n（Phase 3）：决策/补丁的拒绝与提示文案按请求语言取词
+    const t = resolveServerCopy(c.req.header("accept-language"));
     const actionId = c.req.param("actionId");
     const payload = await c.req.json().catch(() => ({}));
     console.log(`[Vuagent Server] Resolving action [${actionId}], payload: ${sanitizeForLog(payload)}`);
@@ -1642,7 +1687,7 @@ export function createHarnessServer(options: ServerOptions = {}) {
         return c.json(
           {
             success: false,
-            error: "patch（L3 增量编辑）仅对协作组件（collaborative）且挂起未终结时可用，请使用 submit/cancel 完成交互",
+            error: t("s.server.patchUnsupported"),
             code: "PATCH_UNSUPPORTED",
           },
           422
@@ -1659,7 +1704,7 @@ export function createHarnessServer(options: ServerOptions = {}) {
               success: false,
               delivered: false,
               code: "PENDING_OWNED_BY_OTHER_INSTANCE",
-              note: `该挂起轮次由其他副本（instanceId=${ownerInstanceId}）持有，本副本不能接收增量；请重试路由到持有副本`,
+              note: t("s.server.patchOwnedByOtherInstance", { instanceId: ownerInstanceId }),
             },
             409
           );
@@ -1675,7 +1720,7 @@ export function createHarnessServer(options: ServerOptions = {}) {
         return c.json(
           {
             success: false,
-            error: "patch 的内容未通过表单校验，请修正后重新提交",
+            error: t("s.server.patchValuesInvalid"),
             code: "ENVELOPE_VALUES_INVALID",
             fieldErrors: patchValidation.fieldErrors,
           },
@@ -1716,7 +1761,7 @@ export function createHarnessServer(options: ServerOptions = {}) {
         return c.json(
           {
             success: false,
-            error: "提交的内容未通过表单校验，请修正后重新提交",
+            error: t("s.server.submitValuesInvalid"),
             code: "ENVELOPE_VALUES_INVALID",
             fieldErrors: validation.fieldErrors,
           },
@@ -1752,7 +1797,7 @@ export function createHarnessServer(options: ServerOptions = {}) {
             {
               success: false,
               delivered: false,
-              error: "同一 actionId 已落账不同内容的决策，本次提交被拒绝（疑似误重试覆盖）",
+              error: t("s.server.actionPayloadMismatch"),
               code: "ACTION_PAYLOAD_MISMATCH",
             },
             422
@@ -1762,7 +1807,7 @@ export function createHarnessServer(options: ServerOptions = {}) {
           success: true,
           delivered: false,
           prior,
-          note: "该决策已落账（先前孤儿路径记录），本次为重复提交，未重复处理",
+          note: t("s.server.actionDuplicateSubmit"),
         });
     }
 
@@ -1800,7 +1845,7 @@ export function createHarnessServer(options: ServerOptions = {}) {
               success: false,
               delivered: false,
               code: "PENDING_OWNED_BY_OTHER_INSTANCE",
-              note: `该挂起轮次由其他副本（instanceId=${ownerInstanceId}）持有，本副本不能判定其中断；请重试路由到持有副本，或等待其超时收尾`,
+              note: t("s.server.decisionOwnedByOtherInstance", { instanceId: ownerInstanceId }),
             },
             409
           );
@@ -1870,7 +1915,7 @@ export function createHarnessServer(options: ServerOptions = {}) {
       return c.json({
         success: true,
         delivered: false,
-        note: "决策已记录并回写审批卡；所属轮次已随进程重启中断（恢复机制诚实标记），不会唤醒执行",
+        note: t("s.server.decisionRecordedAfterRestart"),
       });
     }
 
@@ -1884,7 +1929,7 @@ export function createHarnessServer(options: ServerOptions = {}) {
           success: true,
           delivered: false,
           prior: priorRetry,
-          note: "并发重复提交：该决策已由并发请求送达并落账，本次幂等返回",
+          note: t("s.server.decisionConcurrentDuplicate"),
         });
       }
     }
@@ -1948,7 +1993,7 @@ export function createHarnessServer(options: ServerOptions = {}) {
     // TASK-086：body 直通曾让任意 rootPath 迁移 fs/bash 沙箱——白名单 + 绝对路径
     // + 可选 VUAGENT_WORKSPACE_ROOTS 前缀白名单（沙箱边界闸门）
     const body = await c.req.json().catch(() => null);
-    const guard = validateCreateWorkspaceBody(body);
+    const guard = validateCreateWorkspaceBody(body, process.env, resolveServerCopy(c.req.header("accept-language")));
     if (!guard.ok) return c.json({ error: guard.error }, 400);
     // 实体 permission 为必填而 API 层保持可选（存量语义：未传由仓储落 undefined），
     // 校验器已枚举把关，此处受控断言
@@ -2010,7 +2055,8 @@ export function createHarnessServer(options: ServerOptions = {}) {
       if (e instanceof TerminalLimitError) {
         return c.json({ error: e.message, code: e.code }, 409);
       }
-      const message = e instanceof Error ? e.message : "终端启动失败";
+      const t = resolveServerCopy(c.req.header("accept-language"));
+      const message = e instanceof Error ? e.message : t("s.server.terminalSpawnFailed");
       return c.json({ error: message, code: "TERMINAL_SPAWN_FAILED" }, 500);
     }
   });
@@ -2080,7 +2126,10 @@ export function createHarnessServer(options: ServerOptions = {}) {
   app.post("/api/terminals/:id/input", async (c) => {
     const body = await c.req.json<{ data?: string }>().catch(() => null);
     if (!body || typeof body.data !== "string" || body.data.length > 8192) {
-      return c.json({ error: "data 必须为 ≤8192 字符的字符串" }, 400);
+      return c.json(
+        { error: resolveServerCopy(c.req.header("accept-language"))("s.server.terminalDataTooLong") },
+        400
+      );
     }
     const ok = terminalHub.write(c.req.param("id"), body.data);
     return c.json({ ok }, ok ? 200 : 404);
@@ -2090,7 +2139,10 @@ export function createHarnessServer(options: ServerOptions = {}) {
   app.post("/api/terminals/:id/resize", async (c) => {
     const body = await c.req.json<{ cols?: number; rows?: number }>().catch(() => null);
     if (!body || typeof body.cols !== "number" || typeof body.rows !== "number") {
-      return c.json({ error: "cols/rows 必须为数字" }, 400);
+      return c.json(
+        { error: resolveServerCopy(c.req.header("accept-language"))("s.server.terminalSizeInvalid") },
+        400
+      );
     }
     const ok = terminalHub.resize(c.req.param("id"), body.cols, body.rows);
     return c.json({ ok }, ok ? 200 : 404);
@@ -2113,15 +2165,15 @@ export function createHarnessServer(options: ServerOptions = {}) {
    *   503 PICKER_UNAVAILABLE 选择器不可用（附可执行 hint：装 zenity / 从图形终端启动）
    */
   app.post("/api/workspaces/pick-directory", async (c) => {
+    const t = resolveServerCopy(c.req.header("accept-language"));
     if (pickerInFlight) {
-      return c.json(
-        { error: "已有一个文件夹选择框在等待操作，请先完成或取消它", code: "PICKER_BUSY" },
-        409,
-      );
+      return c.json({ error: t("s.server.pickerBusy"), code: "PICKER_BUSY" }, 409);
     }
     pickerInFlight = true;
     try {
-      const outcome = await (options.pickDirectory ?? pickNativeDirectory)();
+      const outcome = options.pickDirectory
+        ? await options.pickDirectory()
+        : await pickNativeDirectory({ t });
       if (outcome.status === "cancelled") {
         return c.json({ cancelled: true }, 200);
       }
@@ -2167,7 +2219,7 @@ export function createHarnessServer(options: ServerOptions = {}) {
   app.post("/api/sessions", async (c) => {
     // TASK-086：白名单校验（workspaceId 必填；id/turns/status 等服务端属主字段不可由客户端指定）
     const body = await c.req.json().catch(() => null);
-    const guard = validateCreateSessionBody(body);
+    const guard = validateCreateSessionBody(body, resolveServerCopy(c.req.header("accept-language")));
     if (!guard.ok) return c.json({ error: guard.error }, 400);
     const sess = await sessionRepo.create(guard.value);
     return c.json(sess, 201);
@@ -2178,7 +2230,7 @@ export function createHarnessServer(options: ServerOptions = {}) {
     // TASK-086：只能改元数据（title/status/pinned/archived/activeModelProfileId/permission/systemContext），
     // turns/workspaceId/compaction 等属主数据不在白名单
     const body = await c.req.json().catch(() => null);
-    const guard = validateUpdateSessionBody(body);
+    const guard = validateUpdateSessionBody(body, resolveServerCopy(c.req.header("accept-language")));
     if (!guard.ok) return c.json({ error: guard.error }, 400);
     // status 的存量事实值 "archived"（playground 归档切换）不在 SessionStatus 类型联合内，
     // 校验器已白名单把关，此处受控断言（见 http-body-guards.ts SESSION_STATUSES 注释）
@@ -2256,9 +2308,10 @@ export function createHarnessServer(options: ServerOptions = {}) {
     if (!session) return c.json({ error: "Session not found" }, 404);
 
     // 执行中的会话压缩会与 ReAct 回环竞争上下文状态，拒绝并提示稍后再试
+    const t = resolveServerCopy(c.req.header("accept-language"));
     if (executionHub.isRunning(sessionId)) {
       return c.json(
-        { error: "会话正在执行中，请等待本轮结束后再压缩", code: "SESSION_RUNNING" },
+        { error: t("s.server.compressSessionRunning"), code: "SESSION_RUNNING" },
         409
       );
     }
@@ -2272,7 +2325,7 @@ export function createHarnessServer(options: ServerOptions = {}) {
     // 1. 取会话最近 checkpoint 快照作为完整历史（取数口径与上下文审视端点同源）
     const latest = await resolveLatestSnapshot(checkpointsRepo, session);
     if (!latest) {
-      return c.json({ error: "会话暂无可压缩的历史消息", code: "NO_HISTORY" }, 400);
+      return c.json({ error: t("s.server.compressNoHistory"), code: "NO_HISTORY" }, 400);
     }
     const snapshot: ChatMessage[] = latest.messages;
     const snapshotTurn: TurnEntity = latest.turn;
@@ -2417,15 +2470,16 @@ export function createHarnessServer(options: ServerOptions = {}) {
     if (!session) return c.json({ error: "Session not found" }, 404);
     // 路径参数已由 Hono 解码一次，这里不再 decodeURIComponent（二次解码遇 "%" 会抛 URIError → 500）
     const itemId = c.req.param("itemId");
+    const t = resolveServerCopy(c.req.header("accept-language"));
 
     if (itemId.startsWith("system:")) {
       const item = await contextMaterial.systemBlockItem(session, itemId.slice("system:".length));
-      if (!item) return c.json({ error: `上下文块 [${itemId}] 不存在`, code: "ITEM_NOT_FOUND" }, 404);
+      if (!item) return c.json({ error: t("s.server.contextItemNotFound", { itemId }), code: "ITEM_NOT_FOUND" }, 404);
       return c.json(item);
     }
     if (itemId.startsWith("tool:")) {
       const item = await contextMaterial.toolItem(session, itemId.slice("tool:".length));
-      if (!item) return c.json({ error: `工具 [${itemId}] 不在当前可见集`, code: "ITEM_NOT_FOUND" }, 404);
+      if (!item) return c.json({ error: t("s.server.contextToolNotVisible", { itemId }), code: "ITEM_NOT_FOUND" }, 404);
       return c.json(item);
     }
     if (itemId.startsWith("history:")) {
@@ -2434,10 +2488,10 @@ export function createHarnessServer(options: ServerOptions = {}) {
         Number.isInteger(index) && index >= 0
           ? await contextMaterial.historyItem(session, index)
           : null;
-      if (!item) return c.json({ error: `历史块 [${itemId}] 不存在`, code: "ITEM_NOT_FOUND" }, 404);
+      if (!item) return c.json({ error: t("s.server.historyItemNotFound", { itemId }), code: "ITEM_NOT_FOUND" }, 404);
       return c.json(item);
     }
-    return c.json({ error: `不支持按 id 拉取的上下文项 [${itemId}]`, code: "ITEM_NOT_FOUND" }, 404);
+    return c.json({ error: t("s.server.contextItemUnsupported", { itemId }), code: "ITEM_NOT_FOUND" }, 404);
   });
 
   // 供应商层（P0 模型设置重构）：端点/凭证在此存一份，1:N 挂载多个模型
@@ -2509,10 +2563,14 @@ export function createHarnessServer(options: ServerOptions = {}) {
   const IMAGE_MEDIA_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
 
   /** 结构校验：张数 / 大小 / 类型白名单；能力门禁在路由内按生效档案另行判断 */
-  const pickTurnImages = (raw: unknown): { images: TurnImageInput[] } | { error: string } => {
-    if (!Array.isArray(raw)) return { error: "images 必须是数组" };
+  const pickTurnImages = (
+    raw: unknown,
+    t?: import("./locale/index.js").ServerCopyFn
+  ): { images: TurnImageInput[] } | { error: string } => {
+    const copy = t ?? resolveServerCopy(null);
+    if (!Array.isArray(raw)) return { error: copy("s.server.imagesMustBeArray") };
     if (raw.length === 0) return { images: [] };
-    if (raw.length > MAX_TURN_IMAGES) return { error: `单轮最多携带 ${MAX_TURN_IMAGES} 张图片` };
+    if (raw.length > MAX_TURN_IMAGES) return { error: copy("s.server.imagesTooMany", { max: MAX_TURN_IMAGES }) };
     const images: TurnImageInput[] = [];
     for (const item of raw) {
       const o = (item ?? {}) as Record<string, unknown>;
@@ -2520,13 +2578,13 @@ export function createHarnessServer(options: ServerOptions = {}) {
       const mediaType = typeof o.mediaType === "string" ? o.mediaType : "";
       const data = typeof o.data === "string" ? o.data : "";
       if (!IMAGE_MEDIA_TYPES.has(mediaType)) {
-        return { error: `不支持的图片类型：${mediaType || "(空)"}（支持 png/jpeg/webp/gif）` };
+        return { error: copy("s.server.imageUnsupportedType", { type: mediaType || "(空)" }) };
       }
-      if (!data) return { error: `图片「${name || mediaType}」缺少 base64 数据` };
+      if (!data) return { error: copy("s.server.imageMissingData", { name: name || mediaType }) };
       if (!/^[A-Za-z0-9+/]+={0,2}$/.test(data)) {
-        return { error: `图片「${name}」的 base64 数据不合法` };
+        return { error: copy("s.server.imageInvalidBase64", { name }) };
       }
-      if (data.length > MAX_IMAGE_BASE64_LENGTH) return { error: `图片「${name}」超过 5MB 上限` };
+      if (data.length > MAX_IMAGE_BASE64_LENGTH) return { error: copy("s.server.imageTooLarge", { name }) };
       images.push({ name, mediaType: mediaType as TurnImageInput["mediaType"], data });
     }
     return { images };
@@ -2567,7 +2625,10 @@ export function createHarnessServer(options: ServerOptions = {}) {
         stack: err instanceof Error ? err.stack : undefined,
       })
     );
-    return c.json({ error: "服务器内部错误（详情见服务端日志）", code, requestId }, 500);
+    return c.json(
+      { error: resolveServerCopy(c.req.header("accept-language"))("s.server.internalError"), code, requestId },
+      500
+    );
   };
 
   app.get("/api/settings/providers", async (c) => {
@@ -2586,9 +2647,10 @@ export function createHarnessServer(options: ServerOptions = {}) {
   app.post("/api/settings/providers", async (c) => {
     const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
     const fields = pickProviderPatch(body);
-    if (!fields.name) return c.json({ error: "供应商名称不能为空" }, 400);
+    const t = resolveServerCopy(c.req.header("accept-language"));
+    if (!fields.name) return c.json({ error: t("s.server.providerNameRequired") }, 400);
     if (typeof fields.baseUrl === "string" && !isHttpUrl(fields.baseUrl)) {
-      return c.json({ error: "API 基础地址只支持 http(s) 协议" }, 400);
+      return c.json({ error: t("s.server.providerBaseUrlHttpOnly") }, 400);
     }
     const provider = await settingsRepo.providers.createProvider({
       name: fields.name as string,
@@ -2606,11 +2668,12 @@ export function createHarnessServer(options: ServerOptions = {}) {
     const fields = pickProviderPatch(body);
     // 与 POST 同规：显式传了 name 就必须是非空字符串（防 number 等脏类型被
     // pick 归一成 "" 后静默清空名称）
+    const t = resolveServerCopy(c.req.header("accept-language"));
     if ("name" in body && !fields.name) {
-      return c.json({ error: "供应商名称不能为空" }, 400);
+      return c.json({ error: t("s.server.providerNameRequired") }, 400);
     }
     if (typeof fields.baseUrl === "string" && !isHttpUrl(fields.baseUrl)) {
-      return c.json({ error: "API 基础地址只支持 http(s) 协议" }, 400);
+      return c.json({ error: t("s.server.providerBaseUrlHttpOnly") }, 400);
     }
     const updated = await settingsRepo.providers.updateProvider(id, fields);
     if (!updated) return c.json({ error: "Provider not found" }, 404);
@@ -2623,13 +2686,17 @@ export function createHarnessServer(options: ServerOptions = {}) {
     const result = await settingsRepo.providers.deleteProvider(id, { cascade });
     if (!result.deleted) {
       if (result.reason === "not_found") return c.json({ error: "Provider not found" }, 404);
+      const t = resolveServerCopy(c.req.header("accept-language"));
       // 仍挂着模型：提示前端确认后再带 cascade 重试，避免静默级联删除
       return c.json(
         {
           success: false,
           reason: result.reason,
           boundModels: result.boundModels,
-          error: `该供应商下仍有 ${result.boundModels ?? "若干"} 个模型，请先迁移或显式级联删除`,
+          error: t("s.server.providerHasBoundModels", {
+            count: String(result.boundModels ?? "若干"),
+          }),
+          code: "provider-has-bound-models",
         },
         409
       );
@@ -2648,8 +2715,9 @@ export function createHarnessServer(options: ServerOptions = {}) {
 
     const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
     const fields = pickModelPatch(body);
+    const t = resolveServerCopy(c.req.header("accept-language"));
     if (!fields.name || !fields.model) {
-      return c.json({ error: "模型名称与模型标识不能为空" }, 400);
+      return c.json({ error: t("s.server.modelNameRequired") }, 400);
     }
     const model = await settingsRepo.createProfile({
       name: fields.name as string,
@@ -2680,7 +2748,15 @@ export function createHarnessServer(options: ServerOptions = {}) {
     const baseUrl = (provider.baseUrl || defaultBaseUrlFor(provider.provider)).replace(/\/+$/, "");
 
     if (!isHttpUrl(baseUrl)) {
-      return c.json({ ok: false, endpoint: baseUrl, error: "API 基础地址只支持 http(s) 协议" }, 200);
+      return c.json(
+        {
+          ok: false,
+          endpoint: baseUrl,
+          error: resolveServerCopy(c.req.header("accept-language"))("s.server.providerBaseUrlHttpOnly"),
+          code: "invalid-base-url",
+        },
+        200
+      );
     }
     const endpoint = `${baseUrl}/models`;
 
@@ -2736,6 +2812,7 @@ export function createHarnessServer(options: ServerOptions = {}) {
    */
   app.post("/api/settings/models/:id/verify-capabilities", async (c) => {
     const id = c.req.param("id");
+    const t = resolveServerCopy(c.req.header("accept-language"));
     const raw = await settingsRepo.getProfile(id);
     if (!raw) return c.json({ error: "Profile not found" }, 404);
     const profile = await settingsRepo.hydrateProfile(raw);
@@ -2769,7 +2846,7 @@ export function createHarnessServer(options: ServerOptions = {}) {
       extra: Record<string, unknown>,
       rejectHint: RegExp,
       paramRef: RegExp
-    ): Promise<{ capability: string; ok: boolean | null; detail: string }> => {
+    ): Promise<{ capability: string; ok: boolean | null; detail: string; code?: string }> => {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 15_000);
       try {
@@ -2784,27 +2861,57 @@ export function createHarnessServer(options: ServerOptions = {}) {
           body: JSON.stringify(chatBody(extra)),
           signal: controller.signal,
         });
-        if (res.ok) return { capability, ok: true, detail: "端点接受该能力参数" };
+        if (res.ok) return { capability, ok: true, detail: t("s.server.capabilityAccepted") };
         const text = (await res.text().catch(() => "")).slice(0, 200);
         if (res.status === 401 || res.status === 403) {
-          return { capability, ok: null, detail: `鉴权失败（${res.status}），无法判定能力：${text}` };
+          return {
+            capability,
+            ok: null,
+            detail: t("s.server.capabilityAuthFailed", { status: res.status, text }),
+            code: "capability-undetermined",
+          };
         }
         if (res.status >= 400 && res.status < 500 && rejectHint.test(text)) {
           if (paramRef.test(text)) {
-            return { capability, ok: false, detail: `端点拒绝该能力参数（HTTP ${res.status}）：建议取消勾选。${text}` };
+            return {
+              capability,
+              ok: false,
+              detail: t("s.server.capabilityRejected", { status: res.status, text }),
+              code: "capability-rejected",
+            };
           }
           // 报错指向探测体其他参数而非被测能力，不作能力结论
-          return { capability, ok: null, detail: `HTTP ${res.status}，报错未指向被测能力参数，无法判定：${text}` };
+          return {
+            capability,
+            ok: null,
+            detail: t("s.server.capabilityNotPointed", { status: res.status, text }),
+            code: "capability-undetermined",
+          };
         }
-        return { capability, ok: null, detail: `HTTP ${res.status}：${text || "无响应体"}` };
+        return {
+          capability,
+          ok: null,
+          detail: t("s.server.capabilityProbeHttp", {
+            status: res.status,
+            text: text || t("s.server.capabilityNoResponseBody"),
+          }),
+          code: "capability-undetermined",
+        };
       } catch (err: unknown) {
-        return { capability, ok: null, detail: `探测失败：${clipExternalError(err instanceof Error ? err.message : String(err))}` };
+        return {
+          capability,
+          ok: null,
+          detail: t("s.server.capabilityProbeFailed", {
+            reason: clipExternalError(err instanceof Error ? err.message : String(err)),
+          }),
+          code: "probe-failed",
+        };
       } finally {
         clearTimeout(timer);
       }
     };
 
-    const results: Array<{ capability: string; ok: boolean | null; detail: string }> = [];
+    const results: Array<{ capability: string; ok: boolean | null; detail: string; code?: string }> = [];
     // 图片：发 1×1 PNG（OpenAI image_url / Anthropic image base64）
     if (profile.capabilities?.inputModalities?.includes("image")) {
       const png =
@@ -2839,7 +2946,7 @@ export function createHarnessServer(options: ServerOptions = {}) {
       );
     }
     if (results.length === 0) {
-      return c.json({ results, note: "未勾选可探测能力（输出上限无法低成本验证），未发起请求" });
+      return c.json({ results, note: t("s.server.capabilityNoneSelected") });
     }
     return c.json({ results });
   });
@@ -2894,7 +3001,8 @@ export function createHarnessServer(options: ServerOptions = {}) {
           latencyMs: 0,
           endpoint,
           model: "",
-          error: "缺少模型标识：请先填写或从供应商拉取选择模型，再测试连接",
+          error: resolveServerCopy(c.req.header("accept-language"))("s.server.modelTestMissingModel"),
+          code: "model-id-required",
         },
         400
       );
@@ -2946,7 +3054,7 @@ export function createHarnessServer(options: ServerOptions = {}) {
     // TASK-086：遗留内联创建路径补白名单校验（provider 走 isProviderKind 枚举闸门，
     // baseUrl http(s) 校验；id/时间戳等属主字段不可由客户端指定）
     const body = await c.req.json().catch(() => null);
-    const guard = validateCreateModelProfileBody(body, isProviderKind);
+    const guard = validateCreateModelProfileBody(body, isProviderKind, resolveServerCopy(c.req.header("accept-language")));
     if (!guard.ok) return c.json({ error: guard.error }, 400);
     const profile = await settingsRepo.createProfile(guard.value);
     return c.json(sanitizeModelProfile(profile), 201);
@@ -2956,9 +3064,10 @@ export function createHarnessServer(options: ServerOptions = {}) {
     const id = c.req.param("id");
     const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
     const fields = pickModelPatch(body);
+    const t = resolveServerCopy(c.req.header("accept-language"));
     // 显式传了 name/model 就必须非空（与 POST /providers/:id/models 同规）
     if (("name" in body && !fields.name) || ("model" in body && !fields.model)) {
-      return c.json({ error: "模型名称与模型标识不能为空" }, 400);
+      return c.json({ error: t("s.server.modelNameRequired") }, 400);
     }
     const updated = await settingsRepo.updateProfile(id, fields);
     if (!updated) return c.json({ error: "Profile not found" }, 404);

@@ -15,6 +15,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { openDb, openDbReadonly, readAllRows, writeRow, vacuumInto } from "../lib/db.js";
 import { readLock, pidAlive } from "../lib/lock.js";
+import { resolveCliCopy, type CliCopyFn } from "../locale/index.js";
 
 interface MigrateStats {
   scanned: number;
@@ -24,9 +25,10 @@ interface MigrateStats {
 }
 
 /** ① 通用库搬迁：源库全量逻辑行 → 当前库（INSERT OR IGNORE / REPLACE） */
-async function migrateFrom(sourceDbPath: string, targetDbPath: string, options: { dryRun?: boolean; overwrite?: boolean; vacuum?: boolean }): Promise<number> {
+async function migrateFrom(sourceDbPath: string, targetDbPath: string, options: { dryRun?: boolean; overwrite?: boolean; vacuum?: boolean }, t?: CliCopyFn): Promise<number> {
+  const copy = t ?? resolveCliCopy(process.env.VUAGENT_LANG);
   if (!fs.existsSync(sourceDbPath)) {
-    console.error(`✗ 源库不存在：${sourceDbPath}`);
+    console.error(copy("c.migrate.errSourceMissing", { path: sourceDbPath }));
     return 1;
   }
   const source = await openDbReadonly(sourceDbPath);
@@ -63,13 +65,18 @@ async function migrateFrom(sourceDbPath: string, targetDbPath: string, options: 
       perCollection: [...perCollection.entries()].map(([collection, v]) => ({ collection, ...v })).sort((a, b) => a.collection.localeCompare(b.collection)),
     };
     if (options.dryRun) {
-      console.log(`[dry-run] 源 ${rows.length} 行：将拷贝 ${options.overwrite ? rows.length : stats.copied}，冲突跳过 ${stats.conflicts}`);
-      for (const c of stats.perCollection) console.log(`    ${c.collection}: 拷 ${c.copied} / 冲突 ${c.conflicts}`);
+      console.log(copy("c.migrate.dryRunSummary", { rows: rows.length, copied: options.overwrite ? rows.length : stats.copied, conflicts: stats.conflicts }));
+      for (const c of stats.perCollection) console.log(copy("c.migrate.perCollection", { collection: c.collection, copied: c.copied, conflicts: c.conflicts }));
     } else {
       if (options.vacuum) target.exec("VACUUM");
-      console.log(`✓ 迁移完成：源 ${stats.scanned} 行 → 拷贝 ${stats.copied} / 冲突跳过 ${stats.conflicts}${options.vacuum ? "（VACUUM 已执行）" : ""}`);
-      for (const c of stats.perCollection) console.log(`    ${c.collection}: 拷 ${c.copied} / 冲突 ${c.conflicts}`);
-      console.log(`  源库保留未动：${sourceDbPath}（确认无误后手动删除）`);
+      console.log(copy("c.migrate.done", {
+        scanned: stats.scanned,
+        copied: stats.copied,
+        conflicts: stats.conflicts,
+        vacuum: options.vacuum ? copy("c.migrate.vacuumDoneSuffix") : "",
+      }));
+      for (const c of stats.perCollection) console.log(copy("c.migrate.perCollection", { collection: c.collection, copied: c.copied, conflicts: c.conflicts }));
+      console.log(copy("c.migrate.sourceKept", { path: sourceDbPath }));
     }
     return 0;
   } finally {
@@ -91,9 +98,10 @@ function isLegacyInlineTurn(turn: { checkpoints?: unknown[]; checkpointsSplit?: 
 }
 
 /** ② W2 拆行迁移：逐 turn 搬快照 + meta 化 + content 物化 */
-async function migrateCheckpoints(dbPath: string, exportsDir: string, options: { dryRun?: boolean; noBackup?: boolean; vacuum?: boolean; session?: string }): Promise<number> {
+async function migrateCheckpoints(dbPath: string, exportsDir: string, options: { dryRun?: boolean; noBackup?: boolean; vacuum?: boolean; session?: string }, t?: CliCopyFn): Promise<number> {
+  const copy = t ?? resolveCliCopy(process.env.VUAGENT_LANG);
   if (!fs.existsSync(dbPath)) {
-    console.error(`✗ 库不存在：${dbPath}`);
+    console.error(copy("c.migrate.errDbMissing", { path: dbPath }));
     return 1;
   }
   const db = await openDb(dbPath);
@@ -133,9 +141,9 @@ async function migrateCheckpoints(dbPath: string, exportsDir: string, options: {
     }
 
     if (options.dryRun) {
-      console.log(`[dry-run] legacy turn ${stats.legacyTurns} 个 / checkpoint ${stats.checkpoints} 条 / 快照 ${Math.round(stats.snapshotBytes / 1024)} KB 将移入 session_checkpoints`);
-      console.log(`  content 物化轮次：${stats.contentMaterialized}`);
-      console.log(`  执行（不带 --dry-run）将先 VACUUM 备份到 exports/，turn 行转为元数据（原始数据在备份中保留）`);
+      console.log(copy("c.migrate.checkpointDryRun", { turns: stats.legacyTurns, checkpoints: stats.checkpoints, kb: Math.round(stats.snapshotBytes / 1024) }));
+      console.log(copy("c.migrate.dryRunMaterialize", { count: stats.contentMaterialized }));
+      console.log(copy("c.migrate.dryRunExecHint"));
       return 0;
     }
 
@@ -144,7 +152,7 @@ async function migrateCheckpoints(dbPath: string, exportsDir: string, options: {
       fs.mkdirSync(exportsDir, { recursive: true, mode: 0o700 });
       const backupPath = path.join(exportsDir, `pre-migrate-${Date.now()}.db`);
       vacuumInto(db, backupPath);
-      console.log(`✓ 已备份：${backupPath}（${Math.round(fs.statSync(backupPath).size / 1024)} KB）`);
+      console.log(copy("c.migrate.backedUp", { path: backupPath, kb: Math.round(fs.statSync(backupPath).size / 1024) }));
     }
 
     db.exec("BEGIN");
@@ -193,13 +201,13 @@ async function migrateCheckpoints(dbPath: string, exportsDir: string, options: {
       throw err;
     }
 
-    console.log(`✓ 迁移完成：turn ${stats.legacyTurns} 个 / checkpoint ${stats.checkpoints} 条 / 物化 content ${stats.contentMaterialized} 轮`);
-    console.log(`  快照已移入 session_checkpoints；turn 行只剩元数据（详情接口即刻瘦身）`);
+    console.log(copy("c.migrate.checkpointDone", { turns: stats.legacyTurns, checkpoints: stats.checkpoints, materialized: stats.contentMaterialized }));
+    console.log(copy("c.migrate.checkpointDoneNote"));
     if (options.vacuum) {
       db.exec("VACUUM");
-      console.log(`  ✓ VACUUM 完成（库文件紧凑化：${Math.round(fs.statSync(dbPath).size / 1024)} KB）`);
+      console.log(copy("c.migrate.vacuumDone", { kb: Math.round(fs.statSync(dbPath).size / 1024) }));
     } else {
-      console.log(`  空间回收：重跑加 --vacuum 立即紧凑化（删除页先留给自然写入复用）`);
+      console.log(copy("c.migrate.vacuumHint"));
     }
     return 0;
   } finally {
@@ -212,10 +220,11 @@ function ckptRowKey(sessionId: string, turnId: string, checkpointId: string): st
 }
 
 /** 锁持有中提示（写迁移与在途实例竞争，提示但不阻断——VACUUM/拷贝均在线安全） */
-export function warnIfInstanceRunning(lockFile: string): void {
+export function warnIfInstanceRunning(lockFile: string, t?: CliCopyFn): void {
+  const copy = t ?? resolveCliCopy(process.env.VUAGENT_LANG);
   const holder = readLock(lockFile);
   if (holder && pidAlive(holder.pid)) {
-    console.warn(`⚠ 检测到运行中的实例（pid ${holder.pid}）——写类迁移建议先停服再执行`);
+    console.warn(copy("c.migrate.warnInstanceRunning", { pid: holder.pid }));
   }
 }
 
@@ -235,21 +244,23 @@ export interface MigrateOptions {
 export async function runMigrate(
   paths: { dbPath: string; lockFile: string; exportsDir: string },
   options: MigrateOptions,
+  t?: CliCopyFn,
 ): Promise<number> {
+  const copy = t ?? resolveCliCopy(process.env.VUAGENT_LANG);
   if (options.from) {
     return migrateFrom(path.resolve(options.from), paths.dbPath, {
       dryRun: options.dryRun,
       overwrite: options.overwrite,
-    });
+    }, t);
   }
   if (options.checkpoints) {
-    warnIfInstanceRunning(paths.lockFile);
+    warnIfInstanceRunning(paths.lockFile, t);
     return migrateCheckpoints(paths.dbPath, paths.exportsDir, {
       dryRun: options.dryRun,
       noBackup: options.noBackup,
       session: options.session,
-    });
+    }, t);
   }
-  console.error("✗ 缺迁移目标：--from <db>（散落库搬迁）或 --checkpoints（W2 拆行迁移）");
+  console.error(copy("c.migrate.errNoTarget"));
   return 1;
 }

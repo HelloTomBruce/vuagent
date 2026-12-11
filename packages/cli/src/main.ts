@@ -25,6 +25,7 @@ import { runBackup } from "./commands/backup.js";
 import { runExport, runImport } from "./commands/export-import.js";
 import { runMigrate } from "./commands/migrate.js";
 import { runPrune } from "./commands/prune.js";
+import { normalizeLang, resolveCliCopy, type CliCopyFn } from "./locale/index.js";
 
 const CLI_VERSION: string = (() => {
   try {
@@ -64,47 +65,31 @@ interface CliArgs {
   overwrite: boolean;
   noBackup: boolean;
   strategy?: "skip" | "overwrite";
+  /** 输出语言：--lang flag > VUAGENT_LANG env > zh（parseArgs 内归一化） */
+  lang: "zh" | "en";
 }
 
-const HELP = `vuagent ${CLI_VERSION} —— 一条命令起 harness 服务 + console
+function buildHelp(t: CliCopyFn): string {
+  return t("c.main.help", { version: CLI_VERSION });
+}
 
-用法：
-  vuagent [start] [选项]     启动服务（默认命令）
-  vuagent paths              打印数据路径解析结果（含来源）
-  vuagent doctor [--fix-lock] [--json]
-                             数据目录体检：库完整性/体积、WAL 阈值、最大 turn 行与
-                             top sessions（W2 指标）、锁、端口、凭据、console 资源
-  vuagent backup [--out <path>] [--json]
-                             VACUUM INTO 安全快照（写中可执行）→ exports/，产物自证 integrity
-  vuagent export [--out <path>] [--json]
-                             逻辑导出（schemaVersion JSON，可人工检视/跨机迁移）
-  vuagent import <file> [--strategy skip|overwrite] [--json]
-                             回灌导出文件（skip=冲突跳过默认 / overwrite=覆盖）
-  vuagent migrate --from <db> [--dry-run] [--overwrite]
-                             旧散落库（CWD 时代 .vuagent/harness.db）→ 当前数据目录
-  vuagent migrate --checkpoints [--dry-run] [--no-backup] [--vacuum] [--session <id>]
-                             W2 拆行迁移：legacy turn 内联快照 → session_checkpoints
-                             （强制先备份；content 为空的轮次从最后快照物化 content）
-  vuagent prune --older-than <dur> [--keep <id>…] [--vacuum] [--dry-run] [--json]
-                             显式清理（必须给口径）：级联删会话/turn/checkpoint 行 +
-                             成本台账；--vacuum 顺带紧凑化库文件
-  vuagent --version          打印版本
-  vuagent --help             本帮助
+/** 参数解析前置扫描 --lang：解析报错本身也要按所选语言输出（flag > env） */
+function resolveLangFromArgv(argv: string[]): string | undefined {
+  for (let i = 0; i < argv.length; i++) {
+    const token = argv[i];
+    if (token === "--lang" && argv[i + 1] !== undefined) return argv[i + 1];
+    if (token.startsWith("--lang=")) return token.slice("--lang=".length);
+  }
+  return undefined;
+}
 
-选项：
-  --port <n>          监听端口（默认 6880；0 = 随机可用端口，启动后打印实际值）
-  --host <host>       绑定地址（默认 127.0.0.1；对外绑定需 VUAGENT_TOKEN）
-  --data-dir <path>   数据目录（默认 ~/.vuagent；也可用 VUAGENT_HOME）
-  --db <path>         只覆盖 SQLite 库文件位置（":memory:" = 纯内存试跑）
-  --console-dir <p>   console 静态资源目录（默认随包内置；开发期指向 apps/playground/dist）
-  --workspace <path>  确保存在以该路径为根的工作区（headless 环境免「选文件夹」）
-  --open / --no-open  启动后打开浏览器（默认开；CI/无 TTY 自动关）
-
-环境变量：
-  VUAGENT_HOME / DB_PATH / VUAGENT_CONSOLE_DIR / VUAGENT_TOKEN / VUAGENT_ALLOW_SHARED
-`;
+/** 直接从 argv/env 解析取词器（parseArgs 报错与顶层 catch 用，args 尚未产出） */
+function resolveCopyFromArgv(argv: string[]): CliCopyFn {
+  return resolveCliCopy(normalizeLang(resolveLangFromArgv(argv) ?? process.env.VUAGENT_LANG));
+}
 
 function parseArgs(argv: string[]): CliArgs {
+  const t = resolveCopyFromArgv(argv);
   const args: CliArgs = {
     command: "start",
     port: Number(process.env.PORT) || 6880,
@@ -118,6 +103,7 @@ function parseArgs(argv: string[]): CliArgs {
     checkpoints: false,
     overwrite: false,
     noBackup: false,
+    lang: normalizeLang(process.env.VUAGENT_LANG),
   };
   const positional: string[] = [];
   for (let i = 0; i < argv.length; i++) {
@@ -126,7 +112,7 @@ function parseArgs(argv: string[]): CliArgs {
     const takeValue = (): string => {
       if (inline !== undefined) return inline;
       const next = argv[++i];
-      if (next === undefined) throw new Error(`选项 ${flag} 缺参数`);
+      if (next === undefined) throw new Error(t("c.main.errFlagMissingValue", { flag }));
       return next;
     };
     switch (flag) {
@@ -152,15 +138,21 @@ function parseArgs(argv: string[]): CliArgs {
       case "--no-backup": args.noBackup = true; break;
       case "--strategy": {
         const v = takeValue();
-        if (v !== "skip" && v !== "overwrite") throw new Error(`--strategy 只支持 skip | overwrite（收到 ${v}）`);
+        if (v !== "skip" && v !== "overwrite") throw new Error(t("c.main.errStrategyInvalid", { value: v }));
         args.strategy = v;
         args.overwrite = v === "overwrite";
+        break;
+      }
+      case "--lang": {
+        const v = takeValue().trim().toLowerCase();
+        if (!v.startsWith("zh") && !v.startsWith("en")) throw new Error(t("c.main.errLangInvalid", { value: v }));
+        args.lang = normalizeLang(v);
         break;
       }
       case "--version": case "-v": args.command = "version"; break;
       case "--help": case "-h": args.command = "help"; break;
       default:
-        if (flag.startsWith("-")) throw new Error(`未知选项 ${flag}`);
+        if (flag.startsWith("-")) throw new Error(t("c.main.errUnknownFlag", { flag }));
         positional.push(flag);
     }
   }
@@ -175,14 +167,14 @@ function parseArgs(argv: string[]): CliArgs {
       args.command = "import";
       const file = positional[1];
       if (file) args.in = file;
-      else throw new Error("import 需要输入文件：vuagent import <file>");
+      else throw new Error(t("c.main.errImportNeedsFile"));
     } else if (cmd === "migrate") args.command = "migrate";
     else if (cmd === "prune") args.command = "prune";
     else if (cmd === "--version" || cmd === "version") args.command = "version";
-    else throw new Error(`未知命令 ${cmd}`);
+    else throw new Error(t("c.main.errUnknownCommand", { command: cmd }));
   }
   if (!Number.isInteger(args.port) || args.port < 0 || args.port > 65535) {
-    throw new Error(`--port 非法：${args.port}`);
+    throw new Error(t("c.main.errPortInvalid", { port: args.port }));
   }
   return args;
 }
@@ -225,7 +217,7 @@ function pickFreePort(host: string): Promise<number> {
 
 /* ------------------------------------------------------------------ 启动 */
 
-async function start(args: CliArgs): Promise<void> {
+async function start(args: CliArgs, t: CliCopyFn): Promise<void> {
   const paths = resolveDataPaths({ dataDir: args.dataDir, dbPath: args.dbPath });
   const inMemory = paths.dbPath.path === ":memory:";
   if (!inMemory) ensureDataDirs(paths);
@@ -249,13 +241,13 @@ async function start(args: CliArgs): Promise<void> {
     if (!lock.ok) {
       if (lock.reason === "held") {
         const h = lock.holder;
-        console.error(`✗ 该数据目录已有实例在运行：pid ${h.pid}, 端口 ${h.port}, 数据目录 ${paths.dataDir.path}`);
-        console.error(`  复用： open http://${h.host}:${h.port}/console`);
-        console.error(`  另起： vuagent --data-dir ~/.vuagent-alt`);
-        console.error(`  清残留： vuagent doctor --fix-lock   （仅在确认进程已死时使用）`);
+        console.error(t("c.main.errLockHeld", { pid: h.pid, port: h.port, dataDir: paths.dataDir.path }));
+        console.error(t("c.main.lockHeldReuse", { host: h.host, port: h.port }));
+        console.error(t("c.main.lockHeldAlt"));
+        console.error(t("c.main.lockHeldClear"));
         process.exit(EXIT_LOCK_HELD);
       }
-      console.error(`✗ 抢锁失败：${lock.error}`);
+      console.error(t("c.main.errLockAcquireFailed", { error: lock.error }));
       process.exit(1);
     }
     releaseLockFn = lock.release;
@@ -292,7 +284,7 @@ async function start(args: CliArgs): Promise<void> {
   const server = serve({ fetch: harness.app.fetch, port: args.port, hostname: args.host }, (info) => {
     const actualPort = info.port;
     args.port = actualPort;
-    printBanner(args, paths, consoleRes.source);
+    printBanner(args, paths, consoleRes.source, t);
     if (shouldAutoOpen({ noOpen: !args.open, isTTY: process.stdout.isTTY })) {
       openBrowser(`http://${args.host}:${actualPort}${consoleRes.dir ? "/console" : "/"}`);
     }
@@ -303,7 +295,7 @@ async function start(args: CliArgs): Promise<void> {
   const shutdown = async (signal: string) => {
     if (shuttingDown) process.exit(1);
     shuttingDown = true;
-    console.log(`\n[vuagent] 收到 ${signal}：停受理新请求，等待在途轮次抽干（上限 20s）...`);
+    console.log(t("c.main.shutdownSignal", { signal }));
     server.close();
     const deadline = Date.now() + 20_000;
     while (harness.executionHub.runningCount() > 0 && Date.now() < deadline) {
@@ -318,16 +310,16 @@ async function start(args: CliArgs): Promise<void> {
 
   server.once("error", (err: NodeJS.ErrnoException) => {
     if (err.code === "EADDRINUSE") {
-      console.error(`✗ 端口 ${args.port} 已被占用——可能已有实例在跑；换端口用 --port，或先 vuagent doctor 体检`);
+      console.error(t("c.main.errPortInUse", { port: args.port }));
     } else {
-      console.error(`✗ 监听失败：${err.message}`);
+      console.error(t("c.main.errListenFailed", { message: err.message }));
     }
     releaseLockFn?.();
     process.exit(1);
   });
 }
 
-function printBanner(args: CliArgs, paths: DataPaths, consoleSource: string): void {
+function printBanner(args: CliArgs, paths: DataPaths, consoleSource: string, t: CliCopyFn): void {
   const base = `http://${args.host}:${args.port}`;
   const hasKey = Boolean(process.env.OPENAI_API_KEY || process.env.ANTHROPIC_API_KEY);
   console.log(`vuagent ${CLI_VERSION}`);
@@ -337,10 +329,10 @@ function printBanner(args: CliArgs, paths: DataPaths, consoleSource: string): vo
   if (consoleSource !== "none") {
     console.log(`  console  ${base}/console   (${consoleSource})`);
   } else {
-    console.log(`  console  （未找到 console 资源，API-only；--console-dir 或安装 @vuagent/console）`);
+    console.log(t("c.main.bannerConsoleMissing"));
   }
   if (!hasKey) {
-    console.log(`  hint     未检测到模型凭据：设置 OPENAI_API_KEY / ANTHROPIC_API_KEY，或在 console → 设置 中添加供应商`);
+    console.log(t("c.main.bannerNoCredentials"));
   }
 }
 
@@ -351,15 +343,21 @@ async function main(): Promise<void> {
   try {
     args = parseArgs(process.argv.slice(2));
   } catch (err) {
-    console.error(`✗ ${(err as Error).message}\n\n${HELP}`);
+    // 解析失败时按 argv/env 已可判定的语言输出（--lang 前置扫描）
+    const t = resolveCopyFromArgv(process.argv.slice(2));
+    console.error(`✗ ${(err as Error).message}\n\n${buildHelp(t)}`);
     process.exit(2);
   }
+  const t = resolveCliCopy(args.lang);
+  // flag → env 同步（i18n Phase 3）：lib/db、lib/lock 等深层模块经 VUAGENT_LANG 兜底取词，
+  // 显式 --lang 时回写 env 使全链一致（env 未设或值不同时以 flag 为准）
+  if (args.lang) process.env.VUAGENT_LANG = args.lang;
   switch (args.command) {
     case "version":
       console.log(CLI_VERSION);
       return;
     case "help":
-      console.log(HELP);
+      console.log(buildHelp(t));
       return;
     case "paths": {
       const paths = resolveDataPaths({ dataDir: args.dataDir, dbPath: args.dbPath });
@@ -368,24 +366,24 @@ async function main(): Promise<void> {
     }
     case "doctor": {
       const paths = resolveDataPaths({ dataDir: args.dataDir, dbPath: args.dbPath });
-      const checks = await runDoctor(paths, { json: args.json, fixLock: args.fixLock, port: args.port });
-      const ok = printDoctorReport(checks, args.json);
+      const checks = await runDoctor(paths, { json: args.json, fixLock: args.fixLock, port: args.port }, t);
+      const ok = printDoctorReport(checks, args.json, t);
       process.exit(ok ? 0 : 1);
       return;
     }
     case "backup": {
       const paths = resolveDataPaths({ dataDir: args.dataDir, dbPath: args.dbPath });
-      process.exit(await runBackup({ dbPath: paths.dbPath.path, exportsDir: paths.exportsDir }, { out: args.out, json: args.json }));
+      process.exit(await runBackup({ dbPath: paths.dbPath.path, exportsDir: paths.exportsDir }, { out: args.out, json: args.json }, t));
       return;
     }
     case "export": {
       const paths = resolveDataPaths({ dataDir: args.dataDir, dbPath: args.dbPath });
-      process.exit(await runExport({ dbPath: paths.dbPath.path, exportsDir: paths.exportsDir }, { out: args.out, json: args.json }));
+      process.exit(await runExport({ dbPath: paths.dbPath.path, exportsDir: paths.exportsDir }, { out: args.out, json: args.json }, t));
       return;
     }
     case "import": {
       const paths = resolveDataPaths({ dataDir: args.dataDir, dbPath: args.dbPath });
-      process.exit(await runImport({ dbPath: paths.dbPath.path }, path.resolve(args.in ?? ""), { strategy: args.strategy, json: args.json }));
+      process.exit(await runImport({ dbPath: paths.dbPath.path }, path.resolve(args.in ?? ""), { strategy: args.strategy, json: args.json }, t));
       return;
     }
     case "migrate": {
@@ -403,6 +401,7 @@ async function main(): Promise<void> {
             session: args.session,
             json: args.json,
           },
+          t,
         ),
       );
       return;
@@ -416,16 +415,17 @@ async function main(): Promise<void> {
           vacuum: args.vacuum,
           dryRun: args.dryRun,
           json: args.json,
-        }),
+        }, t),
       );
       return;
     }
     case "start":
-      await start(args);
+      await start(args, t);
   }
 }
 
 main().catch((err) => {
-  console.error(`✗ 启动失败：${err instanceof Error ? err.message : String(err)}`);
+  const t = resolveCopyFromArgv(process.argv.slice(2));
+  console.error(t("c.main.errStartupFailed", { message: err instanceof Error ? err.message : String(err) }));
   process.exit(1);
 });

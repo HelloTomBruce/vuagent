@@ -12,6 +12,7 @@
  */
 import type { HarnessStreamEvent } from "./types.js";
 import { StreamOrchestrator } from "./stream-orchestrator.js";
+import { defaultServerCopy, type ServerCopyFn } from "../locale/index.js";
 
 export interface SSEAttachResult {
   unsubscribe: () => void;
@@ -29,6 +30,8 @@ export interface SSEResponseOptions {
   extraHeaders?: Record<string, string>;
   /** attach 为 null 时的错误事件（缺省 TURN_PREEMPTED 文案，chat 路由兼容） */
   attachFailedEvent?: HarnessStreamEvent;
+  /** 请求语言取词器（i18n Phase 3）：缺省 attachFailedEvent 文案据此取词；缺省回退 zh-CN */
+  t?: ServerCopyFn;
   /** TASK-097：SSE 指标回调（连接开/关 + 事件类型计数），缺省无（零开销） */
   metrics?: {
     onOpen?: () => void;
@@ -127,7 +130,7 @@ export function createSSEResponse(options: SSEResponseOptions): Response {
         pump(
           attachFailedEvent ?? {
             type: "error",
-            message: "会话执行已被新请求顶替，本次连接不承载事件流",
+            message: (options.t ?? defaultServerCopy)("s.sse.turnPreempted"),
             code: "TURN_PREEMPTED",
           }
         );

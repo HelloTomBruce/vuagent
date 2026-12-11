@@ -2,6 +2,7 @@ import { Value } from "@sinclair/typebox/value";
 import { Kind } from "@sinclair/typebox";
 import type { TSchema } from "@sinclair/typebox";
 import type { HarnessTool, ToolExecutionContext } from "./types.js";
+import { defaultServerCopy, type ServerCopyFn } from "../locale/index.js";
 
 export interface ToolExecutionResult {
   toolCallId: string;
@@ -171,7 +172,7 @@ export class ToolRegistry {
    * - execute 内部同调本方法，保持直接调用方的兜底拦截不变。
    * 仅对 TypeBox schema（带 Kind 符号）校验；schema 缺失/非 TypeBox 保持放行（向后兼容）。
    */
-  validateParams(toolName: string, args: unknown): { ok: boolean; error?: string } {
+  validateParams(toolName: string, args: unknown, t?: ServerCopyFn): { ok: boolean; error?: string } {
     const tool = this.get(toolName);
     if (!tool) {
       return {
@@ -186,15 +187,18 @@ export class ToolRegistry {
       // 迭代 Errors 收集后再判空）；失败时输出全部错误（去 slice(0,3) 截断）
       // 并追加「共 N 处」，引导模型一次性修完而非逐轮试探。
       if (!Value.Check(schema, candidate)) {
+        const copy = t ?? defaultServerCopy;
         const errors = [...Value.Errors(schema, candidate)];
         const detail = errors
           .map((e) => `${e.path || "/"} ${e.message}`)
           .join("; ");
         const countSuffix =
-          errors.length > 1 ? `（共 ${errors.length} 处，请一次性全部修正）` : "";
+          errors.length > 1
+            ? copy("s.toolRegistry.paramsErrorCount", { count: errors.length })
+            : "";
         return {
           ok: false,
-          error: `参数校验失败: ${detail}${countSuffix}。请修正入参后重试（勿编造工具不支持的参数）。`,
+          error: copy("s.toolRegistry.paramsInvalid", { detail, suffix: countSuffix }),
         };
       }
     }
@@ -226,7 +230,7 @@ export class ToolRegistry {
     try {
       // TASK-055 参数校验硬闸门：模型幻觉出的非法入参在进入工具执行前拦截。
       // TASK-059：闸门逻辑收口至 validateParams，与 HITL 挂起前的前置校验共用同一文案。
-      const validation = this.validateParams(toolName, ctx.args);
+      const validation = this.validateParams(toolName, ctx.args, ctx.t);
       if (!validation.ok) {
         return {
           toolCallId: ctx.toolCallId,

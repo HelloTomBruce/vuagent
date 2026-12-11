@@ -3,6 +3,7 @@ import type { HarnessEventSink } from "./event-sink.js";
 import type { CostRecordRepository } from "../storage/repositories/cost-record.repository.js";
 import type { SessionExecutionHub } from "./session-execution-hub.js";
 import type { ConfigResolver } from "./config-resolver.js";
+import { defaultServerCopy, type ServerCopyFn } from "../locale/index.js";
 
 /**
  * 轮次准入洋葱管线（TASK-072 并发/配额内联逻辑提取为可组合中间件）：
@@ -26,6 +27,11 @@ export interface AdmissionContext {
   preempt: boolean;
   /** 拒绝结果（中间件写入；terminal 检查） */
   rejection?: AdmissionRejection;
+  /**
+   * 请求语言取词器（i18n Phase 3）：调用方（路由 handler）按 Accept-Language 解析后注入；
+   * 拒绝体 error 文案据此取词，缺省回退 zh-CN 默认目录。
+   */
+  t?: ServerCopyFn;
 }
 
 export interface AdmissionDeps {
@@ -61,7 +67,7 @@ export function createConcurrencyAdmission(
       ctx.rejection = {
         status: 429,
         body: {
-          error: "全局并发轮次已达上限，请等待现有任务完成或调整并发上限设置",
+          error: (ctx.t ?? defaultServerCopy)("s.admission.concurrencyLimitReached"),
           code: "CONCURRENCY_REJECTED",
         },
       };
@@ -98,7 +104,7 @@ export function createQuotaAdmission(deps: AdmissionDeps): Middleware<AdmissionC
         ctx.rejection = {
           status: 429,
           body: {
-            error: "配额已用尽（滚动窗口内累计达到上限），请稍后重试或调整成本配额设置",
+            error: (ctx.t ?? defaultServerCopy)("s.admission.quotaExhausted"),
             code: "QUOTA_EXCEEDED",
           },
         };

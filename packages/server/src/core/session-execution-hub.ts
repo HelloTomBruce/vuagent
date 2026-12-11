@@ -2,6 +2,7 @@ import type { HarnessStreamEvent, AgentTurnRequest } from "./types.js";
 import type { AgentLoop } from "./agent-loop.js";
 import { createNoopSink, mapAbortCause, type HarnessEventSink } from "./event-sink.js";
 import type { TurnLeaseManager } from "./turn-lease.js";
+import type { ServerCopyFn } from "../locale/index.js";
 
 export interface ActiveExecution {
   sessionId: string;
@@ -148,7 +149,8 @@ export class SessionExecutionHub {
   async startOrAttachTurn(
     req: AgentTurnRequest,
     onEvent: (event: HarnessStreamEvent | "[DONE]") => void,
-    fromEventIndex: number = 0
+    fromEventIndex: number = 0,
+    t?: ServerCopyFn
   ): Promise<{ unsubscribe: () => void; isNew: boolean }> {
     const run = this.activeRuns.get(req.sessionId);
 
@@ -166,7 +168,7 @@ export class SessionExecutionHub {
     }
 
     // 开启全新独立后台轮次
-    const currentRun = this.spawnRun(req);
+    const currentRun = this.spawnRun(req, undefined, t);
     currentRun.subscribers.add(onEvent);
 
     return {
@@ -186,7 +188,7 @@ export class SessionExecutionHub {
    */
   async claimTurn(
     req: AgentTurnRequest,
-    opts: { preempt?: boolean; preemptTimeoutMs?: number } = {}
+    opts: { preempt?: boolean; preemptTimeoutMs?: number; t?: ServerCopyFn } = {}
   ): Promise<ClaimTurnResult> {
     const existing = this.activeRuns.get(req.sessionId);
     if (existing && !existing.isDone) {
@@ -224,17 +226,18 @@ export class SessionExecutionHub {
         });
         return { ok: false, reason: "running" };
       }
-      this.spawnRun(req, { turnId: leaseTurnId, leaseTtlMs: ttl });
+      this.spawnRun(req, { turnId: leaseTurnId, leaseTtlMs: ttl }, opts.t);
       return { ok: true };
     }
-    this.spawnRun(req);
+    this.spawnRun(req, undefined, opts.t);
     return { ok: true };
   }
 
   /** 创建 run 并启动后台消费循环（同步登记，原子 wrt 事件循环） */
   private spawnRun(
     req: AgentTurnRequest,
-    leaseOpts?: { turnId: string; leaseTtlMs: number }
+    leaseOpts?: { turnId: string; leaseTtlMs: number },
+    t?: ServerCopyFn
   ): ActiveExecution {
     const abortController = new AbortController();
     // 租约形态：turnId 由 claimTurn 租约门禁预生成（租约身份 = sessionId+turnId 配对）；
@@ -306,7 +309,8 @@ export class SessionExecutionHub {
         // hub 的 aborted/abort 事件不再各说各话
         const eventStream = this.agentLoop.runTurn(
           { ...req, turnId },
-          run.abortController.signal
+          run.abortController.signal,
+          { t }
         );
         // 注意：这里不能因 abortSignal 而 break——必须持续抽干事件流，
         // 让 AgentLoop 的中止分支走完 turn_end 并 appendTurn 落库

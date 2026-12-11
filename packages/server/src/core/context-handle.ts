@@ -6,6 +6,7 @@ import {
   type ContextPartEstimate,
 } from "./context-compactor.js";
 import { listTurnBlocks, type ContextBlockInfo } from "./context-blocks.js";
+import { defaultServerCopy, type ServerCopyFn } from "../locale/index.js";
 
 export type { ContextBlockInfo } from "./context-blocks.js";
 
@@ -119,6 +120,11 @@ export function resolveEffectiveBudgetRatio(input: {
 
 /** LiveContextHandle 构造入参：messages 为 agent-loop 的 in-flight 活引用 */
 export interface LiveContextHandleOptions {
+  /**
+   * 请求语言取词器（i18n Phase 3）：agent-loop 按轮透传；
+   * context_recall 空结果的用户可见 hint 据此取词，缺省回退 zh-CN 默认目录。
+   */
+  t?: ServerCopyFn;
   messages: ChatMessage[];
   compactor: Pick<ContextCompactor, "estimateTokens" | "estimateParts" | "compact">;
   /** 模型真实上下文窗口（token），agent-loop 每轮已解析 */
@@ -159,6 +165,7 @@ export class LiveContextHandle implements ContextHandle {
   readonly #limits: ContextArchiveLimits;
   readonly #persistArchives: (archives: ContextArchiveEntity[]) => Promise<void>;
   readonly #onEvent: (event: { kind: "archived" | "recalled" | "rejected"; detail: string }) => void;
+  readonly #t: ServerCopyFn;
   /** 归档串行队列尾（评审 R-3：并发 archiveRange 的下标快照会互相踩踏） */
   #archiveChain: Promise<unknown> = Promise.resolve();
   /** 会话归档（含本轮新落库的；投影后 in-flight 数组与之一致） */
@@ -176,6 +183,7 @@ export class LiveContextHandle implements ContextHandle {
     this.#limits = { ...DEFAULT_ARCHIVE_LIMITS, ...options.limits };
     this.#persistArchives = options.persistArchives ?? (async () => {});
     this.#onEvent = options.onEvent ?? (() => {});
+    this.#t = options.t ?? defaultServerCopy;
     this.#archives = options.initialArchives ? [...options.initialArchives] : [];
   }
 
@@ -407,7 +415,7 @@ export class LiveContextHandle implements ContextHandle {
     if (matched.length === 0) {
       return Promise.resolve({
         total: 0,
-        hint: "没有匹配的归档。可用归档见 context_status 的 archives 列表（含 tags）。",
+        hint: this.#t("s.contextHandle.recallEmptyHint"),
         archives: [],
       });
     }

@@ -9,9 +9,13 @@
  *
  * 与 config-schema（配置中心命名空间校验）分层：本模块只管实体路由的
  * 创建/部分更新入参，schema 演进随 storage/interfaces.ts 实体走。
+ *
+ * i18n（Phase 3）：错误文案走 ServerCopyFn 目录；handler 传入按 Accept-Language
+ * 解析的取词器，未传时回退 zh-CN 默认目录（默认语言零行为变化）。
  */
 import path from "node:path";
 import type { ProviderKind, WorkspacePermission } from "../storage/interfaces.js";
+import { defaultServerCopy, type ServerCopyFn } from "../locale/index.js";
 
 export type BodyGuardResult<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -75,41 +79,49 @@ export function isPathUnderPrefix(resolved: string, prefix: string): boolean {
  */
 export function validateCreateWorkspaceBody(
   body: unknown,
-  env: Record<string, string | undefined> = process.env
+  env: Record<string, string | undefined> = process.env,
+  t?: ServerCopyFn
 ): BodyGuardResult<CreateWorkspaceInput> {
-  if (!isPlainObject(body)) return { ok: false, error: "body 必须是 JSON 对象" };
-  if (!nonEmptyString(body.name)) return { ok: false, error: "name 必须是非空字符串" };
-  if (body.name.trim().length > 200) return { ok: false, error: "name 长度不能超过 200" };
-  if (!nonEmptyString(body.rootPath)) return { ok: false, error: "rootPath 必须是非空字符串" };
+  const copy = t ?? defaultServerCopy;
+  if (!isPlainObject(body)) return { ok: false, error: copy("s.httpBodyGuards.bodyObject") };
+  if (!nonEmptyString(body.name)) return { ok: false, error: copy("s.httpBodyGuards.nameRequired") };
+  if (body.name.trim().length > 200) return { ok: false, error: copy("s.httpBodyGuards.nameTooLong") };
+  if (!nonEmptyString(body.rootPath)) return { ok: false, error: copy("s.httpBodyGuards.rootPathRequired") };
   const rawRoot = body.rootPath.trim();
   if (!path.isAbsolute(rawRoot)) {
-    return { ok: false, error: `rootPath 必须是绝对路径（收到「${rawRoot}」）` };
+    return { ok: false, error: copy("s.httpBodyGuards.rootPathAbsolute", { raw: rawRoot }) };
   }
   const resolvedRoot = path.resolve(rawRoot);
   const roots = parseWorkspaceRoots(env.VUAGENT_WORKSPACE_ROOTS);
   if (roots.length > 0 && !roots.some((p) => isPathUnderPrefix(resolvedRoot, p))) {
     return {
       ok: false,
-      error: `rootPath「${resolvedRoot}」不在 VUAGENT_WORKSPACE_ROOTS 白名单内（允许前缀：${roots.join("、")}）`,
+      error: copy("s.httpBodyGuards.rootPathNotWhitelisted", {
+        root: resolvedRoot,
+        prefixes: roots.join("、"),
+      }),
     };
   }
   if (body.permission !== undefined) {
     if (typeof body.permission !== "string" || !WORKSPACE_PERMISSIONS.has(body.permission)) {
       return {
         ok: false,
-        error: `permission 只支持 ${[...WORKSPACE_PERMISSIONS].join(" / ")}（收到「${String(body.permission)}」）`,
+        error: copy("s.httpBodyGuards.permissionUnsupported", {
+          allowed: [...WORKSPACE_PERMISSIONS].join(" / "),
+          received: String(body.permission),
+        }),
       };
     }
   }
   let ignorePatterns: string[] | undefined;
   if (body.ignorePatterns !== undefined) {
     if (!Array.isArray(body.ignorePatterns) || body.ignorePatterns.some((p) => typeof p !== "string")) {
-      return { ok: false, error: "ignorePatterns 必须是字符串数组" };
+      return { ok: false, error: copy("s.httpBodyGuards.ignorePatternsInvalid") };
     }
     ignorePatterns = body.ignorePatterns as string[];
   }
   if (body.systemInstruction !== undefined && typeof body.systemInstruction !== "string") {
-    return { ok: false, error: "systemInstruction 必须是字符串" };
+    return { ok: false, error: copy("s.httpBodyGuards.systemInstructionInvalid") };
   }
   return {
     ok: true,
@@ -135,26 +147,34 @@ export interface CreateSessionInput {
   systemContext?: string;
 }
 
-export function validateCreateSessionBody(body: unknown): BodyGuardResult<CreateSessionInput> {
-  if (!isPlainObject(body)) return { ok: false, error: "body 必须是 JSON 对象" };
-  if (!nonEmptyString(body.workspaceId)) return { ok: false, error: "workspaceId 必须是非空字符串" };
+export function validateCreateSessionBody(
+  body: unknown,
+  t?: ServerCopyFn
+): BodyGuardResult<CreateSessionInput> {
+  const copy = t ?? defaultServerCopy;
+  if (!isPlainObject(body)) return { ok: false, error: copy("s.httpBodyGuards.bodyObject") };
+  if (!nonEmptyString(body.workspaceId))
+    return { ok: false, error: copy("s.httpBodyGuards.workspaceIdRequired") };
   if (body.title !== undefined) {
-    if (typeof body.title !== "string") return { ok: false, error: "title 必须是字符串" };
-    if (body.title.length > 200) return { ok: false, error: "title 长度不能超过 200" };
+    if (typeof body.title !== "string") return { ok: false, error: copy("s.httpBodyGuards.titleMustBeString") };
+    if (body.title.length > 200) return { ok: false, error: copy("s.httpBodyGuards.titleTooLong") };
   }
   if (body.activeModelProfileId !== undefined && !nonEmptyString(body.activeModelProfileId)) {
-    return { ok: false, error: "activeModelProfileId 出现时必须是非空字符串" };
+    return { ok: false, error: copy("s.httpBodyGuards.activeModelProfileIdRequired") };
   }
   if (body.permission !== undefined) {
     if (typeof body.permission !== "string" || !SESSION_PERMISSIONS.has(body.permission)) {
       return {
         ok: false,
-        error: `permission 只支持 ${[...SESSION_PERMISSIONS].join(" / ")}（收到「${String(body.permission)}」）`,
+        error: copy("s.httpBodyGuards.permissionUnsupported", {
+          allowed: [...SESSION_PERMISSIONS].join(" / "),
+          received: String(body.permission),
+        }),
       };
     }
   }
   if (body.systemContext !== undefined && typeof body.systemContext !== "string") {
-    return { ok: false, error: "systemContext 必须是字符串" };
+    return { ok: false, error: copy("s.httpBodyGuards.systemContextInvalid") };
   }
   return {
     ok: true,
@@ -184,34 +204,41 @@ export interface UpdateSessionInput {
  * createdAt 等）一律丢弃——会话正文与归属是服务端属主数据，客户端只能改元数据。
  * presence 语义：字段出现即校验（与 pickModelPatch 的「显式传了就必须合法」同规）。
  */
-export function validateUpdateSessionBody(body: unknown): BodyGuardResult<UpdateSessionInput> {
-  if (!isPlainObject(body)) return { ok: false, error: "body 必须是 JSON 对象" };
+export function validateUpdateSessionBody(
+  body: unknown,
+  t?: ServerCopyFn
+): BodyGuardResult<UpdateSessionInput> {
+  const copy = t ?? defaultServerCopy;
+  if (!isPlainObject(body)) return { ok: false, error: copy("s.httpBodyGuards.bodyObject") };
   const out: UpdateSessionInput = {};
   if ("title" in body) {
-    if (!nonEmptyString(body.title)) return { ok: false, error: "title 出现时必须是非空字符串" };
-    if (body.title.length > 200) return { ok: false, error: "title 长度不能超过 200" };
+    if (!nonEmptyString(body.title)) return { ok: false, error: copy("s.httpBodyGuards.titleRequiredWhenPresent") };
+    if (body.title.length > 200) return { ok: false, error: copy("s.httpBodyGuards.titleTooLong") };
     out.title = body.title.trim();
   }
   if ("status" in body) {
     if (typeof body.status !== "string" || !SESSION_STATUSES.has(body.status)) {
       return {
         ok: false,
-        error: `status 只支持 ${[...SESSION_STATUSES].join(" / ")}（收到「${String(body.status)}」）`,
+        error: copy("s.httpBodyGuards.statusUnsupported", {
+          allowed: [...SESSION_STATUSES].join(" / "),
+          received: String(body.status),
+        }),
       };
     }
     out.status = body.status;
   }
   if ("pinned" in body) {
-    if (typeof body.pinned !== "boolean") return { ok: false, error: "pinned 必须是布尔值" };
+    if (typeof body.pinned !== "boolean") return { ok: false, error: copy("s.httpBodyGuards.pinnedBoolean") };
     out.pinned = body.pinned;
   }
   if ("archived" in body) {
-    if (typeof body.archived !== "boolean") return { ok: false, error: "archived 必须是布尔值" };
+    if (typeof body.archived !== "boolean") return { ok: false, error: copy("s.httpBodyGuards.archivedBoolean") };
     out.archived = body.archived;
   }
   if ("activeModelProfileId" in body) {
     if (!nonEmptyString(body.activeModelProfileId)) {
-      return { ok: false, error: "activeModelProfileId 出现时必须是非空字符串" };
+      return { ok: false, error: copy("s.httpBodyGuards.activeModelProfileIdRequired") };
     }
     out.activeModelProfileId = body.activeModelProfileId;
   }
@@ -219,13 +246,16 @@ export function validateUpdateSessionBody(body: unknown): BodyGuardResult<Update
     if (typeof body.permission !== "string" || !SESSION_PERMISSIONS.has(body.permission)) {
       return {
         ok: false,
-        error: `permission 只支持 ${[...SESSION_PERMISSIONS].join(" / ")}（收到「${String(body.permission)}」）`,
+        error: copy("s.httpBodyGuards.permissionUnsupported", {
+          allowed: [...SESSION_PERMISSIONS].join(" / "),
+          received: String(body.permission),
+        }),
       };
     }
     out.permission = body.permission;
   }
   if ("systemContext" in body) {
-    if (typeof body.systemContext !== "string") return { ok: false, error: "systemContext 必须是字符串" };
+    if (typeof body.systemContext !== "string") return { ok: false, error: copy("s.httpBodyGuards.systemContextInvalid") };
     out.systemContext = body.systemContext;
   }
   return { ok: true, value: out };
@@ -256,47 +286,49 @@ export interface CreateModelProfileInput {
  */
 export function validateCreateModelProfileBody(
   body: unknown,
-  isProviderKind: (v: unknown) => boolean
+  isProviderKind: (v: unknown) => boolean,
+  t?: ServerCopyFn
 ): BodyGuardResult<CreateModelProfileInput> {
-  if (!isPlainObject(body)) return { ok: false, error: "body 必须是 JSON 对象" };
-  if (!nonEmptyString(body.name)) return { ok: false, error: "name 必须是非空字符串" };
-  if (body.name.trim().length > 200) return { ok: false, error: "name 长度不能超过 200" };
-  if (!nonEmptyString(body.model)) return { ok: false, error: "model 必须是非空字符串" };
-  if (!nonEmptyString(body.provider)) return { ok: false, error: "provider 必须是非空字符串" };
+  const copy = t ?? defaultServerCopy;
+  if (!isPlainObject(body)) return { ok: false, error: copy("s.httpBodyGuards.bodyObject") };
+  if (!nonEmptyString(body.name)) return { ok: false, error: copy("s.httpBodyGuards.nameRequired") };
+  if (body.name.trim().length > 200) return { ok: false, error: copy("s.httpBodyGuards.nameTooLong") };
+  if (!nonEmptyString(body.model)) return { ok: false, error: copy("s.httpBodyGuards.modelRequired") };
+  if (!nonEmptyString(body.provider)) return { ok: false, error: copy("s.httpBodyGuards.providerRequired") };
   if (!isProviderKind(body.provider)) {
-    return { ok: false, error: `未知的 provider 类型「${String(body.provider)}」` };
+    return { ok: false, error: copy("s.httpBodyGuards.providerTypeUnknown", { type: String(body.provider) }) };
   }
   let baseUrl: string | undefined;
   if (body.baseUrl !== undefined && body.baseUrl !== "") {
     if (typeof body.baseUrl !== "string" || !isHttpUrl(body.baseUrl)) {
-      return { ok: false, error: "baseUrl 必须是合法的 http(s) 地址" };
+      return { ok: false, error: copy("s.httpBodyGuards.baseUrlInvalid") };
     }
     baseUrl = body.baseUrl.trim();
   }
   if (body.apiKey !== undefined && typeof body.apiKey !== "string") {
-    return { ok: false, error: "apiKey 必须是字符串" };
+    return { ok: false, error: copy("s.httpBodyGuards.apiKeyInvalid") };
   }
   if (body.contextWindow !== undefined) {
     if (typeof body.contextWindow !== "number" || !Number.isFinite(body.contextWindow) || body.contextWindow <= 0) {
-      return { ok: false, error: "contextWindow 必须是正数" };
+      return { ok: false, error: copy("s.httpBodyGuards.contextWindowPositive") };
     }
   }
   if (body.capabilities !== undefined && !isPlainObject(body.capabilities)) {
-    return { ok: false, error: "capabilities 必须是对象" };
+    return { ok: false, error: copy("s.httpBodyGuards.capabilitiesObject") };
   }
   if (body.parameters !== undefined && !isPlainObject(body.parameters)) {
-    return { ok: false, error: "parameters 必须是对象" };
+    return { ok: false, error: copy("s.httpBodyGuards.parametersObject") };
   }
   if (body.temperature !== undefined) {
     if (typeof body.temperature !== "number" || !Number.isFinite(body.temperature)) {
-      return { ok: false, error: "temperature 必须是数字" };
+      return { ok: false, error: copy("s.httpBodyGuards.temperatureNumber") };
     }
   }
   if (body.isDefault !== undefined && typeof body.isDefault !== "boolean") {
-    return { ok: false, error: "isDefault 必须是布尔值" };
+    return { ok: false, error: copy("s.httpBodyGuards.isDefaultBoolean") };
   }
   if (body.providerId !== undefined && !nonEmptyString(body.providerId)) {
-    return { ok: false, error: "providerId 出现时必须是非空字符串" };
+    return { ok: false, error: copy("s.httpBodyGuards.providerIdRequired") };
   }
   return {
     ok: true,

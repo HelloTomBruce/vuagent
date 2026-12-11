@@ -12,6 +12,7 @@
  */
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { defaultServerCopy, type ServerCopyFn } from "../locale/index.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -27,16 +28,24 @@ export interface PickerCommand {
   cmd: string;
   args: string[];
   /** 给日志与错误提示用的人类可读名 */
-  label: string;
 }
 
-/** 各平台的原生选择器命令（null = 该平台不支持） */
-export function pickerCommand(platform: NodeJS.Platform = process.platform): PickerCommand | null {
+/**
+ * 各平台的原生选择器命令（null = 该平台不支持）。
+ * 对话框提示/标题是用户可见文案，按 t 取词（缺省 zh-CN，保持原行为）。
+ */
+export function pickerCommand(
+  platform: NodeJS.Platform = process.platform,
+  t?: ServerCopyFn
+): PickerCommand | null {
+  const copy = t ?? defaultServerCopy;
+  const dialogTitle = copy("s.nativePicker.dialogTitle");
+  // shell/AppleScript 双引号上下文转义（防御：目录文案来自 locale 目录，译文含 " 或 \ 会静默弄坏弹框）
+  const safeTitle = dialogTitle.replace(/[\\"]/g, "\\$&");
   if (platform === "darwin") {
     return {
       cmd: "osascript",
-      args: ["-e", 'POSIX path of (choose folder with prompt "请选择一个本地项目文件夹作为工作区")'],
-      label: "macOS 原生文件夹选择框",
+      args: ["-e", `POSIX path of (choose folder with prompt "${safeTitle}")`],
     };
   }
   if (platform === "win32") {
@@ -47,13 +56,11 @@ export function pickerCommand(platform: NodeJS.Platform = process.platform): Pic
         "-Command",
         "Add-Type -AssemblyName System.windows.forms; $f = New-Object System.Windows.Forms.FolderBrowserDialog; if ($f.ShowDialog() -eq 'OK') { $f.SelectedPath }",
       ],
-      label: "Windows 文件夹浏览框",
     };
   }
   return {
     cmd: "zenity",
-    args: ["--file-selection", "--directory", "--title=请选择一个本地项目文件夹作为工作区"],
-    label: "zenity 文件夹选择框",
+    args: ["--file-selection", "--directory", `--title=${safeTitle}`],
   };
 }
 
@@ -73,7 +80,9 @@ export function classifyStdout(stdout: string): PickerOutcome {
 export function classifyFailure(
   platform: NodeJS.Platform,
   info: { code?: number | string; stderr?: string; message?: string; killed?: boolean; signal?: string; },
+  t?: ServerCopyFn
 ): PickerOutcome {
+  const copy = t ?? defaultServerCopy;
   const stderr = `${info.stderr ?? ""}\n${info.message ?? ""}`;
   const cancelled =
     /-128\b/.test(stderr) || /用户已取消/.test(stderr) || /user cancel(?:l)?ed/i.test(stderr);
@@ -87,14 +96,14 @@ export function classifyFailure(
   const missingCmd =
     info.code === "ENOENT" || /ENOENT|not found|不是内部或外部命令|command not found/i.test(stderr);
   if (missingCmd) {
-    const cmd = pickerCommand(platform)?.cmd ?? "选择器";
+    const cmd = pickerCommand(platform)?.cmd ?? copy("s.nativePicker.pickerName");
     const hint =
       platform === "linux"
-        ? "缺少 zenity：Debian/Ubuntu 执行 `sudo apt install zenity`，Fedora 执行 `sudo dnf install zenity`。装好后重试，或直接手动输入绝对路径。"
+        ? copy("s.nativePicker.zenityMissingHint")
         : platform === "darwin"
-          ? "确认服务是从有图形界面的终端启动的（SSH / 无窗口环境无法弹框）；也可手动输入绝对路径。"
-          : "确认服务在交互式桌面会话中运行；也可手动输入绝对路径。";
-    return { status: "unavailable", reason: `找不到 ${cmd}`, hint };
+          ? copy("s.nativePicker.guiUnavailableHint")
+          : copy("s.nativePicker.desktopUnavailableHint");
+    return { status: "unavailable", reason: copy("s.nativePicker.notFoundReason", { cmd }), hint };
   }
 
   // execFile 超时的真实形态：killed=true + signal 被置位，stderr 为空，message 只有
@@ -105,8 +114,8 @@ export function classifyFailure(
   if (timedOut) {
     return {
       status: "unavailable",
-      reason: "选择框等待超时（10 分钟未选择）",
-      hint: "重新点击「新建工作区」重试，或直接手动输入绝对路径。",
+      reason: copy("s.nativePicker.timeoutReason"),
+      hint: copy("s.nativePicker.timeoutHint"),
     };
   }
 
@@ -117,8 +126,8 @@ export function classifyFailure(
     .pop();
   return {
     status: "unavailable",
-    reason: firstLine ? firstLine.slice(0, 200) : "系统文件夹选择器调用失败",
-    hint: "可重试；持续失败时请手动输入绝对路径。",
+    reason: firstLine ? firstLine.slice(0, 200) : copy("s.nativePicker.spawnFailReason"),
+    hint: copy("s.nativePicker.failHint"),
   };
 }
 
@@ -141,11 +150,16 @@ const defaultRunner: PickerRunner = async (cmd, args) => {
 export async function pickNativeDirectory(options?: {
   platform?: NodeJS.Platform;
   run?: PickerRunner;
+  /** 请求语言取词器（i18n Phase 3）：reason/hint 与对话框标题据此取词；缺省 zh-CN */
+  t?: ServerCopyFn;
 }): Promise<PickerOutcome> {
   const platform = options?.platform ?? process.platform;
-  const command = pickerCommand(platform);
+  const command = pickerCommand(platform, options?.t);
   if (!command) {
-    return { status: "unavailable", reason: `平台 ${platform} 不支持原生选择框` };
+    return {
+      status: "unavailable",
+      reason: (options?.t ?? defaultServerCopy)("s.nativePicker.unsupportedPlatform", { platform }),
+    };
   }
   const run = options?.run ?? defaultRunner;
   try {
@@ -153,6 +167,6 @@ export async function pickNativeDirectory(options?: {
     return classifyStdout(stdout);
   } catch (err) {
     const e = err as { code?: number | string; stderr?: string; message?: string; killed?: boolean; signal?: string };
-    return classifyFailure(platform, e);
+    return classifyFailure(platform, e, options?.t);
   }
 }

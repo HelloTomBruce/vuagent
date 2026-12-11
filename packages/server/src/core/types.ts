@@ -3,6 +3,7 @@ import type { WorkspaceEntity, ModelProfileEntity } from "../storage/interfaces.
 import type { ActionHub } from "./action-hub.js";
 import type { UIComponentInteraction } from "@vuagent/protocol";
 import type { ContextHandle } from "./context-handle.js";
+import type { ServerCopyFn } from "../locale/index.js";
 
 /**
  * Harness 标准事件流 (HarnessStreamEvent)
@@ -64,6 +65,11 @@ export interface ToolExecutionContext<T = Record<string, unknown>> {
    * tool_search 工具据此按需激活未暴露完整 schema 的延迟工具。
    */
   toolActivationHandle?: ToolActivationHandle;
+  /**
+   * 当前请求语言的取词器（i18n Phase 3，Accept-Language 解析结果，经 executor 透传）；
+   * 工具内用户可见 hint/error 文案据此取词。缺省回退 zh-CN 默认目录（零行为变化）。
+   */
+  t?: ServerCopyFn;
 }
 
 /**

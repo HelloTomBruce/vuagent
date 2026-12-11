@@ -3,6 +3,7 @@ import type { EffectivePermissionMode } from "./permissions.js";
 import type { WorkspacePermission } from "../storage/interfaces.js";
 import type { ToolConfigEntity } from "../storage/repositories/tool-config.repository.js";
 import { runGuards, type Guard, type GuardVerdict } from "./pipeline.js";
+import { defaultServerCopy, type ServerCopyFn } from "../locale/index.js";
 
 /**
  * 工具调用守卫链（自 tool-step-executor 的固定裁决序列提取为可组合切面）：
@@ -35,6 +36,8 @@ export interface ToolGuardContext {
   validateParams: (toolName: string, args: unknown) => { ok: boolean; error?: string };
   /** bash 超时全局封顶（tools.bashTimeoutCeilingMs） */
   bashTimeoutCeilingMs: number;
+  /** 请求语言取词器（i18n Phase 3，executor 从 deps 透传）；缺省回退 zh-CN 默认目录 */
+  t?: ServerCopyFn;
 }
 
 export interface ToolGuardState {
@@ -55,9 +58,10 @@ const disabledGuard: Guard<ToolGuardContext, ToolGuardState> = (ctx, state): Gua
     (ctx.toolCfg && ctx.toolCfg.enabled === false) ||
     ctx.turnDisabledNames?.has(ctx.call.name)
   ) {
+    const t = ctx.t ?? defaultServerCopy;
     const message = ctx.turnDisabledNames?.has(ctx.call.name) && !(ctx.toolCfg && ctx.toolCfg.enabled === false)
-      ? `工具 [${ctx.call.name}] 在当前轮次策略下已被禁用`
-      : `工具 [${ctx.call.name}] 已被禁用（设置 → 工具 页可重新启用）`;
+      ? t("s.toolGuards.disabledByTurnPolicy", { name: ctx.call.name })
+      : t("s.toolGuards.disabledGlobal", { name: ctx.call.name });
     state.isError = true;
     state.errorMessage = message;
     state.executionResult = { disabled: true, reason: message };
@@ -70,7 +74,7 @@ const disabledGuard: Guard<ToolGuardContext, ToolGuardState> = (ctx, state): Gua
 const workspaceReadOnlyGate: Guard<ToolGuardContext, ToolGuardState> = (ctx, state): GuardVerdict => {
   const writesWorkspace = ctx.toolDef?.writesWorkspace === true;
   if (writesWorkspace && ctx.workspacePermission === "read-only") {
-    const message = `[工作区权限限制] 当前工作区权限为只读 (read-only)，已拦截写操作工具 [${ctx.call.name}]`;
+    const message = (ctx.t ?? defaultServerCopy)("s.toolGuards.workspaceReadOnly", { name: ctx.call.name });
     state.isError = true;
     state.errorMessage = message;
     state.executionResult = { approved: false, reason: message };
@@ -83,7 +87,7 @@ const workspaceReadOnlyGate: Guard<ToolGuardContext, ToolGuardState> = (ctx, sta
 const readOnlyModeGate: Guard<ToolGuardContext, ToolGuardState> = (ctx, state): GuardVerdict => {
   const writesWorkspace = ctx.toolDef?.writesWorkspace === true;
   if (ctx.mode === "read-only" && writesWorkspace) {
-    const message = `[只读模式限制] 当前权限模式为只读 (read-only)，已拦截写操作工具 [${ctx.call.name}]`;
+    const message = (ctx.t ?? defaultServerCopy)("s.toolGuards.readOnlyMode", { name: ctx.call.name });
     state.isError = true;
     state.errorMessage = message;
     state.executionResult = { approved: false, reason: message };

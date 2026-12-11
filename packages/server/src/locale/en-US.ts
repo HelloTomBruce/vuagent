@@ -1,0 +1,298 @@
+import type { ServerCopyKey } from "./zh-CN.js";
+
+/**
+ * English (US) catalog — mirrors zh-CN.ts key-for-key.
+ * The Record<ServerCopyKey, string> annotation enforces key-set parity at
+ * compile time (missing/extra keys fail typecheck).
+ *
+ * Placeholders share zh-CN semantics: `{name}` tokens are substituted by the
+ * interpolator; absent params keep the raw token so missed wiring stays visible.
+ */
+export const serverEnUS: Record<ServerCopyKey, string> = {
+  // ---------- server.ts ----------
+  "s.server.protocolVersionMismatch":
+    "Protocol version mismatch: request sent {requested}, server supports {supported} (major version must match)",
+  "s.server.internalError": "Internal server error (see server logs for details)",
+  "s.server.payloadTooLarge1MB": "Request body too large (1 MB limit)",
+  "s.server.payloadTooLarge32MB": "Request body too large (32 MB limit): compress images or reduce attachments per turn",
+  "s.server.metricsUnauthorized": "Unauthorized: /metrics requires a Bearer token (VUAGENT_TOKEN)",
+  "s.server.healthProbeFailed": "Probe failed (see server logs for details)",
+  "s.server.approvalsBodyObject": "body must be a { enabled?, timeoutMs?, requiresApproval? } object",
+  "s.server.approvalsUnknownField": "Unknown field [{key}] (supported: {allowed})",
+  "s.server.approvalsFieldBoolean": "body.{key} must be a boolean",
+  "s.server.approvalsTimeoutRange": "body.timeoutMs must be a finite number ≥ 1000 (ms)",
+  "s.server.approvalsAtLeastOne": "body must include at least one of enabled/timeoutMs/requiresApproval",
+  "s.server.toolsBodyObject": "body must be a { enabled } object",
+  "s.server.toolsBodyOnlyEnabled": "body only accepts { enabled: boolean }",
+  "s.server.toolsEnabledBoolean": "body.enabled must be a boolean",
+  "s.server.skillDisabledByManifest":
+    "Skill [{name}] is disabled via SKILL.md disable-model-invocation and cannot be enabled here",
+  "s.server.mcpNotConfigured": "This server has no MCP config path enabled (mcpConfigPath was not provided)",
+  "s.server.mcpCreateBodyObject": "body must be an MCP Server config object",
+  "s.server.mcpUpdateBodyObject": "body must be an MCP Server update object",
+  "s.server.mcpUnknownField": "Unknown field [{key}]",
+  "s.server.modelOverrideUnknownProfile": 'Forbidden: modelOverride.id "{id}" is not a model profile registered on the server',
+  "s.server.modelNoImageSupport":
+    'Model "{name}" has not declared image input support: enable it under "Model settings → capabilities" and retry',
+  "s.server.claimSessionRunning":
+    "Session is already running; wait for the current turn to finish or stop it before sending (or pass preempt:true to take over)",
+  "s.server.claimPreemptTimeout": "Preempt timed out: the previous turn did not finish wrapping up in time; please retry later",
+  "s.server.patchUnsupported":
+    "patch (L3 incremental edit) is only available for collaborative components while a suspend is pending; use submit/cancel to finish the interaction",
+  "s.server.patchOwnedByOtherInstance":
+    "This pending turn is owned by another instance (instanceId={instanceId}); this replica cannot accept the patch. Retry routed to the owning instance",
+  "s.server.patchValuesInvalid": "Patch content failed validation; fix it and resubmit",
+  "s.server.submitValuesInvalid": "Submitted content failed validation; fix it and resubmit",
+  "s.server.actionPayloadMismatch":
+    "A different decision payload was already recorded for this actionId; submission rejected (possible retry overwrite)",
+  "s.server.actionDuplicateSubmit":
+    "This decision was already recorded (earlier orphan path); this is a duplicate submission and was not re-processed",
+  "s.server.decisionOwnedByOtherInstance":
+    "This pending turn is owned by another instance (instanceId={instanceId}); this replica cannot finalize it. Retry routed to the owning instance, or wait for its timeout",
+  "s.server.decisionRecordedAfterRestart":
+    "Decision recorded and approval card updated; its turn was interrupted by a process restart (honestly marked by recovery) and will not resume",
+  "s.server.decisionConcurrentDuplicate":
+    "Concurrent duplicate submission: this decision was already delivered and recorded by a concurrent request; returning idempotently",
+  "s.server.terminalSpawnFailed": "Terminal failed to start",
+  "s.server.terminalDataTooLong": "data must be a string of ≤ 8192 characters",
+  "s.server.terminalSizeInvalid": "cols/rows must be numbers",
+  "s.server.pickerBusy": "A folder picker dialog is already waiting; finish or cancel it first",
+  "s.server.compressSessionRunning": "Session is running; wait for the current turn to finish before compacting",
+  "s.server.compressNoHistory": "Session has no compactable history yet",
+  "s.server.contextItemNotFound": "Context block [{itemId}] does not exist",
+  "s.server.contextToolNotVisible": "Tool [{itemId}] is not in the currently visible set",
+  "s.server.historyItemNotFound": "History block [{itemId}] does not exist",
+  "s.server.contextItemUnsupported": "Context item [{itemId}] cannot be fetched by id",
+  "s.server.imagesMustBeArray": "images must be an array",
+  "s.server.imagesTooMany": "At most {max} images per turn",
+  "s.server.imageUnsupportedType": "Unsupported image type: {type} (supported: png/jpeg/webp/gif)",
+  "s.server.imageMissingData": 'Image "{name}" is missing base64 data',
+  "s.server.imageInvalidBase64": 'Image "{name}" has invalid base64 data',
+  "s.server.imageTooLarge": 'Image "{name}" exceeds the 5 MB limit',
+  "s.server.providerNameRequired": "Provider name cannot be empty",
+  "s.server.providerBaseUrlHttpOnly": "API base URL only supports the http(s) protocol",
+  "s.server.providerHasBoundModels":
+    "This provider still has {count} models bound; migrate them or pass an explicit cascade delete first",
+  "s.server.modelNameRequired": "Model name and model id cannot be empty",
+  "s.server.capabilityAccepted": "Endpoint accepts this capability parameter",
+  "s.server.capabilityAuthFailed": "Authentication failed ({status}); cannot determine capability: {text}",
+  "s.server.capabilityRejected": "Endpoint rejected this capability parameter (HTTP {status}): consider unchecking it. {text}",
+  "s.server.capabilityNotPointed": "HTTP {status}; the error did not point at the tested capability parameter; cannot determine: {text}",
+  "s.server.capabilityProbeHttp": "HTTP {status}: {text}",
+  "s.server.capabilityNoResponseBody": "no response body",
+  "s.server.capabilityProbeFailed": "Probe failed: {reason}",
+  "s.server.capabilityNoneSelected": "No probeable capability checked (output cap cannot be verified cheaply); no request sent",
+  "s.server.modelTestMissingModel":
+    "Missing model id: pick or fetch a model from the provider before testing the connection",
+
+  // ---------- security.ts ----------
+  "s.security.originForbidden":
+    'Forbidden: Origin "{origin}" is not whitelisted (same-origin loopback requests are allowed automatically). For local development use {allowed}; for remote access set VUAGENT_TOKEN to enable Bearer auth.',
+  "s.security.bearerUnauthorized":
+    "Unauthorized: missing or invalid Bearer token; send Authorization: Bearer <VUAGENT_TOKEN>",
+  "s.security.byoForbidden":
+    "Forbidden: the default security baseline forbids frontend-supplied providerConfig/baseUrl model overrides. " +
+    "To enable bring-your-own provider, start the server with VUAGENT_ALLOW_BYO_PROVIDER=1; " +
+    'or limit modelOverride to a server-registered profile (e.g. { "id": "prof-xxx" }), or use modelProfileId directly.',
+
+  // ---------- http-body-guards.ts ----------
+  "s.httpBodyGuards.bodyObject": "body must be a JSON object",
+  "s.httpBodyGuards.nameRequired": "name must be a non-empty string",
+  "s.httpBodyGuards.nameTooLong": "name must be at most 200 characters",
+  "s.httpBodyGuards.rootPathRequired": "rootPath must be a non-empty string",
+  "s.httpBodyGuards.rootPathAbsolute": "rootPath must be an absolute path (received: {raw})",
+  "s.httpBodyGuards.rootPathNotWhitelisted":
+    'rootPath "{root}" is not within the VUAGENT_WORKSPACE_ROOTS whitelist (allowed prefixes: {prefixes})',
+  "s.httpBodyGuards.permissionUnsupported": "permission only supports {allowed} (received: {received})",
+  "s.httpBodyGuards.ignorePatternsInvalid": "ignorePatterns must be an array of strings",
+  "s.httpBodyGuards.systemInstructionInvalid": "systemInstruction must be a string",
+  "s.httpBodyGuards.workspaceIdRequired": "workspaceId must be a non-empty string",
+  "s.httpBodyGuards.titleMustBeString": "title must be a string",
+  "s.httpBodyGuards.titleTooLong": "title must be at most 200 characters",
+  "s.httpBodyGuards.activeModelProfileIdRequired": "activeModelProfileId, when present, must be a non-empty string",
+  "s.httpBodyGuards.systemContextInvalid": "systemContext must be a string",
+  "s.httpBodyGuards.titleRequiredWhenPresent": "title, when present, must be a non-empty string",
+  "s.httpBodyGuards.statusUnsupported": "status only supports {allowed} (received: {received})",
+  "s.httpBodyGuards.pinnedBoolean": "pinned must be a boolean",
+  "s.httpBodyGuards.archivedBoolean": "archived must be a boolean",
+  "s.httpBodyGuards.modelRequired": "model must be a non-empty string",
+  "s.httpBodyGuards.providerRequired": "provider must be a non-empty string",
+  "s.httpBodyGuards.providerTypeUnknown": 'Unknown provider type "{type}"',
+  "s.httpBodyGuards.baseUrlInvalid": "baseUrl must be a valid http(s) URL",
+  "s.httpBodyGuards.apiKeyInvalid": "apiKey must be a string",
+  "s.httpBodyGuards.contextWindowPositive": "contextWindow must be a positive number",
+  "s.httpBodyGuards.capabilitiesObject": "capabilities must be an object",
+  "s.httpBodyGuards.parametersObject": "parameters must be an object",
+  "s.httpBodyGuards.temperatureNumber": "temperature must be a number",
+  "s.httpBodyGuards.isDefaultBoolean": "isDefault must be a boolean",
+  "s.httpBodyGuards.providerIdRequired": "providerId, when present, must be a non-empty string",
+
+  // ---------- config-resolver.ts ----------
+  "s.configResolver.bodyObject": "body must be a { key: value } object",
+  "s.configResolver.unknownKey": "Unknown config key [{key}] (namespace {namespace})",
+  "s.configResolver.envLocked": "Config key [{key}] is locked by environment variable {env} and cannot be changed here",
+  "s.configResolver.needBoolean": "Config key [{key}] must be a boolean",
+  "s.configResolver.needNumber": "Config key [{key}] must be a finite number",
+  "s.configResolver.needString": "Config key [{key}] must be a string",
+  "s.configResolver.needEnumOption": "Config key [{key}] must be one of the listed options",
+
+  // ---------- admission.ts ----------
+  "s.admission.concurrencyLimitReached":
+    "Global concurrent turn limit reached; wait for existing tasks to finish or raise the concurrency limit",
+  "s.admission.quotaExhausted":
+    "Quota exhausted (rolling-window total reached its cap); retry later or adjust the cost quota settings",
+
+  // ---------- rate-limit.ts ----------
+  "s.rateLimit.tooManyRequests": "Too many requests ({limit} per {seconds}s window); please retry later",
+
+  // ---------- tool-registry.ts ----------
+  "s.toolRegistry.paramsInvalid":
+    "Parameter validation failed: {detail}{suffix}. Fix the arguments and retry (do not invent parameters the tool does not support).",
+  "s.toolRegistry.paramsErrorCount": " ({count} issues in total; fix them all in one go)",
+
+  // ---------- tool-guards.ts ----------
+  "s.toolGuards.disabledByTurnPolicy": "Tool [{name}] is disabled by the current turn policy",
+  "s.toolGuards.disabledGlobal": "Tool [{name}] is disabled (re-enable it under Settings → Tools)",
+  "s.toolGuards.workspaceReadOnly": "[Workspace permission] This workspace is read-only; write tool [{name}] was blocked",
+  "s.toolGuards.readOnlyMode": "[Read-only mode] Current permission mode is read-only; write tool [{name}] was blocked",
+
+  // ---------- agent-loop.ts (SSE trajectory card titles) ----------
+  "s.agentLoop.userInputTitle": "User input",
+  "s.agentLoop.historyTrajLabel": "对话历史",
+  "s.agentLoop.modelFallbackTitle": "Model fallback: {from} → {to}",
+  "s.agentLoop.modelThinkingTitle": "Model thinking reply",
+  "s.agentLoop.deliverableAssertionBlocked": "Deliverable assertion failed (natural-stop intercepted)",
+
+  // ---------- tool-step-executor.ts (SSE card titles) ----------
+  "s.toolStep.approvalTitle": "Tool approval requested: {name}",
+  "s.toolStep.execTitle": "Tool execution: {name}",
+  "s.toolStep.terminalTitle": "Terminal execution: {name}",
+  "s.toolStep.terminalStatusLine": "$ [status: {status}]",
+
+  // ---------- context-handle.ts (context_recall tool result hint) ----------
+  "s.contextHandle.recallEmptyHint":
+    "No matching archives. Available archives are listed under context_status's archives list (with tags).",
+
+  // ---------- sse-response.ts (SSE error event) ----------
+  "s.sse.turnPreempted": "This session's execution was taken over by a newer request; this connection carries no event stream",
+
+  // ---------- native-picker.ts (native picker reason/hint, delivered via 503 response) ----------
+  "s.nativePicker.unsupportedPlatform": "Platform {platform} does not support a native folder picker",
+  "s.nativePicker.dialogTitle": "Choose a local project folder as workspace",
+  "s.nativePicker.pickerName": "picker",
+  "s.nativePicker.zenityMissingHint":
+    "zenity is missing: on Debian/Ubuntu run `sudo apt install zenity`; on Fedora run `sudo dnf install zenity`. Retry after installing, or enter an absolute path manually.",
+  "s.nativePicker.notFoundReason": "Cannot find {cmd}",
+  "s.nativePicker.guiUnavailableHint":
+    "Make sure the server was started from a GUI terminal (SSH / headless environments cannot show dialogs); or enter an absolute path manually.",
+  "s.nativePicker.desktopUnavailableHint":
+    "Make sure the server runs in an interactive desktop session; or enter an absolute path manually.",
+  "s.nativePicker.timeoutReason": "Picker timed out (no selection within 10 minutes)",
+  "s.nativePicker.timeoutHint": 'Click "New workspace" again to retry, or enter an absolute path manually.',
+  "s.nativePicker.spawnFailReason": "System folder picker failed to run",
+  "s.nativePicker.failHint": "Retryable; if it keeps failing, enter an absolute path manually.",
+
+  // ---------- tools/system/tool-search-tool.ts (tool result hint) ----------
+  "s.toolSearch.activationHint": "Pass query or names to activate the tools you need.",
+  "s.toolSearch.activatedHint": "Activated tools' full parameter schemas will be injected next step; you can call them now.",
+  "s.toolSearch.noActivationHint": "No tools were activated this time; check the tool names or try different keywords.",
+
+  // ---------- tools/web/search-tools.ts (tool result error) ----------
+  "s.webSearch.queryRequired": "query cannot be empty",
+  "s.config.execution.__title": "Execution",
+  "s.config.execution.__desc": "ReAct loop steps, timeouts, and context budget",
+  "s.config.execution.maxSteps.title": "Max steps per turn",
+  "s.config.execution.maxSteps.desc": "Cap on model-tool round-trips within a single turn; once reached, the run is force-finished (finishReason=truncated); 0 = no step limit (bounded by turn timeout / token budget / manual abort)",
+  "s.config.execution.approvalTimeoutMs.title": "Approval pending timeout (ms)",
+  "s.config.execution.approvalTimeoutMs.desc": "How long a pending HITL approval waits for a human decision before being auto-rejected",
+  "s.config.execution.contextBudgetRatio.title": "Context budget ratio",
+  "s.config.execution.contextBudgetRatio.desc": "Usable budget relative to the model's context window; sliding-window trimming kicks in once exceeded",
+  "s.config.execution.preserveRecentTurns.title": "Recent turns kept when trimming",
+  "s.config.execution.preserveRecentTurns.desc": "Number of most recent conversation turns always preserved during sliding-window trimming",
+  "s.config.execution.maxToolResultChars.title": "Historical tool result truncation length",
+  "s.config.execution.maxToolResultChars.desc": "Max characters kept per historical tool result when compaction trims early turns (default 2000)",
+  "s.config.execution.liveToolResultMaxChars.title": "Per-step live tool result cap",
+  "s.config.execution.liveToolResultMaxChars.desc": "Immediate head+tail pruning cap applied when a tool result first enters context in the current step (default 30000, can be raised to 100000; 0 = no pruning; earlier history is still narrowed to the historical tool result truncation length)",
+  "s.config.execution.contextManagementMode.title": "Context management mode",
+  "s.config.execution.contextManagementMode.desc": "hybrid = the model can observe and archive context on its own via tools like context_status, with the framework sliding window unchanged as fallback; model = fully model-driven (the framework only steps in on overflow); harness = framework rules only (context.* tools are hidden from the model)",
+  "s.config.execution.contextManagementMode.opt.hybrid": "hybrid (model-driven + framework fallback)",
+  "s.config.execution.contextManagementMode.opt.model": "model (model-driven only)",
+  "s.config.execution.contextManagementMode.opt.harness": "harness (framework rules only)",
+  "s.config.execution.contextHybridCompactRatio.title": "Hybrid mode compaction watermark",
+  "s.config.execution.contextHybridCompactRatio.desc": "Watermark that triggers the framework sliding window in hybrid mode (relative to the model window): raising it widens the model's self-archiving range so the sliding window does not trim early blocks the model intends to archive first. In harness mode the context budget ratio applies instead; in model mode the sliding window does not run (only provider overflow triggers self-healing)",
+  "s.config.execution.contextPressureWarnRatio.title": "Context pressure warning threshold",
+  "s.config.execution.contextPressureWarnRatio.desc": "Occupancy ratio relative to the model window; once exceeded, an archiving hint is injected into the model once (takes effect only in hybrid/model modes)",
+  "s.config.execution.contextPressureWarnCooldownSteps.title": "Pressure warning cooldown steps",
+  "s.config.execution.contextPressureWarnCooldownSteps.desc": "Minimum number of model-tool steps between two pressure warning injections (prevents repeat spam)",
+  "s.config.execution.contextArchiveMinFreedTokens.title": "Archive minimum freed tokens",
+  "s.config.execution.contextArchiveMinFreedTokens.desc": "Rejects an archive when the total context token reduction falls below this value (too small an archive is not worth invalidating the prefix cache)",
+  "s.config.execution.contextArchiveKeepRecentTurns.title": "Archive tail protected blocks",
+  "s.config.execution.contextArchiveKeepRecentTurns.desc": "The most recent N archivable blocks at the tail are protected from archiving (the current context is never collapsed)",
+  "s.config.execution.contextArchiveMaxOriginalBytes.title": "Archive original size cap",
+  "s.config.execution.contextArchiveMaxOriginalBytes.desc": "Byte cap on the serialized original content of a single archive; archives over the cap are rejected (prevents one archive from bloating the session document)",
+  "s.config.execution.turnTimeoutMs.title": "Turn execution timeout (ms)",
+  "s.config.execution.turnTimeoutMs.desc": "Watchdog cap for a whole turn: on timeout the turn aborts automatically while keeping completed progress, so a stalled stream cannot hang the turn forever. Request-level timeoutMs can override per request (still clamped); 0 = watchdog disabled (a companion for long-running tasks without a step limit, where stalled-stream hangs are at your own risk)",
+  "s.config.execution.maxConcurrentTurns.title": "Global concurrent turn limit",
+  "s.config.execution.maxConcurrentTurns.desc": "Cap on turns concurrently in running state: 0 = unlimited; new requests beyond the cap are rejected with 429 (changes take effect immediately while running)",
+  "s.config.execution.maxRunTokens.title": "Per-turn token budget cutoff",
+  "s.config.execution.maxRunTokens.desc": "When cumulative consumption in a turn (input+output on the billing meter, summed across steps) reaches the cap, the turn aborts automatically while keeping completed progress: 0 = unlimited; a runaway guard complementing the watchdog's wall-clock cap",
+  "s.config.execution.modelFallbackIds.title": "Fallback model profiles (ordered)",
+  "s.config.execution.modelFallbackIds.desc": "Comma-separated fallback profile ids tried in order when the primary profile fails before the stream starts (rate-limit / server / network errors); no transparent switch once the stream has started emitting text (honest retry boundary)",
+  "s.config.execution.parallelTools.title": "Parallel tool execution",
+  "s.config.execution.parallelTools.desc": "Within a step, tools with distinct names run in parallel (same-name tools stay mutually exclusive and serial); disabling falls back to the legacy behavior of strictly serial per-tool execution",
+  "s.config.execution.finishTaskMode.title": "Explicit terminal protocol (finish_task)",
+  "s.config.execution.finishTaskMode.desc": "enforced = the model must call finish_task and pass delivery assertions to declare completion; empty-run wrap-ups without substantive output are rejected and the model is nudged to continue (guardrail against empty runs); off = natural stop (the turn completes when the model stops calling tools; default, backward compatible)",
+  "s.config.execution.finishTaskMode.opt.off": "off (natural stop)",
+  "s.config.execution.finishTaskMode.opt.enforced": "enforced (explicit terminal + delivery assertions)",
+  "s.config.execution.promptCaching.title": "Prompt caching (Anthropic)",
+  "s.config.execution.promptCaching.desc": "auto = places cache_control breakpoints at the tail of system and at the last / second-to-last message boundaries in Anthropic requests (capped at 4 total, an Anthropic constraint); cache hits sharply cut input cost for repeated prefixes; off = no breakpoints injected, request shape stays identical to the legacy behavior",
+  "s.config.execution.promptCaching.opt.auto": "auto (automatic breakpoints)",
+  "s.config.execution.promptCaching.opt.off": "off (no injection)",
+  "s.config.security.__title": "Security",
+  "s.config.security.__desc": "Default permission mode and network boundaries; entries locked by environment variables cannot be changed here",
+  "s.config.security.defaultPermissionMode.title": "Default permission mode",
+  "s.config.security.defaultPermissionMode.desc": "Default permission mode for new sessions (can still be adjusted per session)",
+  "s.config.security.defaultPermissionMode.opt.review": "Strict approval (Review)",
+  "s.config.security.defaultPermissionMode.opt.auto": "Autonomous execution (Auto)",
+  "s.config.security.defaultPermissionMode.opt.read-only": "Read-only sandbox (Read-Only)",
+  "s.config.security.allowPrivateFetch.title": "Allow fetching private addresses",
+  "s.config.security.allowPrivateFetch.desc": "Lets web_fetch access intranet/localhost addresses (widens the SSRF surface; enable only for intranet debugging)",
+  "s.config.security.allowByoProvider.title": "Allow client-supplied provider config",
+  "s.config.security.allowByoProvider.desc": "Lets requests carry their own baseUrl/apiKey (SSRF surface; rejected by default)",
+  "s.config.tools.__title": "Tool policy",
+  "s.config.tools.__desc": "Global tool execution and deferred loading policy; enable/disable individual tools on the Tools page",
+  "s.config.tools.bashTimeoutCeilingMs.title": "Bash timeout ceiling (ms)",
+  "s.config.tools.bashTimeoutCeilingMs.desc": "Global ceiling for bash_run command timeouts: neither the model-requested value nor a per-tool timeoutMs override may exceed it (the executor timeout ceiling shares the same source)",
+  "s.config.tools.bashEnvPolicy.title": "Bash environment variable policy",
+  "s.config.tools.bashEnvPolicy.desc": "Environment for bash_run child processes: safe = safe allowlist (default; secret-like variables are always stripped); strict = minimal set; inherit = full inheritance of the server process environment (the model could read API keys and other secrets via printenv, at your own risk)",
+  "s.config.tools.bashEnvPolicy.opt.safe": "safe (allowlist)",
+  "s.config.tools.bashEnvPolicy.opt.strict": "strict (minimal set)",
+  "s.config.tools.bashEnvPolicy.opt.inherit": "inherit (full inheritance; use with caution)",
+  "s.config.tools.deferredLoadingMode.title": "Tool deferred loading mode",
+  "s.config.tools.deferredLoadingMode.desc": "Reduces schema token usage from a large set of rarely used UI/MCP tools: off = disabled (default; all schemas injected directly); auto = tools activate on demand via tool_search once visible tools exceed the threshold; always = on-demand loading is always enabled for deferrable tools",
+  "s.config.tools.deferredLoadingMode.opt.off": "off (disabled, inject all)",
+  "s.config.tools.deferredLoadingMode.opt.auto": "auto (load on demand past threshold)",
+  "s.config.tools.deferredLoadingMode.opt.always": "always (always load on demand)",
+  "s.config.tools.deferredToolThreshold.title": "Deferred loading tool threshold",
+  "s.config.tools.deferredToolThreshold.desc": "With deferredLoadingMode=auto, deferred loading triggers only when the number of visible tools after filtering exceeds this value (default 20)",
+  "s.config.prompt.__title": "Prompt",
+  "s.config.prompt.__desc": "System prompt assembly blocks and global custom instructions",
+  "s.config.prompt.customInstructions.title": "Global custom instructions",
+  "s.config.prompt.customInstructions.desc": "User instructions appended to the end of the system prompt (plain text; cannot override the built-in security and tool contract blocks)",
+  "s.config.prompt.includeEnvironmentBlock.title": "Include environment block",
+  "s.config.prompt.includeEnvironmentBlock.desc": "Injects runtime environment info such as OS / shell / timezone into the system prompt",
+  "s.config.prompt.includePermissionBlock.title": "Include permission block",
+  "s.config.prompt.includePermissionBlock.desc": "Explains to the model, inside the system prompt, the behavioral boundaries of the current permission mode",
+  "s.config.references.__title": "External knowledge sources",
+  "s.config.references.__desc": "Declarative knowledge sources: named local directories plus usage guidance; the description goes into the system prompt to guide when to retrieve, and retrieval reuses glob/grep/fs_read",
+  "s.config.references.declarations.title": "Knowledge source declarations (JSON)",
+  "s.config.references.declarations.desc": "A JSON array; each entry like {\"alias\":\"docs\",\"path\":\"../docs\",\"description\":\"when to use\"}. path accepts workspace-root-relative / absolute / ~-expanded paths and must be an existing directory; alias forbids spaces, slashes, and backticks; description states when to use it (goes into the system prompt); up to 32 entries. Entries with broken JSON or missing directories are skipped gracefully",
+  "s.config.finops.__title": "Cost quotas",
+  "s.config.finops.__desc": "Rolling-window token/cost quota admission; 0 = unlimited, everything off by default for backward compatibility",
+  "s.config.finops.windowTokenLimit.title": "Window token limit",
+  "s.config.finops.windowTokenLimit.desc": "Cumulative token cap for the whole tenant within the rolling window (locally, the single user is the global tenant); new requests are rejected with 429 once reached; 0 = unlimited",
+  "s.config.finops.windowUsdLimit.title": "Window cost limit (USD)",
+  "s.config.finops.windowUsdLimit.desc": "Cumulative cost cap within the rolling window (spend is only metered when the pricing table config/model-pricing.json has a match); 0 = unlimited",
+  "s.config.finops.windowMs.title": "Quota rolling window (ms)",
+  "s.config.finops.windowMs.desc": "Width of the rolling window over which quotas accumulate; defaults to 24 hours",
+};

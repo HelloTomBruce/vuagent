@@ -13,6 +13,7 @@ import type { ChatMessage } from "./context-compactor.js";
 import type { ContextHandle } from "./context-handle.js";
 import { pruneToolResult } from "./tool-result-pruner.js";
 import type { OpsReporter } from "./ops-reporter.js";
+import { defaultServerCopy, type ServerCopyFn } from "../locale/index.js";
 import {
   createToolGuardState,
   runToolGuards,
@@ -62,6 +63,8 @@ export interface ToolStepExecutorDeps {
   contextHandle?: ContextHandle;
   /** 当前轮的延迟工具激活句柄（启用 deferredLoading 时由 agent-loop 注入） */
   toolActivationHandle?: ToolActivationHandle;
+  /** 请求语言取词器（i18n Phase 3，agent-loop 按轮透传）；缺省回退 zh-CN 默认目录 */
+  t?: ServerCopyFn;
 }
 
 export interface ToolCallRecord {
@@ -308,8 +311,10 @@ export async function* executeToolCallStep(
       workspacePermission: workspace.permission,
       mode,
       parsedArgs,
-      validateParams: deps.toolRegistry.validateParams.bind(deps.toolRegistry),
+      validateParams: (name: string, args: unknown) =>
+        deps.toolRegistry.validateParams(name, args, deps.t),
       bashTimeoutCeilingMs,
+      t: deps.t,
     };
     const guardState = createToolGuardState();
     await runToolGuards(guardCtx, guardState);
@@ -328,7 +333,7 @@ export async function* executeToolCallStep(
         data: {
           actionId: call.id,
           toolName: call.name,
-          title: `申请执行工具: ${call.name}`,
+          title: (deps.t ?? defaultServerCopy)("s.toolStep.approvalTitle", { name: call.name }),
           command: `${call.name} ${JSON.stringify(parsedArgs, null, 2)}`,
           // 工具入参快照：供前端对特定工具渲染富审批 UI（组件内决策替代 JSON 预览），
           // 缺省时回退 command 文本
@@ -661,6 +666,7 @@ async function runSandboxExec(
     abortSignal: input.runSignal,
     contextHandle: deps.contextHandle,
     toolActivationHandle: deps.toolActivationHandle,
+    t: deps.t,
   };
 
   // TASK-101 续跑重放短路：豁免清单内工具 + (name, args) 与快照内调用一致
@@ -720,7 +726,7 @@ function finalizeAndEmit(
       at: Date.now(),
       lane: "tool",
       role: "tool",
-      title: `工具执行: ${call.name}`,
+      title: (deps.t ?? defaultServerCopy)("s.toolStep.execTitle", { name: call.name }),
       detail: JSON.stringify(parsedArgs),
       result: isError ? errorMessage : JSON.stringify(executionResult),
     });
@@ -759,9 +765,14 @@ function finalizeAndEmit(
       id: `term-${call.id}`,
       type: "terminal",
       data: {
-        title: `终端执行: ${call.name}`,
+        title: (deps.t ?? defaultServerCopy)("s.toolStep.terminalTitle", { name: call.name }),
         lines: [
-          { text: `$ [状态: ${isError ? "error" : "done"}]`, kind: "cmd" },
+          {
+            text: (deps.t ?? defaultServerCopy)("s.toolStep.terminalStatusLine", {
+              status: isError ? "error" : "done",
+            }),
+            kind: "cmd",
+          },
           {
             text:
               typeof executionResult === "string"

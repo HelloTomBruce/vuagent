@@ -1,5 +1,6 @@
 import { TOOL_SEARCH_TOOL_NAME, ToolSearchParamsSchema } from "@vuagent/protocol";
 import type { HarnessTool } from "../../core/types.js";
+import { defaultServerCopy } from "../../locale/index.js";
 
 export { TOOL_SEARCH_TOOL_NAME };
 
@@ -54,7 +55,7 @@ export function createToolSearchTool(): HarnessTool {
           alreadyActive: [],
           notFound: [],
           available: available.map((t) => ({ name: t.name, description: t.description })),
-          hint: "请传入 query 或 names 激活所需工具。",
+          hint: (ctx.t ?? defaultServerCopy)("s.toolSearch.activationHint"),
         };
       }
 
@@ -63,8 +64,8 @@ export function createToolSearchTool(): HarnessTool {
         ...result,
         hint:
           result.activated.length > 0
-            ? "已激活的工具完整参数 Schema 将在下一步自动注入，现在可以直接继续调用。"
-            : "本次没有新激活的工具；请确认工具名或更换关键词重试。",
+            ? (ctx.t ?? defaultServerCopy)("s.toolSearch.activatedHint")
+            : (ctx.t ?? defaultServerCopy)("s.toolSearch.noActivationHint"),
       };
     },
   };

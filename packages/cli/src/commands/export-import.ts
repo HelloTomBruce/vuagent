@@ -9,6 +9,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { openDb, readAllRows, writeRow, type KvRow } from "../lib/db.js";
+import { resolveCliCopy, type CliCopyFn } from "../locale/index.js";
 
 const SCHEMA_VERSION = 1;
 
@@ -20,9 +21,10 @@ export interface ExportFile {
   rows: KvRow[];
 }
 
-export async function runExport(paths: { dbPath: string; exportsDir: string }, options: { out?: string; json?: boolean }): Promise<number> {
+export async function runExport(paths: { dbPath: string; exportsDir: string }, options: { out?: string; json?: boolean }, t?: CliCopyFn): Promise<number> {
+  const copy = t ?? resolveCliCopy(process.env.VUAGENT_LANG);
   if (!fs.existsSync(paths.dbPath)) {
-    console.error(`✗ 库不存在：${paths.dbPath}（先 vuagent start 创建）`);
+    console.error(copy("c.export.errDbMissing", { path: paths.dbPath }));
     return 1;
   }
   fs.mkdirSync(paths.exportsDir, { recursive: true, mode: 0o700 });
@@ -51,8 +53,8 @@ export async function runExport(paths: { dbPath: string; exportsDir: string }, o
   if (options.json) {
     console.log(JSON.stringify({ ok: true, out, rows: rows.length, counts: file.counts }, null, 2));
   } else {
-    console.log(`✓ 导出完成：${out}`);
-    console.log(`  ${rows.length} 行 / ${byCollection.size} 个集合`);
+    console.log(copy("c.export.done", { out }));
+    console.log(copy("c.export.summary", { rows: rows.length, collections: byCollection.size }));
     for (const c of file.counts) console.log(`    ${c.collection}: ${c.rows}`);
   }
   return 0;
@@ -62,24 +64,26 @@ export async function runImport(
   paths: { dbPath: string },
   inputPath: string,
   options: { strategy?: "skip" | "overwrite"; json?: boolean },
+  t?: CliCopyFn,
 ): Promise<number> {
+  const copy = t ?? resolveCliCopy(process.env.VUAGENT_LANG);
   if (!fs.existsSync(paths.dbPath)) {
-    console.error(`✗ 库不存在：${paths.dbPath}（先 vuagent start 创建，或直接空目录起一次服务）`);
+    console.error(copy("c.import.errDbMissing", { path: paths.dbPath }));
     return 1;
   }
   let file: ExportFile;
   try {
     file = JSON.parse(fs.readFileSync(inputPath, "utf8")) as ExportFile;
   } catch (err) {
-    console.error(`✗ 读取/解析失败：${(err as Error).message}`);
+    console.error(copy("c.import.errParse", { message: (err as Error).message }));
     return 1;
   }
   if (file.schemaVersion !== SCHEMA_VERSION) {
-    console.error(`✗ schemaVersion 不兼容：文件 ${file.schemaVersion}，本 CLI 支持 ${SCHEMA_VERSION}（跨大版本请先升级 CLI）`);
+    console.error(copy("c.import.errSchemaVersion", { file: file.schemaVersion, supported: SCHEMA_VERSION }));
     return 1;
   }
   if (!Array.isArray(file.rows)) {
-    console.error("✗ 文件缺少 rows 数组");
+    console.error(copy("c.import.errNoRows"));
     return 1;
   }
 
@@ -118,9 +122,9 @@ export async function runImport(
     if (options.json) {
       console.log(JSON.stringify({ ok: true, strategy: verb.includes("REPLACE") ? "overwrite" : "skip", written, skipped, perCollection: [...perCollection.entries()].map(([collection, v]) => ({ collection, ...v })) }, null, 2));
     } else {
-      console.log(`✓ 导入完成（策略 ${verb.includes("REPLACE") ? "overwrite" : "skip"}）：写入 ${written}，跳过 ${skipped}`);
+      console.log(copy("c.import.done", { strategy: verb.includes("REPLACE") ? "overwrite" : "skip", written, skipped }));
       for (const [collection, v] of [...perCollection.entries()].sort()) {
-        console.log(`    ${collection}: 写 ${v.written} / 跳 ${v.skipped}`);
+        console.log(copy("c.import.perCollection", { collection, written: v.written, skipped: v.skipped }));
       }
     }
     return 0;
