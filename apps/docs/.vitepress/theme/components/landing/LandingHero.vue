@@ -1,11 +1,62 @@
 <script setup lang="ts">
 import { VaGridBackground, VaTextReveal, VaAgentPlan } from "@vuagent/ui";
 import { withBase } from "vitepress";
+import { useDocsLocale } from "../../composables/useDocsLocale";
+
+const COPY = {
+  zh: {
+    eyebrow: "Vue 生态 · Agent Ops 工具箱 · v0.3.0 已发布 npm",
+    titleMain: "给 Agent 一个真正的",
+    titleAccent: "运行时操作层",
+    tagline1: "执行计划、危险操作审批、表单采集、协作计划、工具调用链、上下文水位、后台任务收件箱——",
+    tagline2: "把埋在文本流里的 Agent 状态，变成用户看得见、管得住的界面。",
+    ctaStart: "快速接入 Vue 项目",
+    ctaComponents: "浏览 83 个组件",
+    metaComponents: "83 个运行时组件",
+    metaEvents: "18 种 SSE 契约事件",
+    demoAriaLabel: "文本流到组件流的转化演示",
+    streamHead: "agent 文本流",
+    streamCall: "▸ 调用 ops_scale_replicas",
+    streamSuspended: "▸ suspended · 等待审批",
+    morphLabel: "渲染分发器",
+    planTitle: "执行计划",
+    cardHead: "组件流 · 同一次调用",
+    stepCallTitle: "调用 ops_scale_replicas",
+    stepCallDetail: "order-service · 2 → 5 副本",
+    stepApproveTitle: "等待人工审批",
+    stepApproveDetail: "高风险写操作 · 安全引擎挂起",
+    stepProbeTitle: "探针就绪检查",
+  },
+  en: {
+    eyebrow: "Vue ecosystem · Agent Ops toolkit · v0.3.0 on npm",
+    titleMain: "Give your agent a real",
+    titleAccent: "runtime operations layer",
+    tagline1: "Execution plans, dangerous-op approvals, form collection, collaborative planning, tool-call chains, context watermarks, background-task inbox—",
+    tagline2: "Turn agent state buried in the text stream into an interface users can see and control.",
+    ctaStart: "Add to your Vue project",
+    ctaComponents: "Browse 83 components",
+    metaComponents: "83 runtime components",
+    metaEvents: "18 SSE contract events",
+    demoAriaLabel: "Demo: from a text stream to a component stream",
+    streamHead: "agent text stream",
+    streamCall: "▸ Call ops_scale_replicas",
+    streamSuspended: "▸ suspended · awaiting approval",
+    morphLabel: "render dispatcher",
+    cardHead: "component stream · same call",
+    planTitle: "Execution plan",
+    stepCallTitle: "Call ops_scale_replicas",
+    stepCallDetail: "order-service · 2 → 5 replicas",
+    stepApproveTitle: "Waiting for human approval",
+    stepApproveDetail: "High-risk write · suspended by the safety engine",
+    stepProbeTitle: "Probe readiness check",
+  },
+} as const;
+const { copy, localePath } = useDocsLocale();
 
 const planSteps = [
-  { id: "h1", title: "调用 ops_scale_replicas", detail: "order-service · 2 → 5 副本", status: "done", duration: 420 },
-  { id: "h2", title: "等待人工审批", detail: "高风险写操作 · 安全引擎挂起", status: "running", startedAt: Date.now() - 3_200 },
-  { id: "h3", title: "探针就绪检查", detail: "liveness / readiness 5/5", status: "pending" },
+  { id: "h1", title: copy.stepCallTitle, detail: copy.stepCallDetail, status: "done", duration: 420 },
+  { id: "h2", title: copy.stepApproveTitle, detail: copy.stepApproveDetail, status: "running", startedAt: Date.now() - 3_200 },
+  { id: "h3", title: copy.stepProbeTitle, detail: "liveness / readiness 5/5", status: "pending" },
 ];
 </script>
 
@@ -14,20 +65,20 @@ const planSteps = [
     <VaGridBackground class="lh-hero__bg" :size="46" :speed="1.6" direction="diagonal" :fade="55" />
     <div class="lh-hero__inner">
       <div class="lh-hero__copy">
-        <span class="lh-hero__eyebrow">Vue 生态 · Agent Ops 工具箱 · v0.3.0 已发布 npm</span>
+        <span class="lh-hero__eyebrow">{{ copy.eyebrow }}</span>
         <h1 class="lh-hero__title">
-          <VaTextReveal text="给 Agent 一个真正的" as="span" :stagger="40" />
+          <VaTextReveal :text="copy.titleMain" as="span" :stagger="40" />
           <span class="lh-hero__title-accent">
-            <VaTextReveal text="运行时操作层" as="span" :stagger="60" />
+            <VaTextReveal :text="copy.titleAccent" as="span" :stagger="60" />
           </span>
         </h1>
         <p class="lh-hero__tagline">
-          执行计划、危险操作审批、表单采集、协作计划、工具调用链、上下文水位、后台任务收件箱——<br />
-          把埋在文本流里的 Agent 状态，变成用户看得见、管得住的界面。
+          {{ copy.tagline1 }}<br />
+          {{ copy.tagline2 }}
         </p>
         <div class="lh-hero__ctas">
-          <a class="lh-btn lh-btn--primary" :href="withBase('/guide/getting-started')">快速接入 Vue 项目</a>
-          <a class="lh-btn" :href="withBase('/components/')">浏览 83 个组件</a>
+          <a class="lh-btn lh-btn--primary" :href="localePath('/guide/getting-started')">{{ copy.ctaStart }}</a>
+          <a class="lh-btn" :href="localePath('/components/')">{{ copy.ctaComponents }}</a>
           <a
             class="lh-btn lh-btn--ghost"
             href="https://github.com/HelloTomBruce/vuagent"
@@ -36,26 +87,26 @@ const planSteps = [
           >GitHub</a>
         </div>
         <div class="lh-hero__meta">
-          <span>83 个运行时组件</span><i /><span>18 种 SSE 契约事件</span><i /><span>v0.6.0 · MIT</span>
+          <span>{{ copy.metaComponents }}</span><i /><span>{{ copy.metaEvents }}</span><i /><span>v0.6.0 · MIT</span>
         </div>
       </div>
 
       <!-- 签名演示：文本流 → 卡片流（真组件） -->
-      <div class="lh-hero__demo" aria-label="文本流到组件流的转化演示">
+      <div class="lh-hero__demo" :aria-label="copy.demoAriaLabel">
         <div class="lh-hero__stream">
-          <div class="lh-hero__stream-head">agent 文本流</div>
-          <div class="lh-hero__stream-line">▸ 调用 ops_scale_replicas</div>
+          <div class="lh-hero__stream-head">{{ copy.streamHead }}</div>
+          <div class="lh-hero__stream-line">{{ copy.streamCall }}</div>
           <div class="lh-hero__stream-line">▸ service: order-service · replicas: 5</div>
-          <div class="lh-hero__stream-line lh-hero__stream-line--dim">▸ suspended · 等待审批<span class="lh-hero__cursor">▍</span></div>
+          <div class="lh-hero__stream-line lh-hero__stream-line--dim">{{ copy.streamSuspended }}<span class="lh-hero__cursor">▍</span></div>
         </div>
         <div class="lh-hero__morph">
           <span class="lh-hero__morph-line"></span>
-          <span class="lh-hero__morph-label">渲染分发器</span>
+          <span class="lh-hero__morph-label">{{ copy.morphLabel }}</span>
           <span class="lh-hero__morph-line"></span>
         </div>
         <div class="lh-hero__card">
-          <div class="lh-hero__card-head">组件流 · 同一次调用</div>
-          <VaAgentPlan :steps="(planSteps as any)" :editable="false" />
+          <div class="lh-hero__card-head">{{ copy.cardHead }}</div>
+          <VaAgentPlan :title="copy.planTitle" :steps="(planSteps as any)" :editable="false" />
         </div>
       </div>
     </div>

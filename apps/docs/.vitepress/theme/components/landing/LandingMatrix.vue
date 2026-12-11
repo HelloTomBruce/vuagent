@@ -2,19 +2,56 @@
 import { computed } from "vue";
 import { withBase } from "vitepress";
 import { components } from "../../../../../../meta/components.mjs";
+import { useDocsLocale, fmt } from "../../composables/useDocsLocale";
 
-/** meta 分类 → 统一中文命名 */
-const CATEGORY_CN: Record<string, string> = {
-  "Agent-Ops": "运维操作",
-  Chat: "对话",
-  "基础": "基础",
-  "动效": "动效",
-  "表单": "表单",
-  "反馈": "反馈",
-  "图表": "图表",
-  Screens: "页面骨架",
-  Blocks: "组合块",
-  Illustrations: "插画",
+const COPY = {
+  zh: {
+    secTitle: "{n} 个运行时组件，按能力分类",
+    secSub1: "与 npm 包、shadcn-vue registry 同源生成（meta 单一数据源），落地页不会出现过期组件清单。",
+    secSub2: "每类列出代表组件，全部明细进文档站对应分类页。",
+    viewAll: "查看全部 {n} 个 →",
+    categoryAgentOps: "运维操作",
+    categoryChat: "对话",
+    categoryBasic: "基础",
+    categoryEffects: "动效",
+    categoryForms: "表单",
+    categoryFeedback: "反馈",
+    categoryCharts: "图表",
+    categoryScreens: "页面骨架",
+    categoryBlocks: "组合块",
+    categoryIllustrations: "插画",
+  },
+  en: {
+    secTitle: "{n} runtime components, grouped by capability",
+    secSub1: "Generated from the same source as the npm package and the shadcn-vue registry (meta as the single data source) — the landing page never shows a stale component list.",
+    secSub2: "Each category lists representative components; full details live on the corresponding docs category page.",
+    viewAll: "View all {n} →",
+    categoryAgentOps: "Operations",
+    categoryChat: "Chat",
+    categoryBasic: "Basics",
+    categoryEffects: "Motion",
+    categoryForms: "Forms",
+    categoryFeedback: "Feedback",
+    categoryCharts: "Charts",
+    categoryScreens: "Screens",
+    categoryBlocks: "Blocks",
+    categoryIllustrations: "Illustrations",
+  },
+} as const;
+const { copy, localePath } = useDocsLocale();
+
+/** meta 分类 → 展示命名（随页面语言） */
+const CATEGORY_LABEL: Record<string, string> = {
+  "Agent-Ops": copy.categoryAgentOps,
+  Chat: copy.categoryChat,
+  "基础": copy.categoryBasic,
+  "动效": copy.categoryEffects,
+  "表单": copy.categoryForms,
+  "反馈": copy.categoryFeedback,
+  "图表": copy.categoryCharts,
+  Screens: copy.categoryScreens,
+  Blocks: copy.categoryBlocks,
+  Illustrations: copy.categoryIllustrations,
 };
 
 /** meta 分类 → 文档站分类页；未建页分类回退组件总览 */
@@ -39,10 +76,10 @@ const byCategory = computed(() => {
   }
   return [...map.entries()].map(([cat, list]) => ({
     cat,
-    cn: CATEGORY_CN[cat] ?? cat,
+    cn: CATEGORY_LABEL[cat] ?? cat,
     total: list.length,
     reps: list.slice(0, REPRESENTATIVE_COUNT),
-    link: withBase(CATEGORY_PAGE[cat] ?? "/components/"),
+    link: localePath(CATEGORY_PAGE[cat] ?? "/components/"),
   }));
 });
 
@@ -52,10 +89,10 @@ const total = components.length;
 <template>
   <section class="lh-matrix">
     <div class="lh-matrix__inner">
-      <h2 class="lh-sec-title">{{ total }} 个运行时组件，按能力分类</h2>
+      <h2 class="lh-sec-title">{{ fmt(copy.secTitle, { n: total }) }}</h2>
       <p class="lh-sec-sub">
-        与 npm 包、shadcn-vue registry 同源生成（meta 单一数据源），落地页不会出现过期组件清单。
-        每类列出代表组件，全部明细进文档站对应分类页。
+        {{ copy.secSub1 }}
+        {{ copy.secSub2 }}
       </p>
       <div class="lh-matrix__grid">
         <div v-for="cat in byCategory" :key="cat.cat" class="lh-matrix__card">
@@ -66,7 +103,7 @@ const total = components.length;
           <div class="lh-matrix__chips">
             <span v-for="c in cat.reps" :key="c.slug" class="lh-matrix__chip" :title="c.desc">{{ c.title }}</span>
           </div>
-          <a class="lh-matrix__more" :href="cat.link">查看全部 {{ cat.total }} 个 →</a>
+          <a class="lh-matrix__more" :href="cat.link">{{ fmt(copy.viewAll, { n: cat.total }) }}</a>
         </div>
       </div>
     </div>

@@ -9,7 +9,7 @@
     "@vuagent/file-tree",
     "@vuagent/locale"
   ],
-  "docs": "- `tiers` (PricingTier[]，默认 -)：PricingPlans：套餐档\n- `@choose` (-，默认 -)：PricingPlans：选择套餐\n- `files / v-model:selected` (WorkspaceFile[] / string，默认 - / 首个)：Workspace：文件与选中\n- `#default（作用域 file）` (-，默认 -)：Workspace：预览区内容",
+  "docs": "- `tiers` (PricingTier[]，默认 -)：PricingPlans：套餐档\n- `@choose` (-，默认 -)：PricingPlans：选择套餐\n- `files / v-model:selected` (WorkspaceFile[] / string，默认 - / 首个)：Workspace：文件与选中\n- `#default (scoped: file)` (-，默认 -)：Workspace：预览区内容",
   "files": [
     {
       "path": "components/ui/workspace-blocks/VaAIWorkspace.vue",

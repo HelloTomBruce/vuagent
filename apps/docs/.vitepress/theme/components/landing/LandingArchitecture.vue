@@ -1,21 +1,47 @@
 <script setup lang="ts">
+import { useDocsLocale } from "../../composables/useDocsLocale";
+
+const COPY = {
+  zh: {
+    secTitle: "三包一条链路",
+    secSub: "链路上的每一个字段都出自 protocol——三端永远对着同一份 Schema 说话，杜绝双事实来源漂移。",
+    pkg1Title: "契约层",
+    pkg1Desc: "TypeBox Schema 单一事实来源：18 种 SSE 事件流、工具入参契约、组件生命周期——一份 Schema 同时充当模型参数、前端 Props 与运行时校验。",
+    pkg2Title: "执行层",
+    pkg2Desc: "自研 Agent Harness：ReAct 循环、权限交集 + deny-wins 审批、执行与 HTTP 连接解耦（断线重连/多端订阅）、会话检查点与崩溃自愈。",
+    pkg3Title: "界面层",
+    pkg3Desc: "83 个强类型运行时组件 + 渲染分发器：SSE 事件流收敛为「文本 + 组件」混排流，npm 整包与 shadcn-vue 单文件拷贝双通道分发。",
+  },
+  en: {
+    secTitle: "Three packages, one pipeline",
+    secSub: "Every field on the pipeline comes from protocol — all three ends speak against the same schema, so there is no second source of truth to drift.",
+    pkg1Title: "Contract layer",
+    pkg1Desc: "TypeBox schemas as the single source of truth: 18 SSE event types, tool input contracts, and component lifecycles — one schema serves as model parameters, frontend props, and runtime validation.",
+    pkg2Title: "Execution layer",
+    pkg2Desc: "A purpose-built agent harness: ReAct loop, permission-intersection + deny-wins approvals, execution decoupled from the HTTP connection (reconnect / multi-client subscription), session checkpoints, and crash recovery.",
+    pkg3Title: "Interface layer",
+    pkg3Desc: "83 strongly-typed runtime components plus a render dispatcher that folds the SSE event stream into a mixed text-and-component flow — distributed as an npm package or as shadcn-vue single-file copies.",
+  },
+} as const;
+const copy = useDocsLocale().copy(COPY);
+
 const packages = [
   {
     pkg: "@vuagent/protocol",
-    title: "契约层",
-    desc: "TypeBox Schema 单一事实来源：18 种 SSE 事件流、工具入参契约、组件生命周期——一份 Schema 同时充当模型参数、前端 Props 与运行时校验。",
+    title: copy.pkg1Title,
+    desc: copy.pkg1Desc,
     tag: "TypeBox",
   },
   {
     pkg: "@vuagent/server",
-    title: "执行层",
-    desc: "自研 Agent Harness：ReAct 循环、权限交集 + deny-wins 审批、执行与 HTTP 连接解耦（断线重连/多端订阅）、会话检查点与崩溃自愈。",
+    title: copy.pkg2Title,
+    desc: copy.pkg2Desc,
     tag: "Hono",
   },
   {
     pkg: "@vuagent/ui",
-    title: "界面层",
-    desc: "83 个强类型运行时组件 + 渲染分发器：SSE 事件流收敛为「文本 + 组件」混排流，npm 整包与 shadcn-vue 单文件拷贝双通道分发。",
+    title: copy.pkg3Title,
+    desc: copy.pkg3Desc,
     tag: "Vue 3.5",
   },
 ];
@@ -24,8 +50,8 @@ const packages = [
 <template>
   <section class="lh-arch">
     <div class="lh-arch__inner">
-      <h2 class="lh-sec-title">三包一条链路</h2>
-      <p class="lh-sec-sub">链路上的每一个字段都出自 protocol——三端永远对着同一份 Schema 说话，杜绝双事实来源漂移。</p>
+      <h2 class="lh-sec-title">{{ copy.secTitle }}</h2>
+      <p class="lh-sec-sub">{{ copy.secSub }}</p>
       <div class="lh-arch__row">
         <template v-for="(p, i) in packages" :key="p.pkg">
           <div class="lh-arch__card">

@@ -1,6 +1,51 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { withBase } from "vitepress";
+import { useDocsLocale } from "../../composables/useDocsLocale";
+
+const COPY = {
+  zh: {
+    secTitle: "真实业务系统 × 嵌入式 Copilot",
+    secSub: "三个真实接入形态的案例：已有业务系统保持原样，右侧 Copilot 嵌入后获得巡检、审批与任务管理能力。以下为案例实拍——不是概念图。",
+    heroLabel: "总宣传片",
+    heroTitle: "vuagent · 47 秒总览",
+    heroDesc: "从「文本流」到「组件流」：三场景蒙太奇一次看完。",
+    cloudopsLabel: "① 云运维 Copilot",
+    cloudopsTitle: "巡检 → 事件深挖 → 审批扩容，一气呵成",
+    cloudopsDesc: "只读巡检返回带趋势与 SLO 的健康卡；扩容属于高危写操作，安全引擎自动挂起，批准后执行链唤醒。",
+    analysisLabel: "② 数据分析副驾",
+    analysisTitle: "计划先行，图表即结果",
+    analysisDesc: "agent 先把分析计划亮出来供核对，执行后 KPI 趋势与渠道构成渲染成图表卡，报告卡上可直接下钻明细。",
+    tasksLabel: "③ 后台任务管家",
+    tasksTitle: "任务在跑，日志在滚",
+    tasksDesc: "耗时任务交给 agent 后台执行：收件箱统一管理状态演进，ANSI 终端卡实时跟踪日志流。",
+    barNote: "视频后期上线 · 先看下方逐场景实拍",
+    tablistAria: "选择演示场景",
+    sourceLink: "案例源码 ↗",
+    guideLink: "接入指南",
+  },
+  en: {
+    secTitle: "Real business systems × embedded Copilot",
+    secSub: "Three real integration patterns: your existing system stays as-is, while the embedded Copilot on the right gains inspection, approval, and task management. Real footage below — not concept renders.",
+    heroLabel: "Main trailer",
+    heroTitle: "vuagent · 47-second overview",
+    heroDesc: "From text stream to component stream: a three-scene montage in one watch.",
+    cloudopsLabel: "① Cloud Ops Copilot",
+    cloudopsTitle: "Inspect → investigate → approve scale-out, in one flow",
+    cloudopsDesc: "Read-only inspection returns health cards with trends and SLOs; scale-out is a high-risk write — the safety engine suspends it automatically, and the execution chain resumes on approval.",
+    analysisLabel: "② Data Analysis Copilot",
+    analysisTitle: "Plan first, charts as results",
+    analysisDesc: "The agent shows its analysis plan for review first; after execution, KPI trends and channel mix render as chart cards, with drill-down straight from the report card.",
+    tasksLabel: "③ Background Task Manager",
+    tasksTitle: "Tasks run, logs roll",
+    tasksDesc: "Hand long-running jobs to the agent: an inbox tracks every status transition, and ANSI terminal cards stream logs in real time.",
+    barNote: "Video coming soon · see the per-scene footage below",
+    tablistAria: "Choose a demo scene",
+    sourceLink: "Example source ↗",
+    guideLink: "Integration guide",
+  },
+} as const;
+const { copy, localePath } = useDocsLocale();
 
 /**
  * 演示视频注册表：视频就绪后把 src 置为 withBase("/videos/<name>.mp4")
@@ -9,36 +54,36 @@ import { withBase } from "vitepress";
 const SLOTS = [
   {
     id: "hero",
-    label: "总宣传片",
-    title: "vuagent · 47 秒总览",
-    desc: "从「文本流」到「组件流」：三场景蒙太奇一次看完。",
+    label: copy.heroLabel,
+    title: copy.heroTitle,
+    desc: copy.heroDesc,
     poster: withBase("/img/landing/host-cloudops-real.jpg"),
     video: withBase("/videos/hero.mp4"),
     featured: true,
   },
   {
     id: "cloudops",
-    label: "① 云运维 Copilot",
-    title: "巡检 → 事件深挖 → 审批扩容，一气呵成",
-    desc: "只读巡检返回带趋势与 SLO 的健康卡；扩容属于高危写操作，安全引擎自动挂起，批准后执行链唤醒。",
+    label: copy.cloudopsLabel,
+    title: copy.cloudopsTitle,
+    desc: copy.cloudopsDesc,
     poster: withBase("/img/landing/host-cloudops-real.jpg"),
     video: withBase("/videos/cloudops.mp4"),
     featured: false,
   },
   {
     id: "analysis",
-    label: "② 数据分析副驾",
-    title: "计划先行，图表即结果",
-    desc: "agent 先把分析计划亮出来供核对，执行后 KPI 趋势与渠道构成渲染成图表卡，报告卡上可直接下钻明细。",
+    label: copy.analysisLabel,
+    title: copy.analysisTitle,
+    desc: copy.analysisDesc,
     poster: withBase("/img/landing/host-analysis-real.jpg"),
     video: withBase("/videos/analysis.mp4"),
     featured: false,
   },
   {
     id: "tasks",
-    label: "③ 后台任务管家",
-    title: "任务在跑，日志在滚",
-    desc: "耗时任务交给 agent 后台执行：收件箱统一管理状态演进，ANSI 终端卡实时跟踪日志流。",
+    label: copy.tasksLabel,
+    title: copy.tasksTitle,
+    desc: copy.tasksDesc,
     poster: withBase("/img/landing/host-tasks-real.jpg"),
     video: withBase("/videos/tasks.mp4"),
     featured: false,
@@ -67,11 +112,8 @@ function onArrowKey(event: KeyboardEvent) {
 <template>
   <section class="lh-demo">
     <div class="lh-demo__inner">
-      <h2 class="lh-sec-title">真实业务系统 × 嵌入式 Copilot</h2>
-      <p class="lh-sec-sub">
-        三个真实接入形态的案例：已有业务系统保持原样，右侧 Copilot 嵌入后获得巡检、审批与任务管理能力。
-        以下为案例实拍——不是概念图。
-      </p>
+      <h2 class="lh-sec-title">{{ copy.secTitle }}</h2>
+      <p class="lh-sec-sub">{{ copy.secSub }}</p>
 
       <!-- 总宣传片位 -->
       <div class="lh-demo__featured">
@@ -89,13 +131,13 @@ function onArrowKey(event: KeyboardEvent) {
           <img class="lh-demo__poster" :src="featured.poster" :alt="featured.title" />
           <div class="lh-demo__bar">
             <span class="lh-demo__bar-title">{{ featured.title }}</span>
-            <span class="lh-demo__bar-note">视频后期上线 · 先看下方逐场景实拍</span>
+            <span class="lh-demo__bar-note">{{ copy.barNote }}</span>
           </div>
         </div>
       </div>
 
       <!-- 逐场景 -->
-      <div class="lh-demo__tabs" role="tablist" aria-label="选择演示场景" @keydown="onArrowKey">
+      <div class="lh-demo__tabs" role="tablist" :aria-label="copy.tablistAria" @keydown="onArrowKey">
         <button
           v-for="s in scenes"
           :id="`lh-demo-tab-${s.id}`"
@@ -138,8 +180,8 @@ function onArrowKey(event: KeyboardEvent) {
                 href="https://github.com/HelloTomBruce/vuagent/tree/main/examples/agent-gallery"
                 target="_blank"
                 rel="noreferrer"
-              >案例源码 ↗</a>
-              <a :href="withBase('/guide/getting-started')">接入指南</a>
+              >{{ copy.sourceLink }}</a>
+              <a :href="localePath('/guide/getting-started')">{{ copy.guideLink }}</a>
             </span>
           </div>
         </div>

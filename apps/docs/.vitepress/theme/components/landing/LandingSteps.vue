@@ -1,35 +1,19 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import { withBase } from "vitepress";
+import { useDocsLocale } from "../../composables/useDocsLocale";
 
-const installCmd = "npm i @vuagent/ui @vuagent/server @vuagent/protocol";
-const copied = ref(false);
-
-async function copyInstall() {
-  try {
-    await navigator.clipboard.writeText(installCmd);
-    copied.value = true;
-    setTimeout(() => (copied.value = false), 1600);
-  } catch {
-    /* 剪贴板不可用时静默：文本本身可手动圈选 */
-  }
-}
-
-const steps = [
-  {
-    num: "01",
-    title: "安装组件库与服务端",
-    lang: "bash",
-    code: `npm i @vuagent/ui @vuagent/server @vuagent/protocol
+const COPY = {
+  zh: {
+    heading: "三步接入，业务工具即 Agent 能力",
+    sub: "任何能写成函数的业务能力，加上一份 TypeBox 契约就是 agent 的工具；工具返回组件声明，界面自动获得 Generative UI。以下代码与 examples/ 案例同源。",
+    step1Title: "安装组件库与服务端",
+    step1Code: `npm i @vuagent/ui @vuagent/server @vuagent/protocol
 
 # 或 shadcn-vue 单文件拷贝（代码完全可控）：
 npx shadcn-vue add @vuagent/approval-card`,
-  },
-  {
-    num: "02",
-    title: "起 Harness 服务端，注册业务工具",
-    lang: "ts",
-    code: `import { createHarnessServer } from "@vuagent/server";
+    step2Title: "起 Harness 服务端，注册业务工具",
+    step2Code: `import { createHarnessServer } from "@vuagent/server";
 import { Type } from "@sinclair/typebox";
 import type { HarnessTool } from "@vuagent/server";
 
@@ -51,29 +35,89 @@ const { app } = createHarnessServer({
   dbPath: ".vuagent/harness.db",
   customTools: [inspectTool],
 });`,
-  },
-  {
-    num: "03",
-    title: "前端注册卡片，消息流自动挂载",
-    lang: "ts",
-    code: `import { registerCardComponent } from "@vuagent/ui";
+    step3Title: "前端注册卡片，消息流自动挂载",
+    step3Code: `import { registerCardComponent } from "@vuagent/ui";
 import ClusterHealthCard from "./ClusterHealthCard.vue";
 
 // 工具返回 { rendered: true, component: "ui_cluster_health", props }
 // 消息流渲染分发器自动挂载对应卡片
 registerCardComponent("ui_cluster_health", ClusterHealthCard);`,
+    copiedLabel: "已复制 ✓",
+    copyLabel: "复制",
+    copyCmdLabel: "复制命令",
+    guideLabel: "阅读接入指南",
   },
+  en: {
+    heading: "Three steps in: your business tools become agent capabilities",
+    sub: "Any business capability you can write as a function becomes an agent tool with a TypeBox contract; tools return component declarations and the UI gains Generative UI automatically. The code below mirrors the examples/ demos.",
+    step1Title: "Install the component library and server",
+    step1Code: `npm i @vuagent/ui @vuagent/server @vuagent/protocol
+
+# or copy a single file via shadcn-vue (fully own the code):
+npx shadcn-vue add @vuagent/approval-card`,
+    step2Title: "Start the Harness server and register business tools",
+    step2Code: `import { createHarnessServer } from "@vuagent/server";
+import { Type } from "@sinclair/typebox";
+import type { HarnessTool } from "@vuagent/server";
+
+const inspectTool: HarnessTool = {
+  name: "inspect_cluster",
+  description: "Check microservice cluster health",
+  parameters: Type.Object({
+    service: Type.String({ description: "Service name" }),
+  }),
+  riskLevel: "low",
+  requiresApproval: false,
+  writesWorkspace: false,
+  execute: async (ctx) => {
+    return { status: "healthy", pods: [] /* business data */ };
+  },
+};
+
+const { app } = createHarnessServer({
+  dbPath: ".vuagent/harness.db",
+  customTools: [inspectTool],
+});`,
+    step3Title: "Register the card on the frontend; the message stream mounts it",
+    step3Code: `import { registerCardComponent } from "@vuagent/ui";
+import ClusterHealthCard from "./ClusterHealthCard.vue";
+
+// Tool returns { rendered: true, component: "ui_cluster_health", props }
+// The message-stream render dispatcher auto-mounts the matching card
+registerCardComponent("ui_cluster_health", ClusterHealthCard);`,
+    copiedLabel: "Copied ✓",
+    copyLabel: "Copy",
+    copyCmdLabel: "Copy command",
+    guideLabel: "Read the integration guide",
+  },
+} as const;
+const { copy, localePath } = useDocsLocale();
+
+const installCmd = "npm i @vuagent/ui @vuagent/server @vuagent/protocol";
+const copied = ref(false);
+
+async function copyInstall() {
+  try {
+    await navigator.clipboard.writeText(installCmd);
+    copied.value = true;
+    setTimeout(() => (copied.value = false), 1600);
+  } catch {
+    /* 剪贴板不可用时静默：文本本身可手动圈选 */
+  }
+}
+
+const steps = [
+  { num: "01", title: copy.step1Title, lang: "bash", code: copy.step1Code },
+  { num: "02", title: copy.step2Title, lang: "ts", code: copy.step2Code },
+  { num: "03", title: copy.step3Title, lang: "ts", code: copy.step3Code },
 ];
 </script>
 
 <template>
   <section class="lh-steps">
     <div class="lh-steps__inner">
-      <h2 class="lh-sec-title">三步接入，业务工具即 Agent 能力</h2>
-      <p class="lh-sec-sub">
-        任何能写成函数的业务能力，加上一份 TypeBox 契约就是 agent 的工具；
-        工具返回组件声明，界面自动获得 Generative UI。以下代码与 examples/ 案例同源。
-      </p>
+      <h2 class="lh-sec-title">{{ copy.heading }}</h2>
+      <p class="lh-sec-sub">{{ copy.sub }}</p>
       <div class="lh-steps__row">
         <div v-for="s in steps" :key="s.num" class="lh-steps__card">
           <div class="lh-steps__card-head">
@@ -86,7 +130,7 @@ registerCardComponent("ui_cluster_health", ClusterHealthCard);`,
               type="button"
               class="lh-steps__copy"
               @click="copyInstall"
-            >{{ copied ? "已复制 ✓" : "复制" }}</button>
+            >{{ copied ? copy.copiedLabel : copy.copyLabel }}</button>
             <pre class="lh-steps__code"><code>{{ s.code }}</code></pre>
           </div>
         </div>
@@ -96,9 +140,9 @@ registerCardComponent("ui_cluster_health", ClusterHealthCard);`,
       <div class="lh-steps__cta">
         <code class="lh-steps__cta-cmd"><span class="dollar">$</span>{{ installCmd }}</code>
         <button type="button" class="lh-steps__cta-copy" @click="copyInstall">
-          {{ copied ? "已复制 ✓" : "复制命令" }}
+          {{ copied ? copy.copiedLabel : copy.copyCmdLabel }}
         </button>
-        <a class="lh-steps__cta-btn" :href="withBase('/guide/getting-started')">阅读接入指南</a>
+        <a class="lh-steps__cta-btn" :href="localePath('/guide/getting-started')">{{ copy.guideLabel }}</a>
       </div>
     </div>
   </section>

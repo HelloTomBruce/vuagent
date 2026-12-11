@@ -1,40 +1,93 @@
 <script setup lang="ts">
 import { VaApprovalCard, VaForm } from "@vuagent/ui";
 import { withBase } from "vitepress";
+import { useDocsLocale } from "../../composables/useDocsLocale";
+
+const COPY = {
+  zh: {
+    secTitle: "可交互组件：Agent 不只输出，还会提问",
+    secSub: "HITL 在 vuagent 是从协议到像素的一条链：挂起是 wire protocol 的一等事件，回传统一走 交互信封（submit / cancel / patch），决策端点、表单卡、协作计划、断线重连后的卡片重建 全部内建——多数框架只给挂起原语，界面留给宿主自己写。三级能力，注册时声明即得。",
+    step1Title: "审批决策",
+    step1Desc: "高风险操作先过人这一关：VaApprovalCard 呈现风险与参数预览，批准放行、驳回以非错误摘要唤醒——模型明确「这是用户的决定」，不重试轰炸。",
+    step2Title: "表单采集",
+    step2Desc: "ui_form 六型字段挂起等填写：必填缺失就地回显修正，secret 字段打码为占位引用——模型精确理解每个值，却永远看不到令牌明文。",
+    step3Title: "协作计划",
+    step3Desc: "agent_plan 进入协作态：编辑步骤以 patch 增量暂存（不唤醒模型），点「确认」合并为最终计划——Agent 按用户改完的计划继续跑。",
+    note: "右侧是真实的 VaApprovalCard 与 VaForm——不是截图，你现在就可以和它们交互。",
+    approvalTitle: "生产变更安全审批：ops_scale_replicas 申请执行",
+    detailReason: "营销大促洪峰流量横向扩容",
+    formTitle: "创建生产部署 — 参数采集",
+    formDescription: "示例：agent 向你收集部署参数（演示数据，不会真实提交）",
+    fieldEnv: "部署环境",
+    optionProduction: "生产（8C16G）",
+    optionStaging: "预发（4C8G）",
+    fieldReplicas: "副本数",
+    unitReplicas: "个",
+    fieldApiKey: "访问令牌",
+    submitLabel: "提交部署参数",
+    ctaPrimary: "了解可交互组件",
+    ctaSource: "查看 examples 源码 ↗",
+  },
+  en: {
+    secTitle: "Interactive components: agents don't just answer — they ask",
+    secSub: "In vuagent, HITL is one chain from protocol to pixels: suspension is a first-class wire-protocol event, resumes travel in interaction envelopes (submit / cancel / patch), and approval endpoints, form cards, collaborative plans, and card rebuilds after reconnect are all built in — most frameworks give you a suspend primitive and leave the UI to the host. Three capability tiers, declared at registration.",
+    step1Title: "Approval decisions",
+    step1Desc: "High-risk operations go through a human first: VaApprovalCard presents the risk and parameter preview; approval releases the run, rejection wakes it with a non-error summary — the model knows \"this was the user's call\" and won't retry-storm.",
+    step2Title: "Form collection",
+    step2Desc: "ui_form's six field types suspend for input: missing required fields re-render in place for correction, and secret fields are masked as placeholder references — the model understands every value precisely yet never sees the token in plaintext.",
+    step3Title: "Collaborative planning",
+    step3Desc: "agent_plan enters a collaborative state: step edits are staged as incremental patches (without waking the model), and clicking \"Confirm\" merges them into the final plan — the agent keeps running on the user's edited plan.",
+    note: "Real VaApprovalCard and VaForm on the right — not screenshots. You can interact with them right now.",
+    approvalTitle: "Production change safety approval: ops_scale_replicas requests execution",
+    detailReason: "Horizontal scale-out for the marketing campaign traffic peak",
+    formTitle: "Create production deployment — parameter collection",
+    formDescription: "Example: the agent collects deployment parameters from you (demo data, nothing is actually submitted)",
+    fieldEnv: "Deployment environment",
+    optionProduction: "Production (8C16G)",
+    optionStaging: "Staging (4C8G)",
+    fieldReplicas: "Replicas",
+    unitReplicas: "",
+    fieldApiKey: "Access token",
+    submitLabel: "Submit deployment parameters",
+    ctaPrimary: "Explore interactive components",
+    ctaSource: "View examples source ↗",
+  },
+} as const;
+const { copy, localePath } = useDocsLocale();
 
 const detail = `{
   "tool": "ops_scale_replicas",
   "service": "order-service",
   "targetReplicas": 5,
   "currentReplicas": 2,
-  "reason": "营销大促洪峰流量横向扩容"
+  "reason": ${JSON.stringify(copy.detailReason)}
 }`;
 
 const steps = [
   {
     num: "L1",
-    title: "审批决策",
-    desc: "高风险操作先过人这一关：VaApprovalCard 呈现风险与参数预览，批准放行、驳回以非错误摘要唤醒——模型明确「这是用户的决定」，不重试轰炸。",
+    title: copy.step1Title,
+    desc: copy.step1Desc,
   },
   {
     num: "L2",
-    title: "表单采集",
-    desc: "ui_form 六型字段挂起等填写：必填缺失就地回显修正，secret 字段打码为占位引用——模型精确理解每个值，却永远看不到令牌明文。",
+    title: copy.step2Title,
+    desc: copy.step2Desc,
   },
   {
     num: "L3",
-    title: "协作计划",
-    desc: "agent_plan 进入协作态：编辑步骤以 patch 增量暂存（不唤醒模型），点「确认」合并为最终计划——Agent 按用户改完的计划继续跑。",
+    title: copy.step3Title,
+    desc: copy.step3Desc,
   },
 ];
 
 const formFields = [
-  { key: "env", label: "部署环境", type: "select", required: true, options: [
-    { value: "production", label: "生产（8C16G）" },
-    { value: "staging", label: "预发（4C8G）" },
+  { key: "env", label: copy.fieldEnv, type: "select", required: true, options: [
+    { value: "production", label: copy.optionProduction },
+    { value: "staging", label: copy.optionStaging },
   ] },
-  { key: "replicas", label: "副本数", type: "number", unit: "个", default: 2 },
-  { key: "apiKey", label: "访问令牌", type: "text", secret: true, required: true },
+  { key: "replicas", label: copy.fieldReplicas, type: "number", unit: copy.unitReplicas, default: 2 },
+  { key: "apiKey", label: copy.fieldApiKey, type: "text", secret: true, required: true },
 ];
 </script>
 
@@ -42,12 +95,8 @@ const formFields = [
   <section class="lh-hitl">
     <div class="lh-hitl__inner">
       <div class="lh-hitl__copy">
-        <h2 class="lh-sec-title">可交互组件：Agent 不只输出，还会提问</h2>
-        <p class="lh-sec-sub">
-          HITL 在 vuagent 是从协议到像素的一条链：挂起是 wire protocol 的一等事件，回传统一走
-          交互信封（submit / cancel / patch），决策端点、表单卡、协作计划、断线重连后的卡片重建
-          全部内建——多数框架只给挂起原语，界面留给宿主自己写。三级能力，注册时声明即得。
-        </p>
+        <h2 class="lh-sec-title">{{ copy.secTitle }}</h2>
+        <p class="lh-sec-sub">{{ copy.secSub }}</p>
         <div class="lh-hitl__steps">
           <div v-for="s in steps" :key="s.num" class="lh-hitl__step">
             <span class="lh-hitl__num">{{ s.num }}</span>
@@ -57,28 +106,28 @@ const formFields = [
             </div>
           </div>
         </div>
-        <p class="lh-hitl__note">右侧是真实的 VaApprovalCard 与 VaForm——不是截图，你现在就可以和它们交互。</p>
+        <p class="lh-hitl__note">{{ copy.note }}</p>
       </div>
       <div class="lh-hitl__card">
         <VaApprovalCard
-          title="生产变更安全审批：ops_scale_replicas 申请执行"
+          :title="copy.approvalTitle"
           :detail="detail"
           risk="high"
         />
         <VaForm
-          title="创建生产部署 — 参数采集"
-          description="示例：agent 向你收集部署参数（演示数据，不会真实提交）"
+          :title="copy.formTitle"
+          :description="copy.formDescription"
           :fields="formFields"
-          submit-label="提交部署参数"
+          :submit-label="copy.submitLabel"
         />
         <div class="lh-hitl__ctas">
-          <a class="lh-hitl__cta lh-hitl__cta--primary" :href="withBase('/guide/interactive-components')">了解可交互组件</a>
+          <a class="lh-hitl__cta lh-hitl__cta--primary" :href="localePath('/guide/interactive-components')">{{ copy.ctaPrimary }}</a>
           <a
             class="lh-hitl__cta"
             href="https://github.com/HelloTomBruce/vuagent/tree/main/examples/agent-gallery"
             target="_blank"
             rel="noreferrer"
-          >查看 examples 源码 ↗</a>
+          >{{ copy.ctaSource }}</a>
         </div>
       </div>
     </div>

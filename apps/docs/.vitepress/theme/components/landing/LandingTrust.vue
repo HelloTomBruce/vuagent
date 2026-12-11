@@ -2,6 +2,69 @@
 import { computed, ref } from "vue";
 import { withBase } from "vitepress";
 import { components } from "../../../../../../meta/components.mjs";
+import { useDocsLocale, fmt } from "../../composables/useDocsLocale";
+
+const COPY = {
+  zh: {
+    copiedLabel: "已复制 ✓",
+    copyCmdLabel: "复制命令",
+    guideLabel: "阅读接入指南",
+    evidenceTitle: "证据链：自己看，别听我说",
+    ev1Label: "GitHub 仓库",
+    ev1Note: "源码 · Issues",
+    ev2Label: "Releases v0.3.0",
+    ev2Note: "三包 fixed 联动发版",
+    ev3Label: "CHANGELOG",
+    ev3Note: "逐版本变更记录",
+    ev4Label: "llms-full.txt",
+    ev4Note: "AI 编码工具专用全量 API",
+    ev5Label: "examples 源码",
+    ev5Note: "三场景接入案例",
+    spec1Title: "契约单一事实来源",
+    spec1Desc: "TypeBox Schema 单向推导三端类型，杜绝漂移",
+    spec2Title: "强类型端到端",
+    spec2Desc: "Props / 事件 / 18 种 SSE 事件全部有型可查",
+    spec3Title: "零运行时依赖",
+    spec3Desc: "peer 仅 vue ^3.5，图标随构建内联，装完即用",
+    spec4Title: "诚实的恢复语义",
+    spec4Desc: "进程重启不假装续跑：中断轮次诚实标记，checkpoint 进度保留可查",
+    spec5Title: "亮暗双主题",
+    spec5Desc: "--va-* 设计令牌一键换肤，跟随 data-theme",
+    spec6Title: "动效尊重系统",
+    spec6Desc: "全部动效遵循 prefers-reduced-motion",
+    footerMeta: "3 组件包 · {total} 组件 · MIT License · 三包 fixed 联动发版",
+  },
+  en: {
+    copiedLabel: "Copied ✓",
+    copyCmdLabel: "Copy command",
+    guideLabel: "Read the integration guide",
+    evidenceTitle: "Evidence: see for yourself, don't take my word for it",
+    ev1Label: "GitHub Repo",
+    ev1Note: "Source · Issues",
+    ev2Label: "Releases v0.3.0",
+    ev2Note: "Three packages versioned in fixed lockstep",
+    ev3Label: "CHANGELOG",
+    ev3Note: "Per-release change log",
+    ev4Label: "llms-full.txt",
+    ev4Note: "Full API reference for AI coding tools",
+    ev5Label: "Examples Source",
+    ev5Note: "Three integration scenarios",
+    spec1Title: "Contracts as the single source of truth",
+    spec1Desc: "TypeBox schemas derive types for all three ends one-way — no drift",
+    spec2Title: "End-to-end strong typing",
+    spec2Desc: "Props, events, and all 18 SSE event kinds are fully typed",
+    spec3Title: "Zero runtime dependencies",
+    spec3Desc: "Only vue ^3.5 as a peer; icons inlined at build time — ready out of the box",
+    spec4Title: "Honest recovery semantics",
+    spec4Desc: "No fake resume after a restart: interrupted turns are marked honestly, checkpoint progress stays inspectable",
+    spec5Title: "Light & dark themes",
+    spec5Desc: "--va-* design tokens reskin in one move, following data-theme",
+    spec6Title: "Motion respects the system",
+    spec6Desc: "All animations honor prefers-reduced-motion",
+    footerMeta: "3 component packages · {total} components · MIT License · fixed lockstep versioning",
+  },
+} as const;
+const { copy, localePath } = useDocsLocale();
 
 const total = computed(() => components.length);
 const installCmd = "npm i @vuagent/ui @vuagent/server @vuagent/protocol";
@@ -19,20 +82,20 @@ async function copyInstall() {
 
 /** 证据链：真实可核验的入口，替代自我声明卡 */
 const evidence = [
-  { label: "GitHub 仓库", href: "https://github.com/HelloTomBruce/vuagent", note: "源码 · Issues" },
-  { label: "Releases v0.3.0", href: "https://github.com/HelloTomBruce/vuagent/releases", note: "三包 fixed 联动发版" },
-  { label: "CHANGELOG", href: "https://github.com/HelloTomBruce/vuagent/blob/main/packages/ui/CHANGELOG.md", note: "逐版本变更记录" },
-  { label: "llms-full.txt", href: "https://hellotombruce.github.io/vuagent/llms-full.txt", note: "AI 编码工具专用全量 API" },
-  { label: "examples 源码", href: "https://github.com/HelloTomBruce/vuagent/tree/main/examples/agent-gallery", note: "三场景接入案例" },
+  { label: copy.ev1Label, href: "https://github.com/HelloTomBruce/vuagent", note: copy.ev1Note },
+  { label: copy.ev2Label, href: "https://github.com/HelloTomBruce/vuagent/releases", note: copy.ev2Note },
+  { label: copy.ev3Label, href: "https://github.com/HelloTomBruce/vuagent/blob/main/packages/ui/CHANGELOG.md", note: copy.ev3Note },
+  { label: copy.ev4Label, href: "https://hellotombruce.github.io/vuagent/llms-full.txt", note: copy.ev4Note },
+  { label: copy.ev5Label, href: "https://github.com/HelloTomBruce/vuagent/tree/main/examples/agent-gallery", note: copy.ev5Note },
 ];
 
 const specs = [
-  { title: "契约单一事实来源", desc: "TypeBox Schema 单向推导三端类型，杜绝漂移" },
-  { title: "强类型端到端", desc: "Props / 事件 / 18 种 SSE 事件全部有型可查" },
-  { title: "零运行时依赖", desc: "peer 仅 vue ^3.5，图标随构建内联，装完即用" },
-  { title: "诚实的恢复语义", desc: "进程重启不假装续跑：中断轮次诚实标记，checkpoint 进度保留可查" },
-  { title: "亮暗双主题", desc: "--va-* 设计令牌一键换肤，跟随 data-theme" },
-  { title: "动效尊重系统", desc: "全部动效遵循 prefers-reduced-motion" },
+  { title: copy.spec1Title, desc: copy.spec1Desc },
+  { title: copy.spec2Title, desc: copy.spec2Desc },
+  { title: copy.spec3Title, desc: copy.spec3Desc },
+  { title: copy.spec4Title, desc: copy.spec4Desc },
+  { title: copy.spec5Title, desc: copy.spec5Desc },
+  { title: copy.spec6Title, desc: copy.spec6Desc },
 ];
 </script>
 
@@ -43,13 +106,13 @@ const specs = [
       <div class="lh-trust__cta">
         <code class="lh-trust__cmd"><span class="dollar">$</span>{{ installCmd }}</code>
         <button type="button" class="lh-trust__copy" @click="copyInstall">
-          {{ copied ? "已复制 ✓" : "复制命令" }}
+          {{ copied ? copy.copiedLabel : copy.copyCmdLabel }}
         </button>
-        <a class="lh-trust__cta-btn" :href="withBase('/guide/getting-started')">阅读接入指南</a>
+        <a class="lh-trust__cta-btn" :href="localePath('/guide/getting-started')">{{ copy.guideLabel }}</a>
       </div>
 
       <!-- 证据链 -->
-      <h2 class="lh-sec-title">证据链：自己看，别听我说</h2>
+      <h2 class="lh-sec-title">{{ copy.evidenceTitle }}</h2>
       <div class="lh-trust__evidence">
         <a v-for="e in evidence" :key="e.label" class="lh-trust__ev" :href="e.href" target="_blank" rel="noreferrer">
           <span class="lh-trust__ev-label">{{ e.label }} ↗</span>
@@ -67,7 +130,7 @@ const specs = [
 
       <div class="lh-trust__footer">
         <span class="lh-trust__brand">vuagent<span class="dot">.</span></span>
-        <span class="lh-trust__meta">3 组件包 · {{ total }} 组件 · MIT License · 三包 fixed 联动发版</span>
+        <span class="lh-trust__meta">{{ fmt(copy.footerMeta, { total }) }}</span>
       </div>
     </div>
   </section>

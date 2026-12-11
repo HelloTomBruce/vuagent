@@ -1093,42 +1093,5 @@ async function onSelect(id: string | null) {
 `meter.usedSource` 是「主数字出处」：`reported`（服务端最近一轮上报）/ `estimate`（按快照估算）。
 长会话里两个口径会差几个百分点，头部据此标注，避免让人怀疑其中一边在撒谎。
 
-### 事件
-
-| 事件 | 载荷 | 对应信封 |
-|---|---|---|
-| `submit` | `(values: Record<string, unknown>, editedFields: string[])` | `{ kind: "submit", values, meta: { editedFields } }` |
-| `cancel` | - | `{ kind: "cancel" }` |
-
-`editedFields` 是用户**亲自修改过**的字段 key（预填默认值透传不计入）——进入信封 `meta.editedFields`，模型据此区分「用户确认过」与「默认值照抄」。
-
-### 六型字段（FormFieldItem）
-
-| `type` | 控件 | 回传类型 | 字段特有属性 |
-|---|---|---|---|
-| `text` | 单行输入 | `string` | `placeholder` |
-| `textarea` | 多行输入 | `string` | `placeholder` |
-| `number` | 数字输入 | `number` | `unit`（单位后缀） |
-| `boolean` | 开关 | `boolean` | - |
-| `select` | 下拉选择 | `string`（枚举机器值） | `options: [{ value, label }]` |
-| `date` | 日期选择 | `string`（ISO） | - |
-
-全部字段通用属性：`key`（回传 values 的键）、`label`、`description`（同时进入摘要词汇表）、`required`（必填星标 + 顶层 required 约束）、`default`（预填默认值）、`secret`（敏感字段）、`placeholder`。
-
-`resultSchema` **由 `fields` 派生**（`deriveFormResultSchema`），模型不允许自行声明——字段是输入、校验规则是推导结果，防止模型通过自定义 Schema 放宽服务端校验。
-
-### fieldErrors 重填闭环（§4.2）
-
-服务端边界校验（TypeBox `Value.Check`）失败时返回 **422 + 结构化 `fieldErrors`**（不唤醒模型、不落账）；错误经 `form-errors` 响应式通道回填到 `fieldErrors` prop，对应字段就地显示错误，**已填值保留**。用户修正后重提：用户改过的字段其旧错误自动失效隐藏（`editedSinceSubmit`），直至校验通过才唤醒挂起的协程。本地预校验（required/类型收敛）失败不发请求，直接走同一错误通道。
-
-### secret 通道（§5 敏感值通道）
-
-`secret: true` 字段以密码态输入并带「敏感」徽章与显隐切换；提交后在**服务端路由边界剥离入库 secret store**，模型上下文 / 工具轨迹台账 / 会话落库只见 `{ ref, masked }` 占位——模型只知道「用户已提供凭证（引用 ref）」，永远拿不到明文。摘要与 JSON 附录中同样内置打码。
-
-### 协议要点
-
-- `ui_form` 服务端声明 `interaction: { level: "L2", timeoutMeaning: "cancel" }`：无审批挂起（`requiresApproval=false`），任何权限模式直接等待填写；**超时 = 用户放弃**（cancel 语义，绝不映射为 submit——半成品值不得当作用户意图）。
-- `kind: "patch"`（L3 增量编辑）：仅对「声明 L3 且挂起仍存活」的协作组件生效（如 `ui_agent_plan collaborative`）——增量值写入服务端 PatchStash 并返回 `200 {accepted:true}`（不唤醒协程）；挂起已终结返回 422 `PATCH_UNSUPPORTED`，诚实告知「增量值未生效」。
-- 自定义你自己的交互组件（L1/L2/L3 声明、`onSubmitAction` 信封通道）见指南[「自定义交互组件」](/guide/custom-interactive-components)。
 
 ---
