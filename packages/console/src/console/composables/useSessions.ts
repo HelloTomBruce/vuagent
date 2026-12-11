@@ -3,6 +3,7 @@
  * 从原 Console.vue 会话逻辑平移；聊天流状态通过注入的 chat (ChatStreamApi) 协作
  */
 import { computed, ref } from "vue";
+import { useConsoleCopy } from "../locale";
 import type { Ref } from "vue";
 import {
   createSessionApi,
@@ -32,6 +33,7 @@ export interface SessionsOptions {
 }
 
 export function useSessions(options: SessionsOptions) {
+  const { t } = useConsoleCopy();
   const { chat } = options;
 
   const sessions = ref<SessionItem[]>([]);
@@ -133,46 +135,46 @@ export function useSessions(options: SessionsOptions) {
         if (detail.turns && detail.turns.length > 0) {
           // 历史会话累计消耗水合：Σ 各 turn 计费口径 totalTokens（TelemetryLedger 同源）
           chat.sessionTokensUsed.value = 0;
-          for (const t of detail.turns) {
-            const billed = t.telemetry?.totalTokens;
+          for (const turn of detail.turns) {
+            const billed = turn.telemetry?.totalTokens;
             if (typeof billed === "number" && billed > 0) {
               chat.sessionTokensUsed.value += billed;
             }
-            if (t.role) {
+            if (turn.role) {
               unpacked.push({
-                id: t.id || `turn-${Date.now()}`,
-                role: t.role,
-                content: t.content || "",
-                thought: t.thought || "",
+                id: turn.id || `turn-${Date.now()}`,
+                role: turn.role,
+                content: turn.content || "",
+                thought: turn.thought || "",
                 thoughtExpanded: false,
-                thoughtDuration: t.thoughtDuration || 0,
-                cards: t.cards || [],
-                timestamp: t.timestamp || Date.now(),
+                thoughtDuration: turn.thoughtDuration || 0,
+                cards: turn.cards || [],
+                timestamp: turn.timestamp || Date.now(),
               });
             } else {
               // 用最后一个带 contextTokens 的 turn 水合上下文仪表
               // （该值为本 turn 最后一步的真实窗口占用；旧数据无此字段则保持 0）
-              const ctxTokens = t.telemetry?.contextTokens;
+              const ctxTokens = turn.telemetry?.contextTokens;
               if (typeof ctxTokens === "number" && ctxTokens > 0) {
                 chat.contextUsed.value = ctxTokens;
               }
 
-              if (t.prompt) {
+              if (turn.prompt) {
                 unpacked.push({
-                  id: `turn-user-${t.id}`,
+                  id: `turn-user-${turn.id}`,
                   role: "user",
-                  content: t.prompt,
+                  content: turn.prompt,
                   // 附件元数据（TASK-050）：历史恢复无 dataUrl，渲染占位形态
-                  ...(Array.isArray(t.attachments) && t.attachments.length
-                    ? { attachments: t.attachments as MessageTurn["attachments"] }
+                  ...(Array.isArray(turn.attachments) && turn.attachments.length
+                    ? { attachments: turn.attachments as MessageTurn["attachments"] }
                     : {}),
-                  timestamp: t.createdAt || Date.now(),
+                  timestamp: turn.createdAt || Date.now(),
                 });
               }
 
-              let asstContent = t.content;
-              if (!asstContent && t.checkpoints && t.checkpoints.length > 0) {
-                const lastCp = t.checkpoints[t.checkpoints.length - 1];
+              let asstContent = turn.content;
+              if (!asstContent && turn.checkpoints && turn.checkpoints.length > 0) {
+                const lastCp = turn.checkpoints[turn.checkpoints.length - 1];
                 if (lastCp && Array.isArray(lastCp.messagesSnapshot)) {
                   const found = [...lastCp.messagesSnapshot]
                     .reverse()
@@ -181,16 +183,20 @@ export function useSessions(options: SessionsOptions) {
                 }
               }
               if (!asstContent) {
-                if (t.status === "error") {
-                  asstContent = "⚠️ *(此轮执行遇到错误或被中止)*";
+                if (turn.status === "error") {
+                  asstContent = t("console.sessions.turnErrorFallback");
+                } else if (turn.telemetry?.durationMs) {
+                  asstContent = t("console.sessions.turnDoneWithDuration", {
+                    duration: Math.round(turn.telemetry.durationMs / 100) / 10,
+                  });
                 } else {
-                  asstContent = `*(本轮任务已执行完毕${t.telemetry?.durationMs ? `，耗时 ${Math.round(t.telemetry.durationMs / 100) / 10}s` : ""})*`;
+                  asstContent = t("console.sessions.turnDoneFallback");
                 }
               }
 
               // TASK-006 兜底：轮次已结束但 toolcall 卡仍停留 running 态（执行中被中止），
               // 收敛为 error 防止 VaToolCallCard 计时器永远空转
-              const restoredCards = (t.cards || []).map((c: any) => {
+              const restoredCards = (turn.cards || []).map((c: any) => {
                 // TASK-092 + L3 协作持久化（评审修订）：server 落库的交互挂起卡
                 // （ui 通道，component = 真实工具名 + interactionLevel L2/L3）归一为
                 // form ActionCard，复用 CardRenderer 交互分支渲染与信封提交接线。
@@ -223,20 +229,20 @@ export function useSessions(options: SessionsOptions) {
                 ) {
                   return {
                     ...c,
-                    data: { ...c.data, status: "error", error: "执行被中止" },
+                    data: { ...c.data, status: "error", error: t("console.sessions.abortedCardError") },
                   };
                 }
                 return c;
               });
 
               unpacked.push({
-                id: `turn-asst-${t.id}`,
+                id: `turn-asst-${turn.id}`,
                 role: "assistant",
                 content: asstContent,
-                thought: t.thought || "",
+                thought: turn.thought || "",
                 thoughtExpanded: false,
-                thoughtDuration: t.telemetry?.durationMs
-                  ? Math.round(t.telemetry.durationMs / 100) / 10
+                thoughtDuration: turn.telemetry?.durationMs
+                  ? Math.round(turn.telemetry.durationMs / 100) / 10
                   : 0,
                 cards: restoredCards,
                 // 按 contentOffset 重建输出时序块（审批卡回到发生位置）
@@ -248,12 +254,12 @@ export function useSessions(options: SessionsOptions) {
                     ? "process_restart"
                     : undefined),
                 // 恢复三泳道轨迹（落库时 detail/result 已截断）
-                trajEvents: (t.telemetry?.events as MessageTurn["trajEvents"]) || [],
-                timestamp: t.completedAt || t.createdAt || Date.now(),
+                trajEvents: (turn.telemetry?.events as MessageTurn["trajEvents"]) || [],
+                timestamp: turn.completedAt || turn.createdAt || Date.now(),
               });
 
-              if (t.plan?.steps) {
-                chat.planSteps.value = t.plan.steps;
+              if (turn.plan?.steps) {
+                chat.planSteps.value = turn.plan.steps;
               }
             }
           }
@@ -264,7 +270,7 @@ export function useSessions(options: SessionsOptions) {
         if (detail.isRunning) {
           chat.sessionRunningMap.set(session.id, true);
 
-          const activePrompt = detail.activeRun?.prompt || "正在后台执行的任务…";
+          const activePrompt = detail.activeRun?.prompt || t("console.sessions.activeRunPromptFallback");
           unpacked.push({
             id: `turn-user-live-${Date.now()}`,
             role: "user",
@@ -301,7 +307,10 @@ export function useSessions(options: SessionsOptions) {
             unpacked.push({
               id: `turn-seed-${session.id}`,
               role: "assistant",
-              content: `已加载会话「${session.title}」。工作区绑定至 \`${options.getWorkspaceRootPath()}\`。随时可以输入任务指令或向 Agent 提问。`,
+              content: t("console.sessions.sessionLoadedSeed", {
+              title: session.title,
+              rootPath: options.getWorkspaceRootPath(),
+            }),
               timestamp: session.updatedAt,
             });
           }
@@ -365,9 +374,11 @@ export function useSessions(options: SessionsOptions) {
   async function askDeleteSession(sessionId: string) {
     const target = sessions.value.find((s) => s.id === sessionId);
     const ok = await vaConfirm({
-      title: "删除这个会话？",
-      description: `「${target?.title || "未命名会话"}」的全部消息与工具调用记录将被清除，此操作不可撤销。`,
-      confirmText: "删除",
+      title: t("console.sessions.deleteConfirmTitle"),
+      description: t("console.sessions.deleteConfirmDesc", {
+        title: target?.title || t("console.sessions.untitledSession"),
+      }),
+      confirmText: t("console.common.delete"),
       tone: "danger",
       icon: true,
     });

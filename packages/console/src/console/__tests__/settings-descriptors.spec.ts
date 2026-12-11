@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defaultInteractionSettings } from "../composables/useInteractionSettings";
+import { consoleZhCN } from "../locale";
 import {
   INTERACTION_SETTING_ITEMS,
   SETTINGS_TABS,
@@ -40,14 +41,16 @@ describe("SETTINGS_TABS（设置弹窗左导航描述表）", () => {
 
   it("每个 tab 都有标题与一句话说明", () => {
     for (const tab of SETTINGS_TABS) {
-      expect(tab.title.trim()).not.toBe("");
-      expect(tab.description.trim()).not.toBe("");
+      // 存键后断言「键可解析」（空转的键非空断言已废弃——错拼键会静默渲染成键名）
+      expect(consoleZhCN[tab.title as keyof typeof consoleZhCN], `tab.title 键 ${tab.title} 不可解析`).toBeDefined();
+      expect(consoleZhCN[tab.description as keyof typeof consoleZhCN], `tab.description 键 ${tab.description} 不可解析`).toBeDefined();
     }
   });
 
   it("「工具」tab 描述指向内置工具启停", () => {
     const toolsTab = SETTINGS_TABS.find((t) => t.id === "tools");
-    expect(toolsTab?.title).toBe("工具");
+    // i18n 迁移（i18n-plan §3.2）：描述表存 locale 键，此处经 zh 目录解析后断言文案
+    expect(consoleZhCN[toolsTab?.title as keyof typeof consoleZhCN]).toBe("工具");
   });
 });
 
@@ -60,8 +63,8 @@ describe("INTERACTION_SETTING_ITEMS（交互设置项描述表）", () => {
 
   it("每个条目都有标题与一句话说明", () => {
     for (const item of INTERACTION_SETTING_ITEMS) {
-      expect(item.title.trim()).not.toBe("");
-      expect(item.description.trim()).not.toBe("");
+      expect(consoleZhCN[item.title as keyof typeof consoleZhCN], `item.title 键 ${item.title} 不可解析`).toBeDefined();
+      expect(consoleZhCN[item.description as keyof typeof consoleZhCN], `item.description 键 ${item.description} 不可解析`).toBeDefined();
     }
   });
 });
@@ -72,7 +75,8 @@ describe("TOOL_RISK_META（工具页风险徽标描述表，TASK-020）", () => 
     const classes = Object.values(TOOL_RISK_META).map((m) => m.className);
     expect(new Set(classes).size).toBe(classes.length);
     for (const meta of Object.values(TOOL_RISK_META)) {
-      expect(meta.label.trim()).not.toBe("");
+      // label 存键：断言可解析而非仅非空
+      expect(consoleZhCN[meta.label as keyof typeof consoleZhCN], `risk label 键 ${meta.label} 不可解析`).toBeDefined();
       expect(meta.className.trim()).not.toBe("");
     }
   });

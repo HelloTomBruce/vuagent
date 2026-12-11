@@ -5,6 +5,7 @@
  * - "ui" 持久化卡按 data.component（ui_* 契约名）动态分发到对应 Va* 组件
  */
 import { computed, ref } from "vue";
+import { useConsoleCopy } from "../locale";
 import {
   VaApprovalCard,
   VaCodeDiff,
@@ -33,6 +34,8 @@ defineEmits<{
   (e: "deny", reason?: string): void;
 }>();
 
+const { t } = useConsoleCopy();
+
 // toolcall 卡片状态映射：streaming/executing 统一为 VaToolCallCard 的 running
 const callStatus = computed(() => {
   const s = props.card.data?.status as string | undefined;
@@ -41,10 +44,10 @@ const callStatus = computed(() => {
 
 const callSummary = computed(() => {
   const s = props.card.data?.status as string | undefined;
-  if (s === "streaming") return "生成调用参数中…";
-  if (s === "executing") return "沙箱执行中…";
-  if (s === "error") return "执行失败";
-  return "执行完成";
+  if (s === "streaming") return t("console.cardRenderer.summaryGeneratingArgs");
+  if (s === "executing") return t("console.cardRenderer.summaryExecuting");
+  if (s === "error") return t("console.cardRenderer.summaryError");
+  return t("console.cardRenderer.summaryDone");
 });
 
 const { settings } = useInteractionSettings();
@@ -141,14 +144,14 @@ const interactiveProps = computed<Record<string, any> | undefined>(() => {
             if (props.card.data) props.card.data.status = "cancelled";
           } else {
             vaToaster.add({
-              title: `放弃失败（HTTP ${res.status}）`,
-              description: "请稍后重试",
+              title: t("console.cardRenderer.cancelFailed", { status: res.status }),
+              description: t("console.cardRenderer.retryLater"),
               kind: "warning",
             });
           }
         } catch (err) {
           vaToaster.add({
-            title: "放弃请求网络异常",
+            title: t("console.cardRenderer.cancelNetworkError"),
             description: err instanceof Error ? err.message : String(err),
             kind: "warning",
           });
@@ -170,14 +173,14 @@ const interactiveProps = computed<Record<string, any> | undefined>(() => {
             setFormFieldErrors(actionId, toFieldErrorRecord(res.fieldErrors));
           } else if (!res.ok) {
             vaToaster.add({
-              title: `协作编辑同步失败（HTTP ${res.status}）`,
-              description: "请稍后重试；若持续失败请查看服务端日志",
+              title: t("console.cardRenderer.patchSyncFailed", { status: res.status }),
+              description: t("console.cardRenderer.retryLaterCheckLogs"),
               kind: "warning",
             });
           }
         } catch (err) {
           vaToaster.add({
-            title: "协作编辑网络异常",
+            title: t("console.cardRenderer.patchNetworkError"),
             description: err instanceof Error ? err.message : String(err),
             kind: "warning",
           });
@@ -199,14 +202,14 @@ const interactiveProps = computed<Record<string, any> | undefined>(() => {
           setFormFieldErrors(actionId, toFieldErrorRecord(res.fieldErrors));
         } else {
           vaToaster.add({
-            title: `提交失败（HTTP ${res.status}）`,
-            description: "请稍后重试；若持续失败请查看服务端日志",
+            title: t("console.cardRenderer.submitFailed", { status: res.status }),
+            description: t("console.cardRenderer.retryLaterCheckLogs"),
             kind: "warning",
           });
         }
       } catch (err) {
         vaToaster.add({
-          title: "提交网络异常",
+          title: t("console.cardRenderer.submitNetworkError"),
           description: err instanceof Error ? err.message : String(err),
           kind: "warning",
         });
@@ -234,7 +237,7 @@ const interactiveProps = computed<Record<string, any> | undefined>(() => {
         class="va-custom-card-fallback"
         style="padding: 10px 14px; border: 1px dashed var(--va-color-border, #cbd5e1); border-radius: 8px; font-size: 13px; margin: 4px 0;"
       >
-        <div style="font-weight: 600; margin-bottom: 4px; color: var(--va-color-text-subtle, #64748b);">[场景组件: {{ uiComponent }}]</div>
+        <div style="font-weight: 600; margin-bottom: 4px; color: var(--va-color-text-subtle, #64748b);">{{ t('console.cardRenderer.unknownComponent', { name: uiComponent }) }}</div>
         <pre style="margin: 0; font-size: 11px; overflow-x: auto; max-height: 160px; background: var(--va-color-bg-subtle, #f8fafc); padding: 8px; border-radius: 4px;">{{ JSON.stringify(uiProps, null, 2) }}</pre>
       </div>
     </template>
@@ -257,7 +260,7 @@ const interactiveProps = computed<Record<string, any> | undefined>(() => {
     <!-- HITL 审批卡片 (VaApprovalCard) -->
     <VaApprovalCard
       v-if="card.type === 'approval'"
-      :title="card.data.title || `申请执行: ${card.data.toolName || '工具'}`"
+      :title="card.data.title || t('console.cardRenderer.approvalFallbackTitle', { name: card.data.toolName || t('console.cardRenderer.toolFallback') })"
       :risk="card.data.risk"
       :preview="card.data.command"
       :detail="card.data.detail"
@@ -279,13 +282,13 @@ const interactiveProps = computed<Record<string, any> | undefined>(() => {
     >
       <template v-if="isFormEntry" #after-actions>
         <p v-if="card.data.status === 'timeout'" class="va-console__form-note">
-          ⏱ {{ card.data.toolName === "ui_wizard" ? "向导" : "表单" }}已超时关闭（按用户放弃处理，可在对话中重新发起）
+          ⏱ {{ t('console.cardRenderer.formTimeout', { kind: card.data.toolName === "ui_wizard" ? t('console.cardRenderer.wizardLabel') : t('console.cardRenderer.formLabel') }) }}
         </p>
         <p v-else-if="card.data.status === 'done'" class="va-console__form-note">
-          ✅ 已提交，agent 正在继续执行
+          {{ t('console.cardRenderer.submitted') }}
         </p>
         <p v-else-if="card.data.status === 'cancelled'" class="va-console__form-note">
-          ⏹ 已放弃（可按用户意图重新发起）
+          {{ t('console.cardRenderer.cancelled') }}
         </p>
       </template>
     </component>

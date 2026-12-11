@@ -9,6 +9,7 @@
  *   （数据经 /git-file-diff；untracked 旧版为空、deleted 新版为空、二进制提示不渲染）。
  */
 import { computed, ref, watch } from "vue";
+import { useConsoleCopy } from "../locale";
 import { RefreshCw } from "@lucide/vue";
 import { VaCodeDiff, VaDialog, VaFileTree, VaSkeleton, VaTooltip } from "@vuagent/ui";
 import {
@@ -21,6 +22,8 @@ import {
 } from "../api/client";
 
 const props = defineProps<{ workspaceId: string }>();
+
+const { t } = useConsoleCopy();
 
 const status = ref<WorkspaceGitStatus | null>(null);
 const loading = ref(false);
@@ -67,12 +70,12 @@ const changeCount = computed(() => status.value?.entries?.length ?? 0);
 
 /* ---------------- 文件 diff 弹窗 ---------------- */
 
-const FILE_STATUS_TEXT: Record<GitFileStatus, string> = {
-  modified: "已修改",
-  added: "新增（未跟踪）",
-  deleted: "已删除",
-  untracked: "未跟踪",
-};
+const FILE_STATUS_TEXT = computed<Record<GitFileStatus, string>>(() => ({
+  modified: t("console.gitPanel.statusModified"),
+  added: t("console.gitPanel.statusAdded"),
+  deleted: t("console.gitPanel.statusDeleted"),
+  untracked: t("console.gitPanel.statusUntracked"),
+}));
 
 const diffOpen = ref(false);
 const diffLoading = ref(false);
@@ -93,7 +96,7 @@ async function openFileDiff(node: { path: string; status?: string }) {
 
 <template>
   <div class="va-gittab">
-    <div v-if="loading && !status" class="va-rsb__skeleton" aria-label="读取 git 状态">
+    <div v-if="loading && !status" class="va-rsb__skeleton" :aria-label="t('console.gitPanel.loadingAria')">
       <VaSkeleton :height="14" radius="4px" />
       <VaSkeleton :height="14" radius="4px" width="86%" />
       <VaSkeleton :height="14" radius="4px" width="72%" />
@@ -101,15 +104,15 @@ async function openFileDiff(node: { path: string; status?: string }) {
 
     <template v-else>
       <header v-if="status?.supported" class="va-gittab__head">
-        <span class="va-gittab__branch" :title="`当前分支：${status.branch}`">{{ status.branch || "（无分支）" }}</span>
+        <span class="va-gittab__branch" :title="t('console.gitPanel.branchTitle', { branch: String(status.branch) })">{{ status.branch || t("console.gitPanel.noBranch") }}</span>
         <span v-if="status.ahead || status.behind" class="va-gittab__ab">
           <template v-if="status.ahead">↑{{ status.ahead }}</template>
           <template v-if="status.behind">↓{{ status.behind }}</template>
         </span>
         <span class="va-gittab__spacer" />
         <span v-if="changeCount > 0" class="va-gittab__count">{{ changeCount }}</span>
-        <VaTooltip content="刷新" placement="left">
-          <button class="va-gittab__refresh" type="button" aria-label="刷新 git 状态" @click="load(props.workspaceId)">
+        <VaTooltip :content="t('console.gitPanel.refresh')" placement="left">
+          <button class="va-gittab__refresh" type="button" :aria-label="t('console.gitPanel.refreshAria')" @click="load(props.workspaceId)">
             <RefreshCw :size="13" />
           </button>
         </VaTooltip>
@@ -119,14 +122,14 @@ async function openFileDiff(node: { path: string; status?: string }) {
         v-if="status?.supported && changedTree.length"
         :tree="changedTree"
         :default-expand-depth="2"
-        aria-label="未提交变更文件"
+        :aria-label="t('console.gitPanel.changesAria')"
         @open="openFileDiff"
       />
       <div v-else-if="status?.supported" class="va-console__rtab-empty">
-        <p>工作区无未提交变更</p>
+        <p>{{ t('console.gitPanel.noChanges') }}</p>
       </div>
       <div v-else class="va-console__rtab-empty">
-        <p>{{ status?.reason ?? "读取 git 状态失败" }}</p>
+        <p>{{ status?.reason ?? t('console.gitPanel.statusFailed') }}</p>
       </div>
     </template>
 
@@ -136,17 +139,17 @@ async function openFileDiff(node: { path: string; status?: string }) {
       size="lg"
       :title="diffPath"
       :description="diffStatus ? FILE_STATUS_TEXT[diffStatus] : undefined"
-      aria-label="文件 diff"
+      :aria-label="t('console.gitPanel.dialogAria')"
     >
       <div class="va-gittab__diff-body">
-        <div v-if="diffLoading" class="va-rsb__skeleton" aria-label="读取 diff">
+        <div v-if="diffLoading" class="va-rsb__skeleton" :aria-label="t('console.gitPanel.diffLoadingAria')">
           <VaSkeleton :height="14" radius="4px" />
           <VaSkeleton :height="14" radius="4px" width="86%" />
           <VaSkeleton :height="14" radius="4px" width="72%" />
         </div>
         <template v-else-if="diff">
-          <div v-if="!diff.supported" class="va-gittab__diff-note">{{ diff.reason ?? "无法读取 diff" }}</div>
-          <div v-else-if="diff.binary" class="va-gittab__diff-note">二进制或过大文件，不支持 diff 展示</div>
+          <div v-if="!diff.supported" class="va-gittab__diff-note">{{ diff.reason ?? t('console.gitPanel.diffFailed') }}</div>
+          <div v-else-if="diff.binary" class="va-gittab__diff-note">{{ t('console.gitPanel.binaryNote') }}</div>
           <VaCodeDiff
             v-else
             :old-text="diff.oldText"

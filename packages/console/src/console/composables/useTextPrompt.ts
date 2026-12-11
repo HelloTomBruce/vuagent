@@ -7,6 +7,7 @@
  *   - 无宿主时 fail-closed：开发期警告 + resolve(null)，不挂死调用方。
  */
 import { reactive } from "vue";
+import { defaultConsoleCopy, type VaCopyFn } from "../locale";
 
 export interface TextPromptOptions {
   title: string;
@@ -34,8 +35,8 @@ const state = reactive<TextPromptState>({
   description: "",
   placeholder: "",
   value: "",
-  confirmText: "确认",
-  cancelText: "取消",
+  confirmText: defaultConsoleCopy("console.common.confirm"),
+  cancelText: defaultConsoleCopy("console.common.cancel"),
 });
 
 let pendingResolve: ((v: string | null) => void) | null = null;
@@ -65,8 +66,8 @@ export function useTextPromptState(): TextPromptState {
   return state;
 }
 
-/** 命令式入口：resolve 输入文本；取消 / 空输入 / 无宿主 → null */
-export function askText(options: TextPromptOptions): Promise<string | null> {
+/** 命令式入口：resolve 输入文本；取消 / 空输入 / 无宿主 → null（t 尾参：按钮文案目录，缺省 zh 兜底） */
+export function askText(options: TextPromptOptions, t: VaCopyFn = defaultConsoleCopy): Promise<string | null> {
   if (hostCount === 0) {
     if (isDev() && !warnedNoHost) {
       warnedNoHost = true;
@@ -80,8 +81,8 @@ export function askText(options: TextPromptOptions): Promise<string | null> {
   state.description = options.description ?? "";
   state.placeholder = options.placeholder ?? "";
   state.value = options.initialValue ?? "";
-  state.confirmText = options.confirmText ?? "确认";
-  state.cancelText = options.cancelText ?? "取消";
+  state.confirmText = options.confirmText ?? t("console.common.confirm");
+  state.cancelText = options.cancelText ?? t("console.common.cancel");
   state.open = true;
   // 单待决项语义：重入时先以「取消」结算上一个 Promise，避免其永久悬空
   if (pendingResolve) pendingResolve(null);

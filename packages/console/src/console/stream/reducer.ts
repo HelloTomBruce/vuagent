@@ -12,6 +12,7 @@ import type {
 } from "@vuagent/protocol";
 import type { ActionCard, MessageTurn, PlanStep } from "../types";
 import { getAgentComponent } from "@vuagent/ui";
+import { defaultConsoleCopy, type VaCopyFn } from "../locale";
 
 export interface StreamEventContext {
   /** 该事件是否属于当前激活会话 */
@@ -80,7 +81,8 @@ export function applyUiComponentResult(
   turn: MessageTurn,
   data: unknown,
   toolCallId: string,
-  sink: ReducerSink
+  sink: ReducerSink,
+  t: VaCopyFn = defaultConsoleCopy
 ): void {
   const result = data as UiComponentRenderResult | null | undefined;
   if (!result || typeof result !== "object" || !result.component) return;
@@ -124,7 +126,7 @@ export function applyUiComponentResult(
         id: `metric-${toolCallId}`,
         type: "metric",
         data: {
-          title: props.title || "指标图表",
+          title: props.title || t("console.reducer.metricFallbackTitle"),
           series: Array.isArray(props.series) ? props.series : [],
         },
       });
@@ -210,7 +212,8 @@ export function applyStreamEvent(
   turn: MessageTurn,
   event: HarnessStreamEvent,
   ctx: StreamEventContext,
-  sink: ReducerSink
+  sink: ReducerSink,
+  t: VaCopyFn = defaultConsoleCopy
 ): void {
   switch (event.type) {
     case "turn_start":
@@ -235,7 +238,9 @@ export function applyStreamEvent(
 
     case "error":
       {
-        const msg = `\n\n⚠️ **执行提示**：${event.message || "请求执行遇到错误"}`;
+        const msg = t("console.reducer.errorNotice", {
+          message: event.message || t("console.reducer.errorNoticeFallback"),
+        });
         turn.content += (turn.content ? "\n\n" : "") + msg.trimStart();
         appendTextBlock(turn, msg);
       }
@@ -270,7 +275,7 @@ export function applyStreamEvent(
         id: `term-${Date.now()}`,
         type: "terminal",
         data: {
-          title: event.title || "沙箱命令执行",
+          title: event.title || t("console.reducer.terminalFallbackTitle"),
           lines: event.lines || [
             { text: `$ npm run build`, kind: "cmd" },
             {
@@ -287,7 +292,7 @@ export function applyStreamEvent(
         id: `metric-${Date.now()}`,
         type: "metric",
         data: {
-          title: event.title || "指标图表",
+          title: event.title || t("console.reducer.metricFallbackTitle"),
           series: Array.isArray(event.points)
             ? event.points.map((p) => ({ label: p.time, value: p.value }))
             : [],
@@ -332,8 +337,8 @@ export function applyStreamEvent(
             actionId: event.actionId,
             risk: "high",
             title: event.toolName
-              ? `工具 [${event.toolName}] 申请权限`
-              : "高风险操作介入确认",
+              ? t("console.reducer.approvalTitleWithTool", { toolName: event.toolName })
+              : t("console.reducer.approvalTitleFallback"),
             command: JSON.stringify(event.args || {}, null, 2),
             status: "pending",
             expiresInSec: Math.round((event.timeoutMs || 60000) / 1000),
@@ -444,9 +449,9 @@ export function applyStreamEvent(
           id: `term-${event.toolCallId}`,
           type: "terminal",
           data: {
-            title: `终端执行: ${event.toolName}`,
+            title: t("console.reducer.terminalExecTitle", { toolName: event.toolName }),
             lines: [
-              { text: `$ [状态: ${event.status}]`, kind: "cmd" },
+              { text: t("console.reducer.terminalStatusLabel", { status: event.status }), kind: "cmd" },
               {
                 text:
                   typeof event.data === "string"
@@ -460,7 +465,7 @@ export function applyStreamEvent(
         break;
       }
       // 契约 UI 工具：{component, props} → 卡片分发
-      applyUiComponentResult(turn, event.data, event.toolCallId, sink);
+      applyUiComponentResult(turn, event.data, event.toolCallId, sink, t);
       break;
     }
   }

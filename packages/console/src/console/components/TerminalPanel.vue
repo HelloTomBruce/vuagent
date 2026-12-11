@@ -8,9 +8,11 @@
  * - SSE 断连不杀后端终端：刷新页面后重建面板会拿到环形缓冲回放（服务端语义）。
  */
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useConsoleCopy } from "../locale";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
+
 import {
   closeTerminal,
   createWorkspaceTerminal,
@@ -20,6 +22,8 @@ import {
 } from "../api/client";
 
 const props = defineProps<{ workspaceId: string }>();
+
+const { t } = useConsoleCopy();
 
 const hostEl = ref<HTMLElement | null>(null);
 const exited = ref(false);
@@ -86,7 +90,7 @@ async function boot() {
   const cols = term.cols;
   const rows = term.rows;
 
-  const created = await createWorkspaceTerminal(props.workspaceId, cols, rows);
+  const created = await createWorkspaceTerminal(props.workspaceId, cols, rows, t);
   if (myEpoch !== epoch) {
     // 面板已重建/卸载：本次创建的终端立即回收——否则孤儿 pty 占满服务端配额
     if (created.ok && created.id) void closeTerminal(created.id);
@@ -95,7 +99,7 @@ async function boot() {
   booting.value = false;
 
   if (!created.ok || !created.id) {
-    bootError.value = created.error ?? (created.status === 404 ? "工作区不存在" : "终端创建失败");
+    bootError.value = created.error ?? (created.status === 404 ? t("console.terminalPanel.wsNotFound") : t("console.terminalPanel.createFailed"));
     return;
   }
   terminalId = created.id;
@@ -145,18 +149,18 @@ onBeforeUnmount(cleanup);
 <template>
   <div class="va-term">
     <div v-if="!workspaceId" class="va-console__rtab-empty">
-      <p>先选择或创建工作区</p>
+      <p>{{ t('console.terminalPanel.pickWorkspaceFirst') }}</p>
     </div>
     <div v-else-if="bootError" class="va-console__rtab-empty">
       <p>{{ bootError }}</p>
-      <button class="va-term__restart" type="button" @click="restart">重试</button>
+      <button class="va-term__restart" type="button" @click="restart">{{ t('console.terminalPanel.retry') }}</button>
     </div>
     <div v-else-if="exited" class="va-console__rtab-empty">
-      <p>终端已退出{{ exitCode != null ? `（exit ${exitCode}）` : "" }}</p>
-      <button class="va-term__restart" type="button" @click="restart">重新打开</button>
+      <p>{{ t('console.terminalPanel.exited') }}{{ exitCode != null ? t('console.terminalPanel.exitCode', { code: exitCode }) : "" }}</p>
+      <button class="va-term__restart" type="button" @click="restart">{{ t('console.terminalPanel.reopen') }}</button>
     </div>
     <!-- 宿主容器：xterm.open 需要一个已挂载且有尺寸的元素 -->
-    <div v-show="!bootError && !exited" ref="hostEl" class="va-term__host" aria-label="工作区终端"></div>
+    <div v-show="!bootError && !exited" ref="hostEl" class="va-term__host" :aria-label="t('console.terminalPanel.hostAria')"></div>
   </div>
 </template>
 

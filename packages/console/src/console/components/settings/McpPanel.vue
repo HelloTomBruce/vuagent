@@ -5,6 +5,7 @@
  * - 支持查看实时连接状态/错误信息/暴露工具清单、添加/编辑/导入 JSON/删除/启停/重连 MCP Server
  */
 import { computed, reactive, ref } from "vue";
+import { useConsoleCopy } from "../../locale";
 import { ChevronDown, ChevronRight, FileCode2, Pencil, Plug, Plus, RefreshCw, Trash2 } from "@lucide/vue";
 import { VaSelect } from "@vuagent/ui";
 import type { McpServerItem, McpServerPayload } from "../../api/client";
@@ -28,6 +29,8 @@ const emit = defineEmits<{
   (e: "reconnect", server: McpServerItem): void;
   (e: "remove", server: McpServerItem): void;
 }>();
+
+const { t } = useConsoleCopy();
 
 type PanelMode = "idle" | "create" | "edit" | "import";
 const mode = ref<PanelMode>("idle");
@@ -57,10 +60,10 @@ const form = reactive<{
   defer: true,
 });
 
-const TRUST_OPTIONS = [
-  { value: "confirm", label: "confirm（每次调用人工审批）" },
-  { value: "trusted", label: "trusted（自动信任免审批）" },
-];
+const TRUST_OPTIONS = computed(() => [
+  { value: "confirm", label: t("console.mcpPanel.trustConfirm") },
+  { value: "trusted", label: t("console.mcpPanel.trustTrusted") },
+]);
 
 const connectedCount = computed(() => props.servers.filter((s) => s.state === "connected").length);
 const totalToolsCount = computed(() =>
@@ -144,7 +147,7 @@ function submitForm() {
   formError.value = "";
   const command = form.command.trim();
   if (!command) {
-    formError.value = "请填写启动命令（command），例如 npx 或 node";
+    formError.value = t("console.mcpPanel.errCommandRequired");
     return;
   }
 
@@ -152,7 +155,7 @@ function submitForm() {
   if (form.timeoutMs.trim() !== "") {
     const n = Number(form.timeoutMs.trim());
     if (!Number.isFinite(n) || n < 1_000 || n > 600_000) {
-      formError.value = "超时时间须在 1000 ~ 600000 毫秒之间";
+      formError.value = t("console.mcpPanel.errTimeoutRange");
       return;
     }
     timeoutMs = Math.round(n);
@@ -170,7 +173,7 @@ function submitForm() {
   if (mode.value === "create") {
     const name = form.name.trim();
     if (!/^[a-zA-Z0-9_-]{1,48}$/.test(name) || name.includes("__")) {
-      formError.value = "名称仅支持 1–48 位字母、数字、-、_，且不能包含 __";
+      formError.value = t("console.mcpPanel.errNameInvalid");
       return;
     }
     emit(
@@ -216,18 +219,18 @@ function submitImport() {
   importError.value = "";
   const raw = importText.value.trim();
   if (!raw) {
-    importError.value = "请粘贴 mcp.json 配置内容";
+    importError.value = t("console.mcpPanel.errImportEmpty");
     return;
   }
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
   } catch (e) {
-    importError.value = `JSON 格式无效：${e instanceof Error ? e.message : String(e)}`;
+    importError.value = t("console.mcpPanel.errInvalidJson", { message: e instanceof Error ? e.message : String(e) });
     return;
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    importError.value = "JSON 顶层必须是对象";
+    importError.value = t("console.mcpPanel.errImportNotObject");
     return;
   }
   const obj = parsed as Record<string, unknown>;
@@ -257,7 +260,7 @@ function submitImport() {
     });
   }
   if (items.length === 0) {
-    importError.value = "未识别到包含 command 的 mcpServers 条目";
+    importError.value = t("console.mcpPanel.errImportNoEntries");
     return;
   }
   emit("import", items, (count) => {
@@ -268,17 +271,17 @@ function submitImport() {
 function stateBadgeOf(server: McpServerItem): { label: string; className: string } {
   if (server.state === "connected") {
     return {
-      label: `已连接 · ${server.tools.length} 个工具`,
+      label: t("console.mcpPanel.badgeConnected", { count: server.tools.length }),
       className: "va-settings__mcp-badge--ok",
     };
   }
   if (server.state === "error") {
-    return { label: "连接失败", className: "va-settings__mcp-badge--err" };
+    return { label: t("console.mcpPanel.badgeError"), className: "va-settings__mcp-badge--err" };
   }
   if (server.state === "disabled") {
-    return { label: "已停用", className: "va-settings__mcp-badge--muted" };
+    return { label: t("console.mcpPanel.badgeDisabled"), className: "va-settings__mcp-badge--muted" };
   }
-  return { label: "未启动", className: "va-settings__mcp-badge--muted" };
+  return { label: t("console.mcpPanel.badgeNotStarted"), className: "va-settings__mcp-badge--muted" };
 }
 
 function toggleToolsExpand(name: string) {
@@ -293,12 +296,12 @@ function toggleToolsExpand(name: string) {
         <div>
           <div class="va-settings__section-title">
             <Plug :size="14" style="vertical-align: -2px; margin-right: 4px" />
-            MCP 服务管理
+            {{ t('console.mcpPanel.title') }}
           </div>
           <p class="va-console__modal-sub" style="margin-top: 2px">
-            连接外部 stdio MCP Server 并把工具注册到模型工具箱；保存后立即热连接生效。
+            {{ t('console.mcpPanel.desc') }}
             <span v-if="configPath" class="va-settings__mcp-path" :title="configPath">
-              配置文件：{{ configPath }}
+              {{ t('console.mcpPanel.configPath', { path: configPath }) }}
             </span>
           </p>
         </div>
@@ -311,7 +314,7 @@ function toggleToolsExpand(name: string) {
             @click="openCreate"
           >
             <Plus :size="13" />
-            添加 MCP
+            {{ t('console.mcpPanel.add') }}
           </button>
           <button
             type="button"
@@ -320,60 +323,60 @@ function toggleToolsExpand(name: string) {
             @click="openImport"
           >
             <FileCode2 :size="13" />
-            导入 JSON
+            {{ t('console.mcpPanel.importJson') }}
           </button>
           <button
             type="button"
             class="va-settings__mcp-btn"
             :disabled="loading"
-            title="刷新连接状态"
+            :title="t('console.mcpPanel.refreshTitle')"
             @click="emit('refresh')"
           >
             <RefreshCw :size="13" :class="{ 'va-settings__mcp-spin': loading }" />
-            刷新
+            {{ t('console.mcpPanel.refresh') }}
           </button>
         </div>
       </div>
 
       <!-- 库形态未配置 mcpConfigPath -->
       <p v-if="!supported" class="va-settings__tools-loading">
-        当前服务实例未传入 MCP 配置文件路径（<code>mcpConfigPath</code>），MCP 管理已禁用。
+        {{ t('console.mcpPanel.unsupportedPrefix') }}<code>mcpConfigPath</code>{{ t('console.mcpPanel.unsupportedSuffix') }}
       </p>
 
       <template v-else>
         <!-- 添加 / 编辑表单 -->
         <div v-if="mode === 'create' || mode === 'edit'" class="va-settings__mcp-form">
           <div class="va-settings__mcp-form-head">
-            <strong>{{ mode === "create" ? "添加 MCP Server" : `编辑 MCP Server：${editingName}` }}</strong>
-            <button type="button" class="va-settings__mcp-link-btn" @click="closeEditor">取消</button>
+            <strong>{{ mode === "create" ? t('console.mcpPanel.formCreate') : t('console.mcpPanel.formEdit', { name: editingName }) }}</strong>
+            <button type="button" class="va-settings__mcp-link-btn" @click="closeEditor">{{ t('console.mcpPanel.cancel') }}</button>
           </div>
 
           <div class="va-settings__mcp-grid">
             <label class="va-settings__mcp-field">
-              <span class="va-settings__mcp-label">名称（唯一标识）</span>
+              <span class="va-settings__mcp-label">{{ t('console.mcpPanel.fieldName') }}</span>
               <input
                 v-model="form.name"
                 class="va-console__input"
                 type="text"
-                placeholder="例如 filesystem / github"
+                :placeholder="t('console.mcpPanel.fieldNamePlaceholder')"
                 :disabled="mode === 'edit'"
               />
-              <span class="va-settings__mcp-hint">1–48 位字母/数字/-/_（不能含 __），工具将暴露为 mcp__名称__工具</span>
+              <span class="va-settings__mcp-hint">{{ t('console.mcpPanel.fieldNameHint') }}</span>
             </label>
 
             <label class="va-settings__mcp-field">
-              <span class="va-settings__mcp-label">启动命令（command）</span>
+              <span class="va-settings__mcp-label">{{ t('console.mcpPanel.fieldCommand') }}</span>
               <input
                 v-model="form.command"
                 class="va-console__input"
                 type="text"
-                placeholder="例如 npx / uvx / node"
+                :placeholder="t('console.mcpPanel.fieldCommandPlaceholder')"
               />
             </label>
           </div>
 
           <label class="va-settings__mcp-field">
-            <span class="va-settings__mcp-label">命令参数（args，每行一个或填 JSON 数组）</span>
+            <span class="va-settings__mcp-label">{{ t('console.mcpPanel.fieldArgs') }}</span>
             <textarea
               v-model="form.argsText"
               class="va-console__input va-settings__mcp-textarea"
@@ -384,13 +387,13 @@ function toggleToolsExpand(name: string) {
 
           <div class="va-settings__mcp-field">
             <div class="va-settings__mcp-env-head">
-              <span class="va-settings__mcp-label">环境变量（env）</span>
+              <span class="va-settings__mcp-label">{{ t('console.mcpPanel.fieldEnv') }}</span>
               <button type="button" class="va-settings__mcp-link-btn" @click="addEnvRow">
-                + 添加变量
+                {{ t('console.mcpPanel.addEnvRow') }}
               </button>
             </div>
             <div v-if="form.envRows.length === 0" class="va-settings__mcp-hint">
-              无额外环境变量（子进程默认继承宿主环境并追加此表）
+              {{ t('console.mcpPanel.envEmptyHint') }}
             </div>
             <div v-else class="va-settings__mcp-env-list">
               <div v-for="(row, idx) in form.envRows" :key="idx" class="va-settings__mcp-env-row">
@@ -398,7 +401,7 @@ function toggleToolsExpand(name: string) {
                   v-model="row.key"
                   class="va-console__input"
                   type="text"
-                  placeholder="KEY（如 GITHUB_TOKEN）"
+                  :placeholder="t('console.mcpPanel.envKeyPlaceholder')"
                 />
                 <input
                   v-model="row.value"
@@ -409,7 +412,7 @@ function toggleToolsExpand(name: string) {
                 <button
                   type="button"
                   class="va-settings__mcp-icon-btn va-settings__mcp-icon-btn--danger"
-                  title="删除变量"
+                  :title="t('console.mcpPanel.removeEnvRow')"
                   @click="removeEnvRow(idx)"
                 >
                   <Trash2 :size="13" />
@@ -420,25 +423,25 @@ function toggleToolsExpand(name: string) {
 
           <div class="va-settings__mcp-grid">
             <div class="va-settings__mcp-field">
-              <span class="va-settings__mcp-label">信任策略（trust）</span>
+              <span class="va-settings__mcp-label">{{ t('console.mcpPanel.fieldTrust') }}</span>
               <VaSelect
                 size="sm"
                 :model-value="form.trust"
                 :options="TRUST_OPTIONS"
-                label="信任策略"
+                :label="t('console.mcpPanel.fieldTrust')"
                 @update:model-value="(v: unknown) => { form.trust = String(v) === 'trusted' ? 'trusted' : 'confirm'; }"
               />
             </div>
 
             <label class="va-settings__mcp-field">
-              <span class="va-settings__mcp-label">调用超时（毫秒，可选）</span>
+              <span class="va-settings__mcp-label">{{ t('console.mcpPanel.fieldTimeout') }}</span>
               <input
                 v-model="form.timeoutMs"
                 class="va-console__input"
                 type="number"
                 min="1000"
                 max="600000"
-                placeholder="默认 60000"
+                :placeholder="t('console.mcpPanel.fieldTimeoutPlaceholder')"
               />
             </label>
           </div>
@@ -446,11 +449,11 @@ function toggleToolsExpand(name: string) {
           <div class="va-settings__mcp-checks">
             <label class="va-settings__mcp-check">
               <input v-model="form.enabled" type="checkbox" />
-              <span>启用并立即连接</span>
+              <span>{{ t('console.mcpPanel.checkEnabled') }}</span>
             </label>
             <label class="va-settings__mcp-check">
               <input v-model="form.defer" type="checkbox" />
-              <span>允许延迟加载（仅在开启工具延迟加载时按需激活）</span>
+              <span>{{ t('console.mcpPanel.checkDefer') }}</span>
             </label>
           </div>
 
@@ -458,7 +461,7 @@ function toggleToolsExpand(name: string) {
 
           <div class="va-settings__mcp-form-actions">
             <button type="button" class="va-settings__mcp-btn" :disabled="saving" @click="closeEditor">
-              取消
+              {{ t('console.mcpPanel.cancel') }}
             </button>
             <button
               type="button"
@@ -466,7 +469,7 @@ function toggleToolsExpand(name: string) {
               :disabled="saving"
               @click="submitForm"
             >
-              {{ saving ? "保存并连接中…" : mode === "create" ? "保存并连接" : "保存并重连" }}
+              {{ saving ? t('console.mcpPanel.saving') : mode === "create" ? t('console.mcpPanel.saveConnect') : t('console.mcpPanel.saveReconnect') }}
             </button>
           </div>
         </div>
@@ -474,11 +477,11 @@ function toggleToolsExpand(name: string) {
         <!-- JSON 导入卡片 -->
         <div v-else-if="mode === 'import'" class="va-settings__mcp-form">
           <div class="va-settings__mcp-form-head">
-            <strong>导入 mcp.json 片段</strong>
-            <button type="button" class="va-settings__mcp-link-btn" @click="closeEditor">取消</button>
+            <strong>{{ t('console.mcpPanel.importTitle') }}</strong>
+            <button type="button" class="va-settings__mcp-link-btn" @click="closeEditor">{{ t('console.mcpPanel.cancel') }}</button>
           </div>
           <p class="va-settings__mcp-hint" style="margin: 0">
-            粘贴标准 <code>{"mcpServers": { "name": { "command": "...", "args": [...] } }}</code> 配置，同名条目将被覆盖更新。
+            {{ t('console.mcpPanel.importHintPrefix') }} <code>{"mcpServers": { "name": { "command": "...", "args": [...] } }}</code> {{ t('console.mcpPanel.importHintSuffix') }}
           </p>
           <textarea
             v-model="importText"
@@ -489,7 +492,7 @@ function toggleToolsExpand(name: string) {
           <p v-if="importError" class="va-settings__tools-error" style="margin: 0">{{ importError }}</p>
           <div class="va-settings__mcp-form-actions">
             <button type="button" class="va-settings__mcp-btn" :disabled="saving" @click="closeEditor">
-              取消
+              {{ t('console.mcpPanel.cancel') }}
             </button>
             <button
               type="button"
@@ -497,7 +500,7 @@ function toggleToolsExpand(name: string) {
               :disabled="saving"
               @click="submitImport"
             >
-              {{ saving ? "导入并连接中…" : "确认导入" }}
+              {{ saving ? t('console.mcpPanel.importing') : t('console.mcpPanel.confirmImport') }}
             </button>
           </div>
         </div>
@@ -505,10 +508,10 @@ function toggleToolsExpand(name: string) {
         <!-- 拉取状态 -->
         <p v-if="loadError" class="va-settings__tools-error">{{ loadError }}</p>
         <p v-else-if="loading && servers.length === 0" class="va-settings__tools-loading">
-          正在加载 MCP Server 列表…
+          {{ t('console.mcpPanel.loading') }}
         </p>
         <p v-else-if="servers.length === 0 && mode === 'idle'" class="va-settings__tools-loading">
-          尚未配置任何 MCP Server。点击右上角「添加 MCP」或「导入 JSON」即可接入外部工具。
+          {{ t('console.mcpPanel.empty') }}
         </p>
 
         <!-- Server 列表 -->
@@ -527,10 +530,10 @@ function toggleToolsExpand(name: string) {
                     class="va-settings__mcp-badge"
                     :class="server.trust === 'trusted' ? 'va-settings__mcp-badge--trust' : 'va-settings__mcp-badge--warn'"
                   >
-                    {{ server.trust === "trusted" ? "已信任" : "需审批" }}
+                    {{ server.trust === "trusted" ? t('console.mcpPanel.trusted') : t('console.mcpPanel.needsApproval') }}
                   </span>
                   <span v-if="!server.defer" class="va-settings__mcp-badge va-settings__mcp-badge--muted">
-                    常驻工具
+                    {{ t('console.mcpPanel.alwaysOnTools') }}
                   </span>
                 </div>
                 <span
@@ -556,7 +559,7 @@ function toggleToolsExpand(name: string) {
                   type="button"
                   role="switch"
                   :aria-checked="server.enabled"
-                  :aria-label="`启用 ${server.name}`"
+                  :aria-label="t('console.mcpPanel.enableAria', { name: server.name })"
                   :disabled="!!busyMap[server.name]"
                   @click="emit('toggle', server)"
                 >
@@ -565,8 +568,8 @@ function toggleToolsExpand(name: string) {
                 <button
                   type="button"
                   class="va-settings__mcp-icon-btn"
-                  title="重新连接"
-                  :aria-label="`重连 ${server.name}`"
+                  :title="t('console.mcpPanel.reconnectTitle')"
+                  :aria-label="t('console.mcpPanel.reconnectAria', { name: server.name })"
                   :disabled="!server.enabled || !!busyMap[server.name]"
                   @click="emit('reconnect', server)"
                 >
@@ -575,8 +578,8 @@ function toggleToolsExpand(name: string) {
                 <button
                   type="button"
                   class="va-settings__mcp-icon-btn"
-                  title="编辑配置"
-                  :aria-label="`编辑 ${server.name}`"
+                  :title="t('console.mcpPanel.editTitle')"
+                  :aria-label="t('console.mcpPanel.editAria', { name: server.name })"
                   :disabled="!!busyMap[server.name]"
                   @click="openEdit(server)"
                 >
@@ -585,8 +588,8 @@ function toggleToolsExpand(name: string) {
                 <button
                   type="button"
                   class="va-settings__mcp-icon-btn va-settings__mcp-icon-btn--danger"
-                  title="删除"
-                  :aria-label="`删除 ${server.name}`"
+                  :title="t('console.mcpPanel.deleteTitle')"
+                  :aria-label="t('console.mcpPanel.deleteAria', { name: server.name })"
                   :disabled="!!busyMap[server.name]"
                   @click="emit('remove', server)"
                 >
@@ -603,7 +606,7 @@ function toggleToolsExpand(name: string) {
               >
                 <ChevronDown v-if="expandedTools[server.name]" :size="13" />
                 <ChevronRight v-else :size="13" />
-                <span>已注册工具（{{ server.tools.length }}）</span>
+                <span>{{ t('console.mcpPanel.registeredTools', { count: server.tools.length }) }}</span>
               </button>
               <div v-if="expandedTools[server.name]" class="va-settings__mcp-tool-chips">
                 <span v-for="tName in server.tools" :key="tName" class="va-settings__mcp-tool-chip">
@@ -615,7 +618,7 @@ function toggleToolsExpand(name: string) {
         </div>
 
         <p v-if="servers.length > 0" class="va-settings__mcp-footer">
-          共 {{ servers.length }} 个 MCP Server，已连接 {{ connectedCount }} 个，累计暴露 {{ totalToolsCount }} 个工具。
+          {{ t('console.mcpPanel.footer', { total: servers.length, connected: connectedCount, tools: totalToolsCount }) }}
         </p>
       </template>
     </div>

@@ -6,7 +6,8 @@
  *   此前用 VaDialog+Combobox，焦点陷阱+遮罩的上下文切换成本过高，已改浮层）
  * - 导入文本：input[type=file] 客户端读取内联（≤48KB，超出截断标注）——不经服务端、不绕审批链
  */
-import { ref } from "vue";
+import { computed, ref } from "vue";
+import { useConsoleCopy } from "../locale";
 import { MoreHorizontal } from "@lucide/vue";
 import { VaDropdown } from "@vuagent/ui";
 import type { DropdownItem } from "@vuagent/ui";
@@ -18,13 +19,15 @@ const emit = defineEmits<{
   (e: "openCommandMenu"): void;
 }>();
 
-const items: DropdownItem[] = [
-  { id: "clear", label: "清空输入", icon: "✕" },
-  { id: "ref-file", label: "引用工作区文件…", icon: "@", shortcut: "@" },
-  { id: "import-text", label: "导入文本文件…", icon: "📄" },
+const { t } = useConsoleCopy();
+
+const items = computed<DropdownItem[]>(() => [
+  { id: "clear", label: t("console.composerMenu.clearInput"), icon: "✕" },
+  { id: "ref-file", label: t("console.composerMenu.refFile"), icon: "@", shortcut: "@" },
+  { id: "import-text", label: t("console.composerMenu.importText"), icon: "📄" },
   { id: "d1", label: "", divider: true },
-  { id: "cmdk", label: "命令面板", icon: "⌘", shortcut: "⌘K" },
-];
+  { id: "cmdk", label: t("console.composerMenu.commandMenu"), icon: "⌘", shortcut: "⌘K" },
+]);
 
 function onSelect(item: DropdownItem) {
   switch (item.id) {
@@ -56,7 +59,7 @@ function onImportChange(e: Event) {
   reader.onload = () => {
     let content = String(reader.result ?? "");
     if (content.length > IMPORT_CAP) {
-      content = `${content.slice(0, IMPORT_CAP)}\n…（超出 48KB 已截断）`;
+      content = `${content.slice(0, IMPORT_CAP)}\n${t("console.composerMenu.importTruncated", { cap: "48KB" })}`;
     }
     emit("insert", `\n\n---\n[${file.name}]\n${content}\n---\n`);
   };
@@ -67,7 +70,7 @@ function onImportChange(e: Event) {
 <template>
   <VaDropdown :items="items" trigger="click" placement="top-end" :offset="6" @select="onSelect">
     <template #trigger>
-      <button class="va-console__seat-btn" type="button" aria-label="输入辅助菜单">
+      <button class="va-console__seat-btn" type="button" :aria-label="t('console.composerMenu.triggerAria')">
         <MoreHorizontal :size="13" />
       </button>
     </template>

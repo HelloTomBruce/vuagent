@@ -13,6 +13,7 @@
  * 因此 Composer / 会话恢复逻辑无需感知分层。
  */
 import { computed, reactive, ref } from "vue";
+import { useConsoleCopy } from "../locale";
 import {
   createModelUnderProvider,
   verifyModelCapabilities,
@@ -27,7 +28,7 @@ import {
 } from "../api/client";
 import type { CapabilityVerdict, DetectedModelInfo, ProviderPayload } from "../api/client";
 import { vaConfirm, vaToaster } from "@vuagent/ui";
-import { AVAILABLE_MODELS, DEFAULT_MODEL_FORM, PROVIDER_PRESETS } from "../types";
+import { AVAILABLE_MODELS, DEFAULT_MODEL_FORM, PROVIDER_PRESETS, localizedAvailableModels } from "../types";
 import type {
   ModelCapabilities,
   ModelOption,
@@ -50,8 +51,16 @@ const EMPTY_PROVIDER_FORM = (): ProviderPayload & { id?: string; maskedApiKey?: 
 });
 
 export function useModelProfiles(options: ModelProfilesOptions = {}) {
+  const { t } = useConsoleCopy();
   /* ==================== 会话级模型选择（结构不变） ==================== */
-  const availableModels = ref<ModelOption[]>([...AVAILABLE_MODELS]);
+  // 服务端模型选项覆盖层：空 = 回落内置展示列表（getter 内经 t 即时本地化，语言切换即时跟随）
+  const serverModelOptions = ref<ModelOption[]>([]);
+  const availableModels = computed<ModelOption[]>({
+    get: () => (serverModelOptions.value.length ? serverModelOptions.value : localizedAvailableModels(t)),
+    set: (v) => {
+      serverModelOptions.value = v;
+    },
+  });
   const activeModel = ref("deepseek-v3");
   const defaultModelId = ref("");
 
@@ -227,7 +236,7 @@ export function useModelProfiles(options: ModelProfilesOptions = {}) {
     const modelOptions: ModelOption[] = [];
 
     for (const p of provList) {
-      const pName = p.name?.trim() || p.provider || "默认供应商";
+      const pName = p.name?.trim() || p.provider || t("console.modelProfiles.defaultProviderName");
       const pModels = p.models ?? [];
       for (const m of pModels) {
         flatModels.push(m);
@@ -245,8 +254,8 @@ export function useModelProfiles(options: ModelProfilesOptions = {}) {
     modelProfiles.value = flatModels;
 
     if (flatModels.length === 0) {
-      // 无任何已配置模型时回落内置展示列表，全新安装的模型选择器不至于空白
-      availableModels.value = [...AVAILABLE_MODELS];
+      // 无任何已配置模型时回落内置展示列表（availableModels getter 自动回落，清覆盖层即可）
+      availableModels.value = [];
       defaultModelId.value = "";
       if (!AVAILABLE_MODELS.some((m) => m.id === activeModel.value)) {
         activeModel.value = AVAILABLE_MODELS[0]?.id ?? "";
@@ -319,7 +328,7 @@ export function useModelProfiles(options: ModelProfilesOptions = {}) {
     testStatus.value = null;
     discoveredModels.value = [];
     discoveredItems.value = [];
-    providerForm.value = { ...EMPTY_PROVIDER_FORM(), name: "新供应商" };
+    providerForm.value = { ...EMPTY_PROVIDER_FORM(), name: t("console.modelProfiles.newProviderName") };
   }
 
   /** 供应商类型切换（仅新建时预填端点） */
@@ -336,7 +345,7 @@ export function useModelProfiles(options: ModelProfilesOptions = {}) {
   async function saveProvider(): Promise<ProviderItem | null> {
     const form = providerForm.value;
     if (!form.name.trim()) {
-      vaToaster.add({ title: "请填写供应商名称", kind: "warning" });
+      vaToaster.add({ title: t("console.modelProfiles.providerNameRequired"), kind: "warning" });
       return null;
     }
 
@@ -354,10 +363,10 @@ export function useModelProfiles(options: ModelProfilesOptions = {}) {
         if (created) {
           await loadProviders();
           selectProvider(created.id);
-          testStatus.value = { ok: true, message: "供应商已创建，可在下方添加模型" };
+          testStatus.value = { ok: true, message: t("console.modelProfiles.providerCreated") };
           return created;
         } else {
-          testStatus.value = { ok: false, message: "保存失败：服务器未返回创建结果" };
+          testStatus.value = { ok: false, message: t("console.modelProfiles.saveNoCreateResult") };
           return null;
         }
       } else if (form.id) {
@@ -365,16 +374,16 @@ export function useModelProfiles(options: ModelProfilesOptions = {}) {
         if (updated) {
           await loadProviders();
           selectProvider(form.id);
-          testStatus.value = { ok: true, message: "供应商已更新，其下所有模型立即生效" };
+          testStatus.value = { ok: true, message: t("console.modelProfiles.providerUpdated") };
           return updated;
         } else {
-          testStatus.value = { ok: false, message: "保存失败：服务器未返回更新结果" };
+          testStatus.value = { ok: false, message: t("console.modelProfiles.saveNoUpdateResult") };
           return null;
         }
       }
       return null;
     } catch (e: any) {
-      testStatus.value = { ok: false, message: `保存失败: ${e.message || String(e)}` };
+      testStatus.value = { ok: false, message: t("console.modelProfiles.saveFailed", { message: e.message || String(e) }) };
       return null;
     }
   }
@@ -384,12 +393,17 @@ export function useModelProfiles(options: ModelProfilesOptions = {}) {
     const count = p?.models?.length ?? 0;
 
     const ok = await vaConfirm({
-      title: count > 0 ? `删除「${p?.name}」及其 ${count} 个模型？` : "删除这个供应商？",
+      title:
+        count > 0
+          ? t("console.modelProfiles.deleteProviderWithModelsTitle", { name: String(p?.name), count })
+          : t("console.modelProfiles.deleteProviderTitle"),
       description:
         count > 0
-          ? "该供应商下的模型配置会一并移除，此操作不可撤销。"
-          : `「${p?.name || "未命名供应商"}」将被移除，此操作不可撤销。`,
-      confirmText: count > 0 ? "全部删除" : "删除",
+          ? t("console.modelProfiles.deleteProviderWithModelsDesc")
+          : t("console.modelProfiles.deleteProviderDesc", {
+              name: p?.name || t("console.modelProfiles.untitledProvider"),
+            }),
+      confirmText: count > 0 ? t("console.modelProfiles.deleteAllConfirm") : t("console.common.delete"),
       tone: "danger",
       icon: true,
     });
@@ -401,7 +415,7 @@ export function useModelProfiles(options: ModelProfilesOptions = {}) {
       if (providers.value.length > 0) selectProvider(providers.value[0].id);
       else startCreateProvider();
     } else {
-      vaToaster.add({ title: res?.error || "删除失败", kind: "danger" });
+      vaToaster.add({ title: res?.error || t("console.modelProfiles.deleteFailed"), kind: "danger" });
     }
   }
 
@@ -415,7 +429,7 @@ export function useModelProfiles(options: ModelProfilesOptions = {}) {
       if (!provider) return;
     }
     if (!provider) {
-      vaToaster.add({ title: "请先保存供应商", kind: "warning" });
+      vaToaster.add({ title: t("console.modelProfiles.saveProviderFirst"), kind: "warning" });
       return;
     }
     isCreatingModel.value = true;
@@ -476,7 +490,7 @@ export function useModelProfiles(options: ModelProfilesOptions = {}) {
     const form = modelDraft.value;
     if (!form) return;
     if (!form.name.trim() || !form.model.trim()) {
-      vaToaster.add({ title: "请填写模型名称与模型标识", kind: "warning" });
+      vaToaster.add({ title: t("console.modelProfiles.modelNameRequired"), kind: "warning" });
       return;
     }
 
@@ -505,10 +519,10 @@ export function useModelProfiles(options: ModelProfilesOptions = {}) {
         await loadProviders();
         // 保存后收起草稿，回到模型清单（清单里能看到刚保存项）
         cancelModelEdit();
-        testStatus.value = { ok: true, message: wasCreating ? "模型已添加" : "模型已更新" };
+        testStatus.value = { ok: true, message: wasCreating ? t("console.modelProfiles.modelAdded") : t("console.modelProfiles.modelUpdated") };
       }
     } catch (e: any) {
-      testStatus.value = { ok: false, message: `保存失败: ${e.message || String(e)}` };
+      testStatus.value = { ok: false, message: t("console.modelProfiles.saveFailed", { message: e.message || String(e) }) };
     }
   }
 
@@ -517,9 +531,11 @@ export function useModelProfiles(options: ModelProfilesOptions = {}) {
     // 服务端 resolveEffectiveSettings 在无 profile 时自有兜底配置
     const targetModel = modelProfiles.value.find((m) => m.id === id);
     const ok = await vaConfirm({
-      title: "删除这个模型？",
-      description: `「${targetModel?.name || "未命名模型"}」将被移除，此操作不可撤销。`,
-      confirmText: "删除",
+      title: t("console.modelProfiles.deleteModelConfirmTitle"),
+      description: t("console.modelProfiles.deleteModelDesc", {
+        name: targetModel?.name || t("console.modelProfiles.untitledModel"),
+      }),
+      confirmText: t("console.common.delete"),
       tone: "danger",
       icon: true,
     });
@@ -541,7 +557,7 @@ export function useModelProfiles(options: ModelProfilesOptions = {}) {
     const silent = options?.silent === true;
     const providerId = currentProvider.value?.id;
     if (!providerId) {
-      if (!silent) vaToaster.add({ title: "请先保存供应商，再拉取模型列表", kind: "warning" });
+      if (!silent) vaToaster.add({ title: t("console.modelProfiles.saveProviderBeforeDiscover"), kind: "warning" });
       return;
     }
     // 自动拉取防抖：同一 provider 已成功拉取过则跳过（手动刷新不受限）
@@ -558,16 +574,29 @@ export function useModelProfiles(options: ModelProfilesOptions = {}) {
         const withCap = discoveredItems.value.filter((i) => i.capabilities).length;
         if (!silent) {
           vaToaster.add({
-            title: `已拉取 ${res.models.length} 个可用模型`,
-            description: withCap > 0 ? `其中 ${withCap} 个可自动填充能力信息` : "该供应商未提供能力信息，需手动填写",
+            title: t("console.modelProfiles.discoveredTitle", { count: res.models.length }),
+            description:
+              withCap > 0
+                ? t("console.modelProfiles.discoveredWithCapabilities", { count: withCap })
+                : t("console.modelProfiles.discoveredNoCapabilities"),
             kind: "success",
           });
         }
       } else if (!silent) {
-        vaToaster.add({ title: `拉取失败：${res?.error || "端点无响应"}`, kind: "warning" });
+        vaToaster.add({
+          title: t("console.modelProfiles.discoverFailedWithReason", {
+            message: res?.error || t("console.modelProfiles.endpointNoResponse"),
+          }),
+          kind: "warning",
+        });
       }
     } catch (e: any) {
-      if (!silent) vaToaster.add({ title: `拉取失败: ${e.message || String(e)}`, kind: "warning" });
+      if (!silent) {
+        vaToaster.add({
+          title: t("console.modelProfiles.discoverFailed", { message: e.message || String(e) }),
+          kind: "warning",
+        });
+      }
     } finally {
       isDiscovering.value = false;
     }
@@ -630,13 +659,13 @@ export function useModelProfiles(options: ModelProfilesOptions = {}) {
       (draft.capabilities?.inputModalities?.includes("image") ? 1 : 0) +
       (draft.capabilities?.reasoning?.supported ? 1 : 0);
     if (probeCount === 0) {
-      vaToaster.add({ title: "未勾选可探测能力", kind: "info" });
+      vaToaster.add({ title: t("console.modelProfiles.noProbeableCapabilities"), kind: "info" });
       return;
     }
     const ok = await vaConfirm({
-      title: `发起 ${probeCount} 次最小探测请求？`,
-      description: "将按勾选能力逐项实测端点行为（max_tokens=1 压成本），产生少量真实 API 费用。",
-      confirmText: "开始验证",
+      title: t("console.modelProfiles.probeConfirmTitle", { count: probeCount }),
+      description: t("console.modelProfiles.probeConfirmDesc"),
+      confirmText: t("console.modelProfiles.probeConfirmStart"),
       tone: "default",
       icon: true,
     });
@@ -649,11 +678,16 @@ export function useModelProfiles(options: ModelProfilesOptions = {}) {
       if (res) {
         capabilityVerdicts.value = res.results ?? [];
         if (capabilityVerdicts.value.length === 0) {
-          vaToaster.add({ title: res.note || "未勾选可探测能力", kind: "info" });
+          vaToaster.add({ title: res.note || t("console.modelProfiles.noProbeableCapabilities"), kind: "info" });
         }
       }
     } catch (e: unknown) {
-      vaToaster.add({ title: `验证失败: ${e instanceof Error ? e.message : String(e)}`, kind: "danger" });
+      vaToaster.add({
+        title: t("console.modelProfiles.verifyFailed", {
+          message: e instanceof Error ? e.message : String(e),
+        }),
+        kind: "danger",
+      });
     } finally {
       isVerifyingCapabilities.value = false;
     }
@@ -688,29 +722,29 @@ export function useModelProfiles(options: ModelProfilesOptions = {}) {
     if (testingProfileId.value) return;
     testingProfileId.value = m.id;
     try {
-      const result = await testModelConnectionApi({ profileId: m.id, model: m.model });
+      const result = await testModelConnectionApi({ profileId: m.id, model: m.model }, t);
       probeResults.value.set(m.id, {
         ok: result.ok,
         latencyMs: result.latencyMs,
-        error: result.ok ? undefined : result.error || "端点无响应",
+        error: result.ok ? undefined : result.error || t("console.modelProfiles.endpointNoResponse"),
         at: Date.now(),
       });
       if (result.ok) {
         vaToaster.add({
-          title: `「${m.name || m.model}」连通正常`,
-          description: `首响应 ${result.latencyMs}ms · ${result.model}`,
+          title: t("console.modelProfiles.profileConnectOkTitle", { name: m.name || m.model }),
+          description: t("console.modelProfiles.firstResponse", { latency: result.latencyMs, model: result.model }),
           kind: "success",
         });
       } else {
         vaToaster.add({
-          title: `「${m.name || m.model}」探测失败`,
-          description: result.error || "端点无响应",
+          title: t("console.modelProfiles.probeFailedTitle", { name: m.name || m.model }),
+          description: result.error || t("console.modelProfiles.endpointNoResponse"),
           kind: "warning",
         });
       }
     } catch (e: any) {
       probeResults.value.set(m.id, { ok: false, error: e.message || String(e), at: Date.now() });
-      vaToaster.add({ title: "探测请求失败", description: e.message || String(e), kind: "warning" });
+      vaToaster.add({ title: t("console.modelProfiles.probeRequestFailed"), description: e.message || String(e), kind: "warning" });
     } finally {
       testingProfileId.value = "";
     }
@@ -722,7 +756,7 @@ export function useModelProfiles(options: ModelProfilesOptions = {}) {
     if (!modelDraft.value?.model?.trim()) {
       testStatus.value = {
         ok: false,
-        message: "请先选择或填写模型标识（点输入框右侧按钮可从供应商拉取列表）",
+        message: t("console.modelProfiles.selectModelFirst"),
       };
       return;
     }
@@ -734,15 +768,25 @@ export function useModelProfiles(options: ModelProfilesOptions = {}) {
         profileId: draft?.id || undefined,
         providerId: draft ? draft.providerId || currentProvider.value?.id : currentProvider.value?.id,
         model: draft?.model?.trim(),
-      });
+      }, t);
       testStatus.value = result.ok
         ? {
             ok: true,
-            message: `连通性正常：${result.model} @ ${result.endpoint}（首响应 ${result.latencyMs}ms）`,
+            message: t("console.modelProfiles.connectionOk", {
+              model: result.model,
+              endpoint: result.endpoint,
+              latency: result.latencyMs,
+            }),
           }
-        : { ok: false, message: `探测失败（${result.latencyMs}ms）：${result.error || "端点无响应"}` };
+        : {
+            ok: false,
+            message: t("console.modelProfiles.probeFailedWithDuration", {
+              latency: result.latencyMs,
+              message: result.error || t("console.modelProfiles.endpointNoResponse"),
+            }),
+          };
     } catch (e: any) {
-      testStatus.value = { ok: false, message: `探测失败: ${e.message || String(e)}` };
+      testStatus.value = { ok: false, message: t("console.modelProfiles.probeFailedShort", { message: e.message || String(e) }) };
     } finally {
       isTestingConnection.value = false;
     }

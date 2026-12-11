@@ -9,6 +9,7 @@
  * - 布局适配（宽面板 + 双栏接管 va-dlg__body）见 console.css 的 .va-settings__dlg-body / :has 规则
  */
 import { Cpu, Gauge, MessageSquareText, MousePointerClick, Plug, Settings as SettingsIcon, ShieldCheck, Sparkles, Wrench } from "@lucide/vue";
+import { useConsoleCopy } from "../../locale";
 import { type Component } from "vue";
 import { VaDialog } from "@vuagent/ui";
 import { SETTINGS_TABS } from "./types";
@@ -28,6 +29,8 @@ const emit = defineEmits<{
   (e: "close"): void;
   (e: "update:activeTab", tab: SettingsTab): void;
 }>();
+
+const { t } = useConsoleCopy();
 
 /** nav 图标按 id 附着：描述表本身保持纯数据，便于 node 环境单测 */
 const TAB_ICONS: Record<SettingsTab, Component> = {
@@ -51,20 +54,20 @@ function onRequestClose(v: boolean) {
   <VaDialog
     :open="props.open"
     size="lg"
-    aria-label="设置"
-    description="管理模型供应商与交互偏好，后续可持续增加设置页"
+    :aria-label="t('console.settingsModal.dialogAria')"
+    :description="t('console.settingsModal.dialogDescription')"
     @update:open="onRequestClose"
   >
     <template #title>
       <span class="va-settings__title">
         <SettingsIcon :size="16" aria-hidden="true" />
-        设置
+        {{ t('console.settingsModal.title') }}
       </span>
     </template>
 
     <!-- 弹窗主体：左侧设置导航 + 右侧面板分发（min-height:0 滚动链见 console.css） -->
     <div class="va-settings__dlg-body">
-      <nav class="va-settings__nav" aria-label="设置导航">
+      <nav class="va-settings__nav" :aria-label="t('console.settingsModal.navAria')">
         <button
           v-for="tab in SETTINGS_TABS"
           :key="tab.id"
@@ -76,8 +79,8 @@ function onRequestClose(v: boolean) {
         >
           <component :is="TAB_ICONS[tab.id]" :size="15" class="va-settings__nav-icon" />
           <span class="va-settings__nav-text">
-            <span class="va-settings__nav-title">{{ tab.title }}</span>
-            <span class="va-settings__nav-desc">{{ tab.description }}</span>
+            <span class="va-settings__nav-title">{{ t(tab.title) }}</span>
+            <span class="va-settings__nav-desc">{{ t(tab.description) }}</span>
           </span>
         </button>
       </nav>

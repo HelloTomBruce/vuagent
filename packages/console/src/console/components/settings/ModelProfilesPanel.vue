@@ -12,6 +12,7 @@
  * （旧版配第二个模型要复制整条含密钥的配置）。
  */
 import { computed, ref, watch } from "vue";
+import { useConsoleCopy } from "../../locale";
 import {
   AlertCircle,
   Check,
@@ -85,6 +86,8 @@ const emit = defineEmits<{  (e: "close"): void;
   (e: "verify-capabilities"): void;
 }>();
 
+const { t } = useConsoleCopy();
+
 /* ---- 模型标识选择（方案：自动拉取 + VaSelect 列表 + 手动输入兜底） ---- */
 /** 拉取失败或候选为空时自动切手动输入（端点不支持 /models 列表的兜底），也可手动切换 */
 const manualModelInput = ref(false);
@@ -112,22 +115,22 @@ watch(
 );
 
 /** 模型层输入模态候选（文本恒选中且不可取消） */
-const MODALITY_OPTIONS = [
-  { id: "image", label: "图片", icon: ImageIcon },
+const MODALITY_OPTIONS = computed(() => [
+  { id: "image", label: t("console.modelProfiles.modalityImage"), icon: ImageIcon },
   { id: "pdf", label: "PDF", icon: null },
-  { id: "audio", label: "音频", icon: null },
-  { id: "video", label: "视频", icon: null },
-];
+  { id: "audio", label: t("console.modelProfiles.modalityAudio"), icon: null },
+  { id: "video", label: t("console.modelProfiles.modalityVideo"), icon: null },
+]);
 
 /** 模型角标：委托给共享 helper，避免与 composable 各写一份 */
 function badges(m: ModelProfileItem): string[] {
-  return capabilityBadges({ capabilities: m.capabilities, contextWindow: m.contextWindow });
+  return capabilityBadges({ capabilities: m.capabilities, contextWindow: m.contextWindow }, {}, t);
 }
 
 /** 行内探测错误摘要：一行放不下的完整错误悬浮 title 看（§模板 title 绑定） */
 function clipProbeError(error?: string): string {
   const msg = (error || "").replace(/\s+/g, " ").trim();
-  return msg.length > 42 ? `${msg.slice(0, 42)}…` : msg || "端点无响应";
+  return msg.length > 42 ? `${msg.slice(0, 42)}…` : msg || t("console.modelProfiles.probeNoResponse");
 }
 
 function modalityActive(id: string): boolean {
@@ -150,9 +153,9 @@ const editingModelId = computed(() => props.modelDraft?.id || "");
       <!-- ============ 左列：扁平供应商列表 ============ -->
       <div class="va-console__modal-left">
         <div class="va-console__modal-list-head">
-          <span>供应商 ({{ providers.length }})</span>
+          <span>{{ t('console.modelProfiles.providerCount', { count: providers.length }) }}</span>
           <button class="va-console__btn-add-profile" type="button" @click="emit('create-provider')">
-            <Plus :size="13" /> 添加
+            <Plus :size="13" /> {{ t('console.modelProfiles.add') }}
           </button>
         </div>
 
@@ -163,8 +166,8 @@ const editingModelId = computed(() => props.modelDraft?.id || "");
             class="va-console__profile-card va-console__profile-card--active"
           >
             <div class="va-console__profile-card-top">
-              <span class="va-console__profile-name">{{ providerForm.name || "新供应商" }}</span>
-              <span class="va-console__new-chip">新建中</span>
+              <span class="va-console__profile-name">{{ providerForm.name || t('console.modelProfiles.newProviderFallback') }}</span>
+              <span class="va-console__new-chip">{{ t('console.modelProfiles.creatingChip') }}</span>
             </div>
             <div class="va-console__profile-card-sub">
               <span class="va-console__provider-pill">{{ providerForm.provider }}</span>
@@ -191,7 +194,7 @@ const editingModelId = computed(() => props.modelDraft?.id || "");
           </div>
 
           <p v-if="providers.length === 0 && !isCreatingProvider" class="va-console__empty-tip">
-            还没有供应商，先添加一个端点与密钥。
+            {{ t('console.modelProfiles.noProviders') }}
           </p>
         </div>
       </div>
@@ -201,41 +204,41 @@ const editingModelId = computed(() => props.modelDraft?.id || "");
         <!-- ---------- 供应商凭证 ---------- -->
         <div class="va-settings__panel-heading">
           <p class="va-console__modal-sub">
-            端点与密钥在此配置一次，其下所有模型共用；修改后立即对全部模型生效。
+            {{ t('console.modelProfiles.credentialDesc') }}
           </p>
         </div>
 
         <div class="va-console__form-row">
           <div class="va-console__form-group flex-1">
-            <label class="va-console__label">供应商名称</label>
-            <input v-model="providerForm.name" class="va-console__input" type="text" placeholder="如 DeepSeek 官方" />
+            <label class="va-console__label">{{ t('console.modelProfiles.providerName') }}</label>
+            <input v-model="providerForm.name" class="va-console__input" type="text" :placeholder="t('console.modelProfiles.providerNamePlaceholder')" />
           </div>
           <div class="va-console__form-group flex-1">
-            <label class="va-console__label">类型</label>
+            <label class="va-console__label">{{ t('console.modelProfiles.kind') }}</label>
             <VaSelect
               :model-value="providerForm.provider"
               :options="PROVIDER_OPTIONS"
-              label="供应商类型"
+              :label="t('console.modelProfiles.providerKindLabel')"
               @update:model-value="(v: unknown) => emit('provider-kind-change', Array.isArray(v) ? String(v[0] ?? '') : String(v))"
             />
           </div>
         </div>
 
         <div class="va-console__form-group">
-          <label class="va-console__label"><Globe :size="12" /> API 基础地址</label>
+          <label class="va-console__label"><Globe :size="12" /> {{ t('console.modelProfiles.baseUrl') }}</label>
           <input
             v-model="providerForm.baseUrl"
             class="va-console__input font-mono"
             type="text"
-            placeholder="如 https://api.deepseek.com/v1"
+            :placeholder="t('console.modelProfiles.baseUrlPlaceholder')"
           />
         </div>
 
         <div class="va-console__form-group">
           <label class="va-console__label">
-            <Key :size="12" /> API 密钥
+            <Key :size="12" /> {{ t('console.modelProfiles.apiKey') }}
             <span v-if="providerForm.maskedApiKey" class="va-console__profile-card-sub" style="margin-left: 6px">
-              已配置 {{ providerForm.maskedApiKey }}
+              {{ t('console.modelProfiles.apiKeyConfigured', { key: providerForm.maskedApiKey }) }}
             </span>
           </label>
           <div class="va-console__input-with-action">
@@ -243,7 +246,7 @@ const editingModelId = computed(() => props.modelDraft?.id || "");
               v-model="providerForm.apiKey"
               class="va-console__input font-mono"
               :type="showApiKey ? 'text' : 'password'"
-              :placeholder="providerForm.maskedApiKey ? '留空保持原密钥' : 'sk-...'"
+              :placeholder="providerForm.maskedApiKey ? t('console.modelProfiles.keepKeyPlaceholder') : 'sk-...'"
             />
             <button class="va-console__input-addon-btn" type="button" @click="emit('update:showApiKey', !showApiKey)">
               <EyeOff v-if="showApiKey" :size="14" />
@@ -254,7 +257,7 @@ const editingModelId = computed(() => props.modelDraft?.id || "");
 
         <div class="va-prov-actions">
           <button class="va-console__btn-ghost" type="button" @click="emit('save-provider')">
-            {{ isCreatingProvider ? "创建供应商" : "保存供应商设置" }}
+            {{ isCreatingProvider ? t('console.modelProfiles.createProvider') : t('console.modelProfiles.saveProvider') }}
           </button>
         </div>
 
@@ -262,7 +265,7 @@ const editingModelId = computed(() => props.modelDraft?.id || "");
         <div class="va-model-section">
           <div class="va-model-section__head">
             <span class="va-model-section__title">
-              此供应商下的模型
+              {{ t('console.modelProfiles.modelsOfProvider') }}
               <span class="va-model-section__count">{{ currentProviderModels.length }}</span>
             </span>
             <button
@@ -270,7 +273,7 @@ const editingModelId = computed(() => props.modelDraft?.id || "");
               type="button"
               @click="emit('create-model')"
             >
-              <Plus :size="12" /> 添加模型
+              <Plus :size="12" /> {{ t('console.modelProfiles.addModel') }}
             </button>
           </div>
 
@@ -286,7 +289,7 @@ const editingModelId = computed(() => props.modelDraft?.id || "");
                 <div class="va-model-row__info">
                   <span class="va-model-row__name">
                     {{ m.name }}
-                    <span v-if="m.isDefault" class="va-console__default-chip">默认</span>
+                    <span v-if="m.isDefault" class="va-console__default-chip">{{ t('console.modelProfiles.defaultChip') }}</span>
                   </span>
                   <span class="va-model-row__id">{{ m.model }}</span>
                   <!-- 最近一次探测结果内联（0.9：toast 易逝且常被遮挡，行内是稳定呈现） -->
@@ -294,11 +297,11 @@ const editingModelId = computed(() => props.modelDraft?.id || "");
                     v-if="probeResults?.get(m.id)"
                     class="va-model-row__probe"
                     :class="probeResults.get(m.id)!.ok ? 'va-model-row__probe--ok' : 'va-model-row__probe--fail'"
-                    :title="probeResults.get(m.id)!.error || `探测成功 · 首响应 ${probeResults.get(m.id)!.latencyMs}ms`"
+                    :title="probeResults.get(m.id)!.error || t('console.modelProfiles.probeOkTitle', { ms: String(probeResults.get(m.id)!.latencyMs) })"
                   >
                     {{ probeResults.get(m.id)!.ok
-                      ? `✓ 首响应 ${probeResults.get(m.id)!.latencyMs}ms`
-                      : `⚠ ${clipProbeError(probeResults.get(m.id)!.error)}` }}
+                      ? t('console.modelProfiles.probeOk', { ms: String(probeResults.get(m.id)!.latencyMs) })
+                      : t('console.modelProfiles.probeFail', { message: clipProbeError(probeResults.get(m.id)!.error) }) }}
                   </span>
                 </div>
                 <div class="va-model-row__badges">
@@ -307,7 +310,7 @@ const editingModelId = computed(() => props.modelDraft?.id || "");
                 <button
                   class="va-model-row__edit"
                   type="button"
-                  :title="testingProfileId === m.id ? '探测中…' : testingProfileId ? '另有模型探测进行中' : '不进编辑直接测试该模型连通性'"
+                  :title="testingProfileId === m.id ? t('console.modelProfiles.probing') : testingProfileId ? t('console.modelProfiles.otherProbing') : t('console.modelProfiles.quickTestTitle')"
                   :disabled="!!testingProfileId"
                   @click.stop="emit('test-model', m)"
                 >
@@ -321,7 +324,7 @@ const editingModelId = computed(() => props.modelDraft?.id || "");
                 <button
                   class="va-model-row__del"
                   type="button"
-                  title="删除该模型"
+                  :title="t('console.modelProfiles.deleteModelTitle')"
                   @click.stop="emit('delete-model', m.id)"
                 >
                   <Trash2 :size="12" />
@@ -331,27 +334,27 @@ const editingModelId = computed(() => props.modelDraft?.id || "");
           </div>
 
           <p v-else-if="!modelDraft" class="va-console__empty-tip">
-            {{ isCreatingProvider ? "填写上方供应商信息后，点「添加模型」即可添加模型（将先保存供应商）。" : "该供应商下还没有模型。点「添加模型」即可复用上面的端点与密钥。" }}
+            {{ isCreatingProvider ? t('console.modelProfiles.emptyCreating') : t('console.modelProfiles.emptyNoModels') }}
           </p>
 
           <!-- ---------- 内联编辑表单 ---------- -->
           <div v-if="modelDraft" class="va-model-editor">
             <div class="va-model-editor__head">
               <span class="va-model-editor__title">
-                {{ isCreatingModel ? "添加模型" : `编辑「${modelDraft.name || "未命名"}」` }}
+                {{ isCreatingModel ? t('console.modelProfiles.addModel') : t('console.modelProfiles.editModel', { name: modelDraft.name || t('console.modelProfiles.unnamed') }) }}
               </span>
               <button class="va-model-editor__cancel" type="button" @click="emit('cancel-model-edit')">
-                收起
+                {{ t('console.modelProfiles.collapse') }}
               </button>
             </div>
 
             <div class="va-console__form-row">
               <div class="va-console__form-group flex-1">
-                <label class="va-console__label">显示名称</label>
-                <input v-model="modelDraft.name" class="va-console__input" type="text" placeholder="如 DeepSeek V3 生产" />
+                <label class="va-console__label">{{ t('console.modelProfiles.displayName') }}</label>
+                <input v-model="modelDraft.name" class="va-console__input" type="text" :placeholder="t('console.modelProfiles.displayNamePlaceholder')" />
               </div>
               <div class="va-console__form-group flex-1">
-                <label class="va-console__label">模型标识 (Model ID)</label>
+                <label class="va-console__label">{{ t('console.modelProfiles.modelId') }}</label>
                 <div class="va-console__model-input-row">
                   <!-- 打开供应商后自动拉取可用模型 → 列表选择（可搜索）；拉取失败/为空自动切手动输入兜底 -->
                   <VaSelect
@@ -361,8 +364,8 @@ const editingModelId = computed(() => props.modelDraft?.id || "");
                     :options="modelOptions"
                     searchable
                     :disabled="isDiscovering"
-                    :placeholder="isDiscovering ? '正在拉取模型列表…' : modelOptions.length ? '选择模型标识（可搜索）' : '暂无候选：刷新或手动输入'"
-                    :label="'模型标识'"
+                    :placeholder="isDiscovering ? t('console.modelProfiles.discoveringPlaceholder') : modelOptions.length ? t('console.modelProfiles.pickModelPlaceholder') : t('console.modelProfiles.noCandidatesPlaceholder')"
+                    :label="t('console.modelProfiles.modelId')"
                     :invalid="!modelDraft.model?.trim()"
                     @update:model-value="(v: unknown) => v && emit('select-model', String(v))"
                   />
@@ -371,14 +374,14 @@ const editingModelId = computed(() => props.modelDraft?.id || "");
                     v-model="modelDraft.model"
                     class="va-console__input font-mono"
                     type="text"
-                    placeholder="如 deepseek-chat"
+                    :placeholder="t('console.modelProfiles.modelIdPlaceholder')"
                     list="va-discovered-models"
                   />
                   <button
                     class="va-console__model-refresh-btn"
                     type="button"
                     :disabled="isDiscovering"
-                    title="从供应商拉取可用模型列表"
+                    :title="t('console.modelProfiles.discoverTitle')"
                     @click="emit('discover')"
                   >
                     <Loader2 v-if="isDiscovering" :size="14" class="va-console__spin" />
@@ -390,7 +393,7 @@ const editingModelId = computed(() => props.modelDraft?.id || "");
                   class="va-console__model-manual-toggle"
                   @click="onToggleManual"
                 >
-                  {{ manualModelInput ? "改为列表选择" : "列表里没有？手动输入标识" }}
+                  {{ manualModelInput ? t('console.modelProfiles.switchToList') : t('console.modelProfiles.switchToManual') }}
                 </button>
                 <datalist id="va-discovered-models">
                   <option v-for="d in discoveredModels" :key="d" :value="d" />
@@ -401,19 +404,19 @@ const editingModelId = computed(() => props.modelDraft?.id || "");
             <!-- 能力元数据 -->
             <div class="va-cap-block">
               <div class="va-cap-block__title">
-                <Sparkles :size="12" /> 能力标记
-                <span class="va-cap-block__hint">决定附件入口、上下文仪表等行为</span>
+                <Sparkles :size="12" /> {{ t('console.modelProfiles.capabilitiesTitle') }}
+                <span class="va-cap-block__hint">{{ t('console.modelProfiles.capabilitiesHint') }}</span>
                 <button
                   v-if="modelDraft.id"
                   class="va-console__btn-ghost va-cap-block__verify"
                   type="button"
                   :disabled="isVerifyingCapabilities"
-                  title="按勾选能力逐项实测端点行为（产生少量真实 API 费用）"
+                  :title="t('console.modelProfiles.verifyTitle')"
                   @click="emit('verify-capabilities')"
                 >
                   <Loader2 v-if="isVerifyingCapabilities" :size="12" class="va-console__spin" />
                   <CheckCircle2 v-else :size="12" />
-                  验证能力
+                  {{ t('console.modelProfiles.verifyCapabilities') }}
                 </button>
               </div>
 
@@ -428,14 +431,14 @@ const editingModelId = computed(() => props.modelDraft?.id || "");
                   :title="v.detail"
                 >
                   <span class="va-cap-verdict__mark">{{ v.ok === true ? "✓" : v.ok === false ? "✗" : "?" }}</span>
-                  <span class="va-cap-verdict__name">{{ v.capability === "image" ? "图片输入" : v.capability === "reasoning" ? "推理档位" : v.capability }}</span>
-                  <span class="va-cap-verdict__detail">{{ v.ok === false ? "端点拒绝，建议取消勾选" : v.ok === null ? "无法判定（鉴权/网络）" : "通过" }}</span>
+                  <span class="va-cap-verdict__name">{{ v.capability === "image" ? t('console.modelProfiles.capImage') : v.capability === "reasoning" ? t('console.modelProfiles.capReasoning') : v.capability }}</span>
+                  <span class="va-cap-verdict__detail">{{ v.ok === false ? t('console.modelProfiles.verdictRejected') : v.ok === null ? t('console.modelProfiles.verdictUnknown') : t('console.modelProfiles.verdictPassed') }}</span>
                 </li>
               </ul>
 
               <div class="va-console__form-row">
                 <div class="va-console__form-group flex-1">
-                  <label class="va-console__label">上下文窗口 (tokens)</label>
+                  <label class="va-console__label">{{ t('console.modelProfiles.contextWindow') }}</label>
                   <input
                     v-model.number="modelDraft.contextWindow"
                     class="va-console__input font-mono"
@@ -445,21 +448,21 @@ const editingModelId = computed(() => props.modelDraft?.id || "");
                   />
                 </div>
                 <div class="va-console__form-group flex-1">
-                  <label class="va-console__label">最大输出 (tokens)</label>
+                  <label class="va-console__label">{{ t('console.modelProfiles.maxOutput') }}</label>
                   <input
                     v-model.number="modelDraft.capabilities!.maxOutputTokens"
                     class="va-console__input font-mono"
                     type="number"
                     step="1000"
-                    placeholder="可选"
+                    :placeholder="t('console.modelProfiles.optionalPlaceholder')"
                   />
                 </div>
               </div>
 
               <div class="va-console__form-group">
-                <label class="va-console__label">输入模态</label>
+                <label class="va-console__label">{{ t('console.modelProfiles.inputModalities') }}</label>
                 <div class="va-cap-chips">
-                  <span class="va-cap-chip va-cap-chip--locked">文本</span>
+                  <span class="va-cap-chip va-cap-chip--locked">{{ t('console.modelProfiles.modalityText') }}</span>
                   <button
                     v-for="opt in MODALITY_OPTIONS"
                     :key="opt.id"
@@ -482,7 +485,7 @@ const editingModelId = computed(() => props.modelDraft?.id || "");
                   @click="emit('toggle-reasoning')"
                 >
                   <Sparkles :size="12" />
-                  <span>支持推理</span>
+                  <span>{{ t('console.modelProfiles.supportReasoning') }}</span>
                   <Check v-if="reasoningOn()" :size="12" class="va-cap-toggle__check" />
                 </button>
                 <button
@@ -492,7 +495,7 @@ const editingModelId = computed(() => props.modelDraft?.id || "");
                   @click="emit('toggle-tool-use')"
                 >
                   <Wrench :size="12" />
-                  <span>支持工具调用</span>
+                  <span>{{ t('console.modelProfiles.supportTools') }}</span>
                   <Check v-if="toolsOn()" :size="12" class="va-cap-toggle__check" />
                 </button>
               </div>
@@ -501,7 +504,7 @@ const editingModelId = computed(() => props.modelDraft?.id || "");
             <div class="va-console__form-row">
               <div class="va-console__form-group flex-1">
                 <label class="va-console__label">
-                  <Sliders :size="12" /> 默认温度 ({{ modelDraft.temperature }})
+                  <Sliders :size="12" /> {{ t('console.modelProfiles.defaultTemp', { value: modelDraft.temperature ?? "" }) }}
                 </label>
                 <input
                   v-model.number="modelDraft.temperature"
@@ -516,7 +519,7 @@ const editingModelId = computed(() => props.modelDraft?.id || "");
                 <div class="va-console__checkbox-row" style="margin-top: 22px">
                   <label class="va-console__checkbox-label">
                     <input v-model="modelDraft.isDefault" type="checkbox" />
-                    <span>设为全局默认模型</span>
+                    <span>{{ t('console.modelProfiles.setGlobalDefault') }}</span>
                   </label>
                 </div>
               </div>
@@ -524,10 +527,10 @@ const editingModelId = computed(() => props.modelDraft?.id || "");
 
             <div class="va-model-editor__foot">
               <button class="va-console__btn-ghost" type="button" @click="emit('cancel-model-edit')">
-                取消
+                {{ t('console.modelProfiles.cancel') }}
               </button>
               <button class="va-console__btn-primary" type="button" @click="emit('save-model')">
-                {{ isCreatingModel ? "添加" : "保存" }}
+                {{ isCreatingModel ? t('console.modelProfiles.add') : t('console.modelProfiles.save') }}
               </button>
             </div>
           </div>
@@ -558,7 +561,7 @@ const editingModelId = computed(() => props.modelDraft?.id || "");
           type="button"
           @click="emit('delete-provider', currentProvider.id)"
         >
-          <Trash2 :size="13" /> 删除供应商
+          <Trash2 :size="13" /> {{ t('console.modelProfiles.deleteProvider') }}
         </button>
       </div>
 
@@ -566,15 +569,15 @@ const editingModelId = computed(() => props.modelDraft?.id || "");
         <button
           class="va-console__btn-ghost"
           :disabled="isTestingConnection || !modelDraft?.model?.trim()"
-          :title="modelDraft?.model?.trim() ? '向该模型发起最小探测（产生 1 token 费用）' : '先选择或填写模型标识再测试'"
+          :title="modelDraft?.model?.trim() ? t('console.modelProfiles.testTitle') : t('console.modelProfiles.testNeedModelTitle')"
           type="button"
           @click="emit('test')"
         >
           <Loader2 v-if="isTestingConnection" :size="13" class="va-console__spin" />
           <Zap v-else :size="13" />
-          <span>测试连通性</span>
+          <span>{{ t('console.modelProfiles.testConnectivity') }}</span>
         </button>
-        <button class="va-console__btn-ghost" type="button" @click="emit('close')">关闭</button>
+        <button class="va-console__btn-ghost" type="button" @click="emit('close')">{{ t('console.modelProfiles.close') }}</button>
       </div>
     </div>
   </div>

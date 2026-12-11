@@ -5,11 +5,13 @@
  * - 文件级禁用（disable-model-invocation）的技能开关在面板锁定，不发起 PATCH
  */
 import { ref } from "vue";
+import { useConsoleCopy } from "../locale";
 import { listSkills, patchSkillEnabled } from "../api/client";
 import type { SkillItem } from "../api/client";
 import { vaToaster } from "@vuagent/ui";
 
 export function useConsoleSkills() {
+  const { t } = useConsoleCopy();
   const skills = ref<SkillItem[]>([]);
   const skillsLoading = ref(false);
   const skillsError = ref("");
@@ -21,13 +23,13 @@ export function useConsoleSkills() {
     try {
       const list = await listSkills(workspaceId);
       if (list === null) {
-        skillsError.value = "技能目录加载失败，请检查服务端连接后重试";
+        skillsError.value = t("console.skills.loadFailed");
         return;
       }
       skills.value = list;
     } catch (e) {
       console.error("拉取技能目录失败:", e);
-      skillsError.value = "技能目录加载失败，请检查服务端连接后重试";
+      skillsError.value = t("console.skills.loadFailed");
     } finally {
       skillsLoading.value = false;
     }
@@ -44,8 +46,8 @@ export function useConsoleSkills() {
       if (!confirmed) {
         skill.enabled = prev;
         vaToaster.add({
-          title: "技能启停保存失败",
-          description: `${skill.name} 的状态未能持久化，已恢复原状态`,
+          title: t("console.skills.saveFailedTitle"),
+          description: t("console.skills.saveFailedPersistDesc", { name: skill.name }),
           kind: "danger",
         });
         return;
@@ -53,15 +55,17 @@ export function useConsoleSkills() {
       // 以服务端确认结果为准（防并发写覆盖）
       skill.enabled = confirmed.enabled;
       vaToaster.add({
-        title: confirmed.enabled ? `已启用 ${skill.name}` : `已停用 ${skill.name}`,
-        description: "下一轮对话生效",
+        title: confirmed.enabled
+          ? t("console.skills.enabledTitle", { name: skill.name })
+          : t("console.skills.disabledTitle", { name: skill.name }),
+        description: t("console.skills.nextTurnEffective"),
         kind: "success",
       });
     } catch (e) {
       skill.enabled = prev;
       console.error("技能启停提交失败:", e);
       vaToaster.add({
-        title: "技能启停保存失败",
+        title: t("console.skills.saveFailedTitle"),
         description: e instanceof Error ? e.message : String(e),
         kind: "danger",
       });

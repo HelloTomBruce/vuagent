@@ -6,6 +6,7 @@
  *   activePermission 仅新建会话态同步——活跃会话的权限档不被动改写）
  */
 import { ref } from "vue";
+import { useConsoleCopy } from "../locale";
 import type { Ref } from "vue";
 import { getConfig, listTools, patchConfig, patchToolEnabled, resetConfig } from "../api/client";
 import type { ConfigNamespace, ToolItem } from "../api/client";
@@ -20,6 +21,7 @@ export interface ConsoleToolsConfigOptions {
 }
 
 export function useConsoleToolsConfig(perm: ConsoleToolsConfigOptions) {
+  const { t } = useConsoleCopy();
   /* ==========================================================================
      内置工具启停（TASK-020）：/api/tools 拉取 + PATCH 提交
      乐观更新：先翻转本地开关即时反馈，PATCH 失败回滚并 toast 提示
@@ -34,13 +36,13 @@ export function useConsoleToolsConfig(perm: ConsoleToolsConfigOptions) {
     try {
       const list = await listTools();
       if (list === null) {
-        toolsError.value = "工具清单加载失败，请检查服务端连接后重试";
+        toolsError.value = t("console.toolsConfig.loadFailed");
         return;
       }
       tools.value = list;
     } catch (e) {
       console.error("拉取工具清单失败:", e);
-      toolsError.value = "工具清单加载失败，请检查服务端连接后重试";
+      toolsError.value = t("console.toolsConfig.loadFailed");
     } finally {
       toolsLoading.value = false;
     }
@@ -56,8 +58,8 @@ export function useConsoleToolsConfig(perm: ConsoleToolsConfigOptions) {
       if (!confirmed) {
         tool.enabled = prev;
         vaToaster.add({
-          title: "工具启停保存失败",
-          description: `${tool.name} 的状态未能持久化，已恢复原状态`,
+          title: t("console.toolsConfig.saveFailedTitle"),
+          description: t("console.toolsConfig.saveFailedPersistDesc", { name: tool.name }),
           kind: "danger",
         });
         return;
@@ -65,14 +67,16 @@ export function useConsoleToolsConfig(perm: ConsoleToolsConfigOptions) {
       // 以服务端落库结果为准（防并发写覆盖）
       tool.enabled = confirmed.enabled;
       vaToaster.add({
-        title: confirmed.enabled ? `已启用 ${tool.name}` : `已停用 ${tool.name}`,
+        title: confirmed.enabled
+          ? t("console.toolsConfig.enabledTitle", { name: tool.name })
+          : t("console.toolsConfig.disabledTitle", { name: tool.name }),
         kind: "success",
       });
     } catch (e) {
       tool.enabled = prev;
       console.error("工具启停提交失败:", e);
       vaToaster.add({
-        title: "工具启停保存失败",
+        title: t("console.toolsConfig.saveFailedTitle"),
         description: e instanceof Error ? e.message : String(e),
         kind: "danger",
       });
@@ -98,7 +102,7 @@ export function useConsoleToolsConfig(perm: ConsoleToolsConfigOptions) {
     try {
       const cfg = await getConfig();
       if (cfg === null) {
-        configError.value = "配置加载失败，请检查服务端连接后重试";
+        configError.value = t("console.toolsConfig.configLoadFailed");
         return;
       }
       configNamespaces.value = cfg.namespaces;
@@ -110,7 +114,7 @@ export function useConsoleToolsConfig(perm: ConsoleToolsConfigOptions) {
       }
     } catch (e) {
       console.error("拉取配置中心失败:", e);
-      configError.value = "配置加载失败，请检查服务端连接后重试";
+      configError.value = t("console.toolsConfig.configLoadFailed");
     } finally {
       configLoading.value = false;
     }
@@ -127,8 +131,8 @@ export function useConsoleToolsConfig(perm: ConsoleToolsConfigOptions) {
       if (!res) {
         ns.values[key] = prev;
         vaToaster.add({
-          title: "配置保存失败",
-          description: "服务端拒绝了本次修改（字段可能被 env 锁定），已恢复原值",
+          title: t("console.toolsConfig.configSaveFailedTitle"),
+          description: t("console.toolsConfig.configRejectedDesc"),
           kind: "danger",
         });
         return;
@@ -142,7 +146,7 @@ export function useConsoleToolsConfig(perm: ConsoleToolsConfigOptions) {
       ns.values[key] = prev;
       console.error("配置提交失败:", e);
       vaToaster.add({
-        title: "配置保存失败",
+        title: t("console.toolsConfig.configSaveFailedTitle"),
         description: e instanceof Error ? e.message : String(e),
         kind: "danger",
       });
@@ -156,7 +160,11 @@ export function useConsoleToolsConfig(perm: ConsoleToolsConfigOptions) {
     try {
       const res = await resetConfig(nsId);
       if (!res) {
-        vaToaster.add({ title: "恢复默认失败", description: "请检查服务端连接后重试", kind: "danger" });
+        vaToaster.add({
+          title: t("console.toolsConfig.resetFailedTitle"),
+          description: t("console.toolsConfig.resetFailedDesc"),
+          kind: "danger",
+        });
         return;
       }
       ns.values = res.values;
@@ -164,11 +172,11 @@ export function useConsoleToolsConfig(perm: ConsoleToolsConfigOptions) {
       if (nsId === "security" && typeof res.values.defaultPermissionMode === "string") {
         perm.defaultPermission.value = res.values.defaultPermissionMode;
       }
-      vaToaster.add({ title: `已恢复「${ns.title}」默认配置`, kind: "success" });
+      vaToaster.add({ title: t("console.toolsConfig.resetSuccessTitle", { name: ns.title }), kind: "success" });
     } catch (e) {
       console.error("配置 reset 失败:", e);
       vaToaster.add({
-        title: "恢复默认失败",
+        title: t("console.toolsConfig.resetFailedTitle"),
         description: e instanceof Error ? e.message : String(e),
         kind: "danger",
       });

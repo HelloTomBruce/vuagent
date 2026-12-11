@@ -5,6 +5,7 @@
  * select 事件上抛，会话级隔离与读取侧兜底在 useModelProfiles（TASK-052/081）。
  */
 import { Check, ChevronDown, Sparkles } from "@lucide/vue";
+import { useConsoleCopy } from "../locale";
 import { VaPopover } from "@vuagent/ui";
 
 defineProps<{
@@ -17,19 +18,22 @@ defineProps<{
 const emit = defineEmits<{
   (e: "select", effort: string): void;
 }>();
+
+const { t } = useConsoleCopy();
+
 </script>
 
 <template>
   <VaPopover placement="top-start" :offset="8">
     <template #trigger>
-      <button class="va-console__seat-btn" type="button" :aria-label="`推理档位（当前 ${modelValue}）`">
+      <button class="va-console__seat-btn" type="button" :aria-label="t('console.reasoningEffortMenu.triggerAria', { value: modelValue })">
         <Sparkles :size="12" aria-hidden="true" />
-        <span class="va-console__seat-text">思考: {{ modelValue }}</span>
+        <span class="va-console__seat-text">{{ t('console.reasoningEffortMenu.thinking', { value: modelValue }) }}</span>
         <ChevronDown :size="11" aria-hidden="true" />
       </button>
     </template>
     <template #default="{ close }">
-      <div class="va-console__effort-menu" role="menu" aria-label="推理档位">
+      <div class="va-console__effort-menu" role="menu" :aria-label="t('console.reasoningEffortMenu.menuAria')">
         <button
           v-for="opt in options"
           :key="opt"

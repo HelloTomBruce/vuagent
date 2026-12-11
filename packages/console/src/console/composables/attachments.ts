@@ -6,6 +6,7 @@
  * flush 时补读），发送路径只认「来源」，直发/队列两条逻辑收敛为一条。
  */
 import type { ComposerAttachment } from "@vuagent/ui";
+import { defaultConsoleCopy, type VaCopyFn } from "../locale";
 
 /** 附件来源：composer 实时态或队列项入队快照 */
 export interface AttachmentSource {
@@ -79,13 +80,13 @@ export function snapshotAttachments(src: AttachmentSource): AttachmentSource | u
 }
 
 /** 文本附件内联前缀；图片不进 prompt（视觉通道：经 images 字段组装 content parts） */
-export function buildAttachmentPrefix(src: AttachmentSource): string {
+export function buildAttachmentPrefix(src: AttachmentSource, t: VaCopyFn = defaultConsoleCopy): string {
   const fileLikes = src.atts.filter((a) => a.kind !== "image");
   if (fileLikes.length === 0) return "";
   const parts: string[] = [];
   for (const a of fileLikes) {
     const text = src.texts.get(a.id);
-    parts.push(text ? `---\n[${a.name}]\n${text}\n---` : `[附件] ${a.name}（文件）`);
+    parts.push(text ? `---\n[${a.name}]\n${text}\n---` : t("console.attachments.fileFallback", { name: a.name }));
   }
   return parts.join("\n\n") + "\n\n";
 }

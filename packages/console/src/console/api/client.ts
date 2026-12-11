@@ -5,8 +5,23 @@
 import type { ModelCapabilities, ModelProfileItem, ProviderItem, SessionItem, WorkspaceItem } from "../types";
 import type { UsageContextPart } from "@vuagent/protocol";
 import type { ContextDetail, ContextGroup } from "@vuagent/ui";
+import { defaultConsoleCopy, type VaCopyFn } from "../locale";
+import { useLocaleStore } from "../composables/useLocale";
 
 const JSON_HEADERS: Record<string, string> = { "Content-Type": "application/json" };
+
+/**
+ * Accept-Language（i18n）：随当前 UI 语言偏好下发，服务端据此本地化
+ * schema/错误文案（如 /api/config 的字段 title/description）。
+ * 模块级直读 store（非 inject 场景），仅内存读、无副作用。
+ */
+function acceptLanguageHeader(): Record<string, string> {
+  try {
+    return { "Accept-Language": useLocaleStore().preference.value };
+  } catch {
+    return {};
+  }
+}
 
 /**
  * TASK-011 安全基线：服务端配置 VUAGENT_TOKEN 后要求 Bearer 鉴权。
@@ -28,8 +43,8 @@ function authHeaders(): Record<string, string> {
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
-async function httpGet<T>(url: string): Promise<T | null> {
-  const res = await fetch(url, { headers: authHeaders() });
+async function httpGet<T>(url: string, extraHeaders?: Record<string, string>): Promise<T | null> {
+  const res = await fetch(url, { headers: { ...authHeaders(), ...extraHeaders } });
   if (!res.ok) return null;
   return (await res.json()) as T;
 }
@@ -195,6 +210,7 @@ export async function createWorkspaceTerminal(
   id: string,
   cols = 80,
   rows = 24,
+  t: VaCopyFn = defaultConsoleCopy,
 ): Promise<{ ok: boolean; status: number; id?: string; error?: string }> {
   try {
     const res = await fetch(`/api/workspaces/${id}/terminal`, {
@@ -205,7 +221,7 @@ export async function createWorkspaceTerminal(
     const body = (await res.json().catch(() => ({}))) as { id?: string; error?: string };
     return { ok: res.ok, status: res.status, id: body.id, error: body.error };
   } catch {
-    return { ok: false, status: 0, error: "网络错误" };
+    return { ok: false, status: 0, error: t("console.api.networkError") };
   }
 }
 
@@ -256,7 +272,7 @@ export function deleteWorkspaceById(id: string): Promise<{ success: boolean } | 
  * 与 httpSend 的区别：需要区分 200 取消 / 409 忙碌 / 503 不可用，所以自己读响应体
  * （httpSend 对非 2xx 一律返回 null，会把「用户取消」和「选择器不可用」混成一种降级）。
  */
-export async function pickDirectory(): Promise<PickDirectoryOutcome> {
+export async function pickDirectory(t: VaCopyFn = defaultConsoleCopy): Promise<PickDirectoryOutcome> {
   let res: Response;
   try {
     res = await fetch("/api/workspaces/pick-directory", {
@@ -267,8 +283,8 @@ export async function pickDirectory(): Promise<PickDirectoryOutcome> {
   } catch (err) {
     return {
       kind: "unavailable",
-      error: err instanceof Error && err.name === "TimeoutError" ? "选择框等待超时" : String(err),
-      hint: "重试一次，或直接手动输入绝对路径。",
+      error: err instanceof Error && err.name === "TimeoutError" ? t("console.api.pickTimeout") : String(err),
+      hint: t("console.api.pickRetryHint"),
     };
   }
 
@@ -281,11 +297,11 @@ export async function pickDirectory(): Promise<PickDirectoryOutcome> {
     return { kind: "picked", workspace: body ?? {} };
   }
   if (res.status === 409) {
-    return { kind: "busy", error: body?.error ?? "已有一个文件夹选择框在等待操作" };
+    return { kind: "busy", error: body?.error ?? t("console.api.pickBusy") };
   }
   return {
     kind: "unavailable",
-    error: body?.error ?? `选择器调用失败（HTTP ${res.status}）`,
+    error: body?.error ?? t("console.api.pickFailed", { status: res.status }),
     hint: body?.hint,
   };
 }
@@ -347,7 +363,7 @@ export interface CompactSessionResult {
  * 手动压缩会话历史：服务端把早期轮次摘要化折叠（system + 摘要占位 + 最近 N 轮），
  * 直接返回压缩后的新占用。非 2xx 时抛出携带服务端错误信息的异常（供 toast 展示）。
  */
-export async function compactSession(id: string): Promise<CompactSessionResult> {
+export async function compactSession(id: string, t: VaCopyFn = defaultConsoleCopy): Promise<CompactSessionResult> {
   const res = await fetch(`/api/sessions/${id}/compact`, {
     method: "POST",
     headers: authHeaders(),
@@ -355,7 +371,7 @@ export async function compactSession(id: string): Promise<CompactSessionResult> 
   const json = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error(
-      (json as { error?: string })?.error || `压缩请求失败 [${res.status}] ${res.statusText}`
+      (json as { error?: string })?.error || t("console.api.compactFailed", { status: res.status, statusText: res.statusText })
     );
   }
   return json as CompactSessionResult;
@@ -540,14 +556,14 @@ export async function testModelConnectionApi(body: {
   baseUrl?: string;
   apiKey?: string;
   model: string;
-}): Promise<ModelProbeResult> {
+}, t: VaCopyFn = defaultConsoleCopy): Promise<ModelProbeResult> {
   const res = await fetch("/api/settings/models/test", {
     method: "POST",
     headers: { ...authHeaders(), ...JSON_HEADERS },
     body: JSON.stringify(body),
   });
   if (!res.ok) {
-    throw new Error(`探测请求失败 [${res.status}] ${res.statusText}`);
+    throw new Error(t("console.api.probeFailed", { status: res.status, statusText: res.statusText }));
   }
   return (await res.json()) as ModelProbeResult;
 }
@@ -583,9 +599,9 @@ export interface ConfigNamespace {
   isDefault: boolean;
 }
 
-/** GET /api/config：schema + 各命名空间生效值 */
+/** GET /api/config：schema + 各命名空间生效值（schema 文案按 UI 语言本地化） */
 export function getConfig(): Promise<{ namespaces: ConfigNamespace[] } | null> {
-  return httpGet<{ namespaces: ConfigNamespace[] }>("/api/config");
+  return httpGet<{ namespaces: ConfigNamespace[] }>("/api/config", acceptLanguageHeader());
 }
 
 /** PATCH /api/config/:namespace：部分更新，返回落库后的生效值（含钳制/截断结果） */
@@ -810,7 +826,7 @@ export async function abortSession(sessionId: string): Promise<void> {
    SSE 流（返回原始 Response，由 useChatStream 消费 reader）
    ========================================================================== */
 
-export async function openChatStream(body: ChatRequestBody): Promise<Response> {
+export async function openChatStream(body: ChatRequestBody, t: VaCopyFn = defaultConsoleCopy): Promise<Response> {
   const res = await fetch("/api/chat", {
     method: "POST",
     headers: { ...authHeaders(), ...JSON_HEADERS },
@@ -819,15 +835,15 @@ export async function openChatStream(body: ChatRequestBody): Promise<Response> {
   if (!res.ok) {
     // 优先透出服务端结构化错误（如 IMAGE_INPUT_REJECTED 的指引文案）
     const body = (await res.json().catch(() => null)) as { error?: string } | null;
-    throw new Error(body?.error || `服务器返回错误 [${res.status}] ${res.statusText}`);
+    throw new Error(body?.error || t("console.api.serverError", { status: res.status, statusText: res.statusText }));
   }
   return res;
 }
 
-export async function openSessionStream(sessionId: string): Promise<Response> {
+export async function openSessionStream(sessionId: string, t: VaCopyFn = defaultConsoleCopy): Promise<Response> {
   const res = await fetch(`/api/sessions/${sessionId}/stream`, { headers: authHeaders() });
   if (!res.ok) {
-    throw new Error(`服务器返回错误 [${res.status}] ${res.statusText}`);
+    throw new Error(t("console.api.serverError", { status: res.status, statusText: res.statusText }));
   }
   return res;
 }

@@ -5,6 +5,7 @@
  * 依赖的低层工具（readImageToBase64/disposeAttachments）来自 ../attachments 模块。
  */
 import { ref, type Ref } from "vue";
+import { useConsoleCopy } from "../../locale";
 import { vaToaster } from "@vuagent/ui";
 import { disposeAttachments, readImageToBase64 } from "../attachments";
 import type { AttachmentSource } from "../attachments";
@@ -22,6 +23,7 @@ export interface AttachmentsDeps {
 }
 
 export function useAttachments(deps: AttachmentsDeps) {
+  const { t } = useConsoleCopy();
   const { supportsImageInput } = deps;
 
   const attachments = ref<ComposerAttachment[]>([]);
@@ -60,8 +62,8 @@ export function useAttachments(deps: AttachmentsDeps) {
       // 而不是静默丢弃或等 provider 返回 400。
       if (isImage && !supportsImageInput.value) {
         vaToaster.add({
-          title: `当前模型未声明支持图片输入`,
-          description: "在「模型设置 → 能力标记」中勾选图片后即可上传",
+          title: t("console.attachments.imageNotSupportedTitle"),
+          description: t("console.attachments.imageNotSupportedDesc"),
           kind: "warning",
         });
         continue;
@@ -70,15 +72,19 @@ export function useAttachments(deps: AttachmentsDeps) {
       // 视觉通道（P2）：类型/大小预检与服务端同口径，服务端兜底校验
       if (isImage) {
         if (!IMAGE_MEDIA_WHITELIST.has(f.type)) {
-          vaToaster.add({ title: `不支持的图片类型 ${f.type || "(未知)"}`, description: "支持 png / jpeg / webp / gif", kind: "warning" });
+          vaToaster.add({
+            title: t("console.attachments.unsupportedImageType", { type: f.type || t("console.attachments.unknownType") }),
+            description: t("console.attachments.supportedImageTypes"),
+            kind: "warning",
+          });
           continue;
         }
         if (f.size > IMAGE_MAX_BYTES) {
-          vaToaster.add({ title: `图片「${f.name}」超过 5MB 上限`, kind: "warning" });
+          vaToaster.add({ title: t("console.attachments.imageTooLarge", { name: f.name }), kind: "warning" });
           continue;
         }
         if (attachments.value.filter((a: ComposerAttachment) => a.kind === "image").length >= IMAGE_MAX_PER_TURN) {
-          vaToaster.add({ title: `单轮最多 ${IMAGE_MAX_PER_TURN} 张图片`, kind: "warning" });
+          vaToaster.add({ title: t("console.attachments.tooManyImages", { max: IMAGE_MAX_PER_TURN }), kind: "warning" });
           continue;
         }
       }
@@ -102,7 +108,7 @@ export function useAttachments(deps: AttachmentsDeps) {
         if (!attachments.value.some((a: ComposerAttachment) => a.id === id)) return;
         let content = String(reader.result ?? "");
         if (content.length > ATTACH_INLINE_CAP) {
-          content = `${content.slice(0, ATTACH_INLINE_CAP)}\n…（超出 48KB 已截断）`;
+          content = `${content.slice(0, ATTACH_INLINE_CAP)}\n${t("console.attachments.inlineTruncated")}`;
         }
         attachmentTexts.set(id, content);
       };

@@ -8,6 +8,8 @@
  * 多会话并行时后台会话的消耗按 id 归账，切回时秒级恢复。
  */
 import { reactive, ref } from "vue";
+import { useConsoleCopy } from "../../locale";
+
 import type { ContextPart } from "@vuagent/ui";
 
 /**
@@ -22,6 +24,7 @@ interface UsageEventInput {
 }
 
 export function useContextGauge(getActiveSessionId: () => string) {
+  const { t } = useConsoleCopy();
   const contextUsed = ref(0);
   const contextLimit = ref(128000);
   // 会话累计消耗（计费口径 = Σ各步 prompt+completion，与服务端 TelemetryLedger 同源）
@@ -55,7 +58,7 @@ export function useContextGauge(getActiveSessionId: () => string) {
     // 优先消费服务端分段（system/tools/history）；无 parts 时降级为单段历史
     ctxParts.value = event.parts?.length
       ? event.parts
-      : [{ id: "history", label: "对话历史", tokens: contextUsed.value, kind: "history" }];
+      : [{ id: "history", label: t("console.contextGauge.historyPartLabel"), tokens: contextUsed.value, kind: "history" }];
   }
 
   /** 新会话：仪表归零（等运行时 usage 事件按真实占用覆盖） */

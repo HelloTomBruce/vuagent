@@ -8,6 +8,7 @@
  * 移除零读消费者的 activeAbortController。
  */
 import { computed, ref } from "vue";
+import { useConsoleCopy } from "../locale";
 import { createDeltaBuffer } from "@vuagent/ui";
 import type { DeltaBuffer } from "@vuagent/ui";
 import { openChatStream, openSessionStream } from "../api/client";
@@ -51,6 +52,7 @@ export interface SendPromptOptions {
 }
 
 export function useChatStream(options: ChatStreamOptions) {
+  const { t } = useConsoleCopy();
   const chatTurns = ref<MessageTurn[]>([]);
 
   // ---- 可复用 hooks（TASK-113）----
@@ -120,7 +122,8 @@ export function useChatStream(options: ChatStreamOptions) {
               turn,
               { type: "text_delta", delta: text } as HarnessStreamEvent,
               { isActiveSession: isActiveSession(targetSessionId) },
-              { setPlanSteps: plan.setPlanSteps }
+              { setPlanSteps: plan.setPlanSteps },
+              t
             );
             // 钉底跟随：正文长高后回底。rAF 晚于 Vue DOM patch（scrollHeight 已是新值），
             // isPinned 门控与同帧合并由 useStickToBottom 承担——非 force，用户上翻不打扰
@@ -140,7 +143,8 @@ export function useChatStream(options: ChatStreamOptions) {
       { isActiveSession: isActiveSession(targetSessionId) },
       {
         setPlanSteps: plan.setPlanSteps,
-      }
+      },
+      t
     );
     // 钉底跟随：thought_delta 长高思考框 / 卡片与审批卡插入等改变消息流高度的事件后
     // 回底（usage/traj 已提前 return，不影响消息流高度，天然不触发）。
@@ -169,8 +173,8 @@ export function useChatStream(options: ChatStreamOptions) {
       const { aborted } = await consumeSSEStream<HarnessStreamEvent>({
         open: () =>
           isPostChat
-            ? openChatStream(postBody as ChatRequestBody)
-            : openSessionStream(targetSessionId),
+            ? openChatStream(postBody as ChatRequestBody, t)
+            : openSessionStream(targetSessionId, t),
         signal: abortCtrl.signal,
         onEvent: (event) => handleStreamEvent(event, targetTurn, targetSessionId),
         onDone: () => {
@@ -186,7 +190,7 @@ export function useChatStream(options: ChatStreamOptions) {
     } catch (err: unknown) {
       flushTurnDelta(targetTurn); // 错误文案追加前先落账已收文本（顺序正确）
       const message = (err as { message?: string })?.message || String(err);
-      targetTurn.content += `\n\n*(调用出错: ${message})*`;
+      targetTurn.content += t("console.chatStream.callError", { message });
     } finally {
       flushTurnDelta(targetTurn);
       resetTurnDeltaBuffer(targetTurn);

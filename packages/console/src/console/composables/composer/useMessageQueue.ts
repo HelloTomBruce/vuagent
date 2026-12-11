@@ -5,6 +5,7 @@
  * 队列项附件快照（随迁/释放）经 deps 注入 useAttachments 的存取器——本模块不持有附件状态。
  */
 import { ref, watch, type Ref } from "vue";
+import { useConsoleCopy } from "../../locale";
 import { vaToaster } from "@vuagent/ui";
 import type { QueueItem } from "@vuagent/ui";
 import type { AttachmentSource } from "../attachments";
@@ -23,6 +24,7 @@ export interface MessageQueueDeps {
 }
 
 export function useMessageQueue(deps: MessageQueueDeps) {
+  const { t } = useConsoleCopy();
   const { isRunning, isNewChat, onSend, onStop, takeQueuedAttachments, disposeAttachments } = deps;
 
   const messageQueue = ref<QueueItem[]>([]);
@@ -30,7 +32,11 @@ export function useMessageQueue(deps: MessageQueueDeps) {
   function enqueueMessage(text: string): QueueItem {
     const item: QueueItem = { id: `q-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, text };
     messageQueue.value.push(item);
-    vaToaster.add({ title: "已加入队列", description: "当前会话运行中，结束后自动发送", kind: "info" });
+    vaToaster.add({
+      title: t("console.messageQueue.enqueuedTitle"),
+      description: t("console.messageQueue.enqueuedDesc"),
+      kind: "info",
+    });
     return item;
   }
 
@@ -69,10 +75,18 @@ export function useMessageQueue(deps: MessageQueueDeps) {
     try {
       await onStop();
     } catch {
-      vaToaster.add({ title: "中止当前运行失败", description: "已将该条移到队首，运行结束后自动发送", kind: "warning" });
+      vaToaster.add({
+        title: t("console.messageQueue.stopFailedTitle"),
+        description: t("console.messageQueue.stopFailedDesc"),
+        kind: "warning",
+      });
       return;
     }
-    vaToaster.add({ title: "已中止当前运行", description: "正在发送该条排队消息", kind: "info" });
+    vaToaster.add({
+      title: t("console.messageQueue.stoppedTitle"),
+      description: t("console.messageQueue.stoppedDesc"),
+      kind: "info",
+    });
   }
 
   function onQueueEdit(index: number, text: string) {

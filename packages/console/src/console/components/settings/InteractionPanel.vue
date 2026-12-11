@@ -6,10 +6,22 @@
  *   变更经 watch 自动持久化 localStorage，刷新页面后保持
  */
 import { useInteractionSettings } from "../../composables/useInteractionSettings";
+import { useConsoleCopy } from "../../locale";
+import { useLocaleStore, type LocalePreference } from "../../composables/useLocale";
+import { VaSegmentedControl } from "@vuagent/ui";
 import type { InteractionSettings } from "../../composables/useInteractionSettings";
+
 import { INTERACTION_SETTING_ITEMS } from "./types";
 
 const { settings, updateSetting } = useInteractionSettings();
+const { t } = useConsoleCopy();
+const localeStore = useLocaleStore();
+
+/** 语言选项标签：语言名固定原生写法（国际惯例：语言名不随界面语言翻译），不进目录 */
+const localeOptions = [
+  { value: "zh-CN" as LocalePreference, label: "中文" }, // va-i18n-allow: 语言名固定原生写法，不随界面语言翻译
+  { value: "en-US" as LocalePreference, label: "English" },
+];
 
 function onToggle(key: keyof InteractionSettings) {
   updateSetting(key, !settings.value[key]);
@@ -18,19 +30,37 @@ function onToggle(key: keyof InteractionSettings) {
 
 <template>
   <div class="va-settings__panel va-settings__panel--interaction">
+    <!-- 界面语言（i18n）：紧凑自适应 section（不参与高度均分），切换即时全树生效 -->
+    <div class="va-settings__section va-settings__section--auto">
+      <div class="va-settings__lang">
+        <div>
+          <div class="va-settings__section-title">{{ t('console.locale.sectionTitle') }}</div>
+          <p class="va-console__modal-sub">
+            {{ t('console.locale.sectionDesc') }}
+          </p>
+        </div>
+        <VaSegmentedControl
+          :model-value="localeStore.preference.value"
+          :options="localeOptions"
+          :aria-label="t('console.locale.sectionTitle')"
+          @update:model-value="(v: string) => localeStore.setPreference(v as LocalePreference)"
+        />
+      </div>
+    </div>
+
     <div class="va-settings__section">
       <div>
-        <div class="va-settings__section-title">会话交互与侧栏内容</div>
+        <div class="va-settings__section-title">{{ t('console.interactionPanel.sectionTitle') }}</div>
         <p class="va-console__modal-sub" style="margin-top: 2px">
-          对话折叠行为与右侧边栏的内容显隐，修改即时生效并本地记忆
+          {{ t('console.interactionPanel.sectionDesc') }}
         </p>
       </div>
 
       <div class="va-settings__toggle-list">
         <div v-for="item in INTERACTION_SETTING_ITEMS" :key="item.key" class="va-settings__toggle-row">
           <div class="va-settings__toggle-text">
-            <span class="va-settings__toggle-title">{{ item.title }}</span>
-            <span class="va-settings__toggle-desc">{{ item.description }}</span>
+            <span class="va-settings__toggle-title">{{ t(item.title) }}</span>
+            <span class="va-settings__toggle-desc">{{ t(item.description) }}</span>
           </div>
           <button
             class="va-settings__switch"
@@ -38,7 +68,7 @@ function onToggle(key: keyof InteractionSettings) {
             type="button"
             role="switch"
             :aria-checked="settings[item.key]"
-            :aria-label="item.title"
+            :aria-label="t(item.title)"
             @click="onToggle(item.key)"
           >
             <span class="va-settings__switch-knob" />

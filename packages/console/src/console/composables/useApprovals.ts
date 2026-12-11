@@ -5,6 +5,7 @@
 import type { Ref } from "vue";
 import type { Decision } from "@vuagent/ui";
 import { getAgentComponent } from "@vuagent/ui";
+import { defaultConsoleCopy, type VaCopyFn } from "../locale";
 import { submitAction } from "../api/client";
 import type { SuspendedActionItem } from "../api/client";
 import type { MessageTurn } from "../types";
@@ -28,6 +29,7 @@ export interface ApprovalsOptions {
 export function mapSuspendedToDecisions(
   list: SuspendedActionItem[] | null | undefined,
   previous?: Decision[],
+  t: VaCopyFn = defaultConsoleCopy
 ): Decision[] {
   // 轮询每 10s 重建列表：沿用已在列表中条目的 collapsed 展开态，
   // 否则用户展开某条后会在下一次刷新被强制折回（纯视觉抖动）
@@ -39,14 +41,19 @@ export function mapSuspendedToDecisions(
     const prior = collapsedById.get(String(a.actionId));
     const collapsed = prior !== undefined ? prior : idx !== 0;
     if (level === "L2" || level === "L3") {
-      const label = level === "L3" ? "协作计划待确认" : a.toolName === "ui_form" ? "表单待填写" : "交互待完成";
+      const label =
+        level === "L3"
+          ? t("console.approvals.planPending")
+          : a.toolName === "ui_form"
+            ? t("console.approvals.formPending")
+            : t("console.approvals.interactionPending");
       return {
         id: a.actionId,
-        title: argTitle ? `${label}：${argTitle}` : label,
+        title: argTitle ? t("console.approvals.pendingWithTitle", { label, title: argTitle }) : label,
         detail:
           level === "L3"
-            ? "请在对应会话中编辑步骤并「确认计划/放弃」（超时按用户放弃处理）"
-            : "请在对应会话中完成并提交（取消/超时按用户放弃处理）",
+            ? t("console.approvals.planPendingDetail")
+            : t("console.approvals.pendingDetail"),
         collapsed,
       };
     }
@@ -54,10 +61,10 @@ export function mapSuspendedToDecisions(
     const text = keys.join(", ");
     return {
       id: a.actionId,
-      title: `${a.toolName} 请求执行`,
-      detail: text.length > 120 ? `${text.slice(0, 120)}…` : text || "(无参数)",
-      primary: "批准执行",
-      secondary: "驳回",
+      title: t("console.approvals.execRequestTitle", { toolName: a.toolName }),
+      detail: text.length > 120 ? `${text.slice(0, 120)}…` : text || t("console.approvals.noArgs"),
+      primary: t("console.approvals.approve"),
+      secondary: t("console.approvals.reject"),
       collapsed,
     };
   });

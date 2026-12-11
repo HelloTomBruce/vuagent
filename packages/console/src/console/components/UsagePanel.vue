@@ -8,24 +8,19 @@
  * - 数据域由 Console 单实例持有经 prop 下发（与消息区迷你占比条共享）
  */
 import { computed } from "vue";
-import {
-  VaBreakdownChart,
-  VaDateRangePicker,
-  VaNumberTicker,
-  VaSegmentedControl,
-  VaSkeleton,
-  VaUsageMeter,
-  formatTokens,
-} from "@vuagent/ui";
+import { useConsoleCopy } from "../locale";
+import { VaBreakdownChart, VaDateRangePicker, VaNumberTicker, VaSegmentedControl, VaSkeleton, VaUsageMeter, formatTokens } from "@vuagent/ui";
 import type { UsageState, UsageWindowPreset } from "../composables/useUsage";
 
 const props = defineProps<{ usage: UsageState }>();
 
-const presetOptions: Array<{ value: string; label: string }> = [
-  { value: "24h", label: "24 小时" },
-  { value: "7d", label: "7 天" },
-  { value: "30d", label: "30 天" },
-];
+const { t } = useConsoleCopy();
+
+const presetOptions = computed<Array<{ value: string; label: string }>>(() => [
+  { value: "24h", label: t("console.usagePanel.preset24h") },
+  { value: "7d", label: t("console.usagePanel.preset7d") },
+  { value: "30d", label: t("console.usagePanel.preset30d") },
+]);
 
 const activeSegment = computed(() => (props.usage.isCustom.value ? "" : props.usage.preset.value));
 
@@ -56,11 +51,11 @@ const costByModel = computed(() =>
 
 /** 配额水位（limit=0 不限则隐藏）：used 取准入口径（config.windowMs 窗口），非分析窗口 */
 function humanWindow(ms: number): string {
-  if (ms < 3_600_000) return `${Math.round(ms / 60_000)} 分钟`;
-  if (ms < 86_400_000) return `${Math.round(ms / 3_600_000)} 小时`;
-  return `${Math.round(ms / 86_400_000)} 天`;
+  if (ms < 3_600_000) return t("console.usagePanel.unitMinutes", { n: Math.round(ms / 60_000) });
+  if (ms < 86_400_000) return t("console.usagePanel.unitHours", { n: Math.round(ms / 3_600_000) });
+  return t("console.usagePanel.unitDays", { n: Math.round(ms / 86_400_000) });
 }
-const quotaPeriod = computed(() => `准入窗口 · ${humanWindow(props.usage.limits.value.windowMs)} · 超限新请求 429`);
+const quotaPeriod = computed(() => t("console.usagePanel.quotaPeriod", { window: humanWindow(props.usage.limits.value.windowMs) }));
 const tokenQuota = computed(() => {
   const limit = props.usage.limits.value.windowTokenLimit;
   return limit > 0 ? { limit, used: props.usage.quotaUsage.value?.tokens ?? 0 } : null;
@@ -78,7 +73,7 @@ const usdQuota = computed(() => {
       <VaSegmentedControl
         size="sm"
         full-width
-        aria-label="统计窗口"
+        :aria-label="t('console.usagePanel.windowAria')"
         :options="presetOptions"
         :model-value="activeSegment"
         @update:model-value="onPreset"
@@ -86,12 +81,12 @@ const usdQuota = computed(() => {
       <VaDateRangePicker :months="1" @change="onCustomRange" />
     </div>
     <p class="va-usage__hint">
-      {{ usage.isCustom.value ? "自定义日期区间" : "滚动窗口 · 截止此刻" }}
-      <template v-if="recordCount > 0">· {{ recordCount }} 轮</template>
+      {{ usage.isCustom.value ? t('console.usagePanel.customRange') : t('console.usagePanel.rollingWindow') }}
+      <template v-if="recordCount > 0">{{ t('console.usagePanel.recordCount', { count: recordCount }) }}</template>
     </p>
 
     <!-- 加载骨架（首次加载无数据时） -->
-    <div v-if="usage.loading.value && !usage.summary.value" class="va-usage__loading" aria-label="加载用量数据">
+    <div v-if="usage.loading.value && !usage.summary.value" class="va-usage__loading" :aria-label="t('console.usagePanel.loadingAria')">
       <VaSkeleton :height="44" radius="8px" />
       <VaSkeleton :height="44" radius="8px" />
       <VaSkeleton :height="72" radius="8px" />
@@ -99,8 +94,8 @@ const usdQuota = computed(() => {
 
     <template v-else>
       <!-- 当前会话成本（TASK-056；近 30 天窗口内该会话累计，无记账时隐藏） -->
-      <p v-if="sessionCost" class="va-usage__session-cost" :title="`近 30 天 · ${sessionCost.recordCount} 轮`">
-        当前会话 · {{ formatTokens(sessionCost.tokens) }} tokens · ${{ sessionCost.costUsd.toFixed(4) }}
+      <p v-if="sessionCost" class="va-usage__session-cost" :title="t('console.usagePanel.sessionCostTitle', { count: sessionCost.recordCount })">
+        {{ t('console.usagePanel.sessionCost', { tokens: formatTokens(sessionCost.tokens), cost: sessionCost.costUsd.toFixed(4) }) }}
       </p>
 
       <!-- KPI：token / 费用 -->
@@ -121,7 +116,7 @@ const usdQuota = computed(() => {
             :value="costTotal"
             :format="{ style: 'currency', currency: 'USD' }"
           />
-          <span class="va-usage__kpi-sub">USD · 计价表命中才记钱</span>
+          <span class="va-usage__kpi-sub">{{ t('console.usagePanel.costNote') }}</span>
         </div>
       </div>
 
@@ -143,7 +138,7 @@ const usdQuota = computed(() => {
         />
       </div>
       <p v-if="!tokenQuota && !usdQuota" class="va-usage__hint">
-        未设配额（设置 → 执行 → 成本配额：设窗口 Token/费用上限，达到后新请求 429 拒绝）
+        {{ t('console.usagePanel.noQuota') }}
       </p>
 
       <!-- 按模型成本分解 -->
@@ -151,7 +146,7 @@ const usdQuota = computed(() => {
         <VaBreakdownChart :items="costByModel" unit="USD" bar-scale="max" :max-rows="5" />
       </div>
       <div v-else class="va-console__rtab-empty">
-        <p>所选窗口内暂无用量记录</p>
+        <p>{{ t('console.usagePanel.empty') }}</p>
       </div>
     </template>
   </div>

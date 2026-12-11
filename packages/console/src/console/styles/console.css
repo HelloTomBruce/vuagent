@@ -1510,6 +1510,24 @@
   flex-direction: column;
   gap: 14px;
 }
+
+/* 内容自适应的紧凑 section（如「交互」页语言切换）：不参与剩余高度均分 */
+.va-settings__section--auto {
+  flex: 0 0 auto;
+  row-gap: 0;
+}
+
+/* 紧凑行布局：标题+描述在左、控件在右（与 toggle-row 同视觉语言） */
+.va-settings__lang {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.va-settings__lang .va-console__modal-sub {
+  margin: 2px 0 0;
+}
 .va-settings__section-title {
   font-size: 14px;
   font-weight: 700;

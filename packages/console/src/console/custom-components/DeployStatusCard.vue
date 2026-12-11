@@ -4,7 +4,9 @@
  * 体现 vuagent 开放场景组件能力：大模型执行工具后下发数据，由业务端自定义组件完成高质感渲染。
  */
 import { ref, computed } from "vue";
+import { useConsoleCopy } from "../locale";
 import { Server, Check, Copy, RefreshCw } from "@lucide/vue";
+
 
 export interface DeployStatusProps {
   serviceName: string;
@@ -32,16 +34,18 @@ const props = withDefaults(defineProps<DeployStatusProps>(), {
 const copiedEndpoint = ref<string | null>(null);
 const isRefreshing = ref(false);
 
+const { t } = useConsoleCopy();
+
 const statusMeta = computed(() => {
   switch (props.status) {
     case "healthy":
-      return { label: "健康运行", color: "#16a34a", bg: "#f0fdf4", border: "#bbf7d0", pulse: true };
+      return { label: t("console.deployStatusCard.statusHealthy"), color: "#16a34a", bg: "#f0fdf4", border: "#bbf7d0", pulse: true };
     case "deploying":
-      return { label: "部署更新中", color: "#2563eb", bg: "#eff6ff", border: "#bfdbfe", spin: true };
+      return { label: t("console.deployStatusCard.statusDeploying"), color: "#2563eb", bg: "#eff6ff", border: "#bfdbfe", spin: true };
     case "degraded":
-      return { label: "性能降级", color: "#d97706", bg: "#fffbeb", border: "#fde68a" };
+      return { label: t("console.deployStatusCard.statusDegraded"), color: "#d97706", bg: "#fffbeb", border: "#fde68a" };
     case "failed":
-      return { label: "服务异常", color: "#dc2626", bg: "#fef2f2", border: "#fecaca" };
+      return { label: t("console.deployStatusCard.statusFailed"), color: "#dc2626", bg: "#fef2f2", border: "#fecaca" };
     default:
       return { label: props.status, color: "#64748b", bg: "#f8fafc", border: "#e2e8f0" };
   }
@@ -50,11 +54,11 @@ const statusMeta = computed(() => {
 const envMeta = computed(() => {
   switch (props.environment) {
     case "production":
-      return { label: "PROD 生产", bg: "#fee2e2", color: "#991b1b" };
+      return { label: t("console.deployStatusCard.envProduction"), bg: "#fee2e2", color: "#991b1b" };
     case "staging":
-      return { label: "STAGE 预发", bg: "#e0e7ff", color: "#3730a3" };
+      return { label: t("console.deployStatusCard.envStaging"), bg: "#e0e7ff", color: "#3730a3" };
     case "preview":
-      return { label: "PREVIEW 预览", bg: "#f3e8ff", color: "#6b21a8" };
+      return { label: t("console.deployStatusCard.envPreview"), bg: "#f3e8ff", color: "#6b21a8" };
     default:
       return { label: props.environment.toUpperCase(), bg: "#f1f5f9", color: "#334155" };
   }
@@ -92,7 +96,7 @@ function handleRefresh() {
           <span class="va-deploy-card__name">{{ serviceName }}</span>
           <span class="va-deploy-card__version">{{ version }}</span>
         </div>
-        <span class="va-deploy-card__badge-scene">场景组件 UI</span>
+        <span class="va-deploy-card__badge-scene">{{ t('console.deployStatusCard.sceneBadge') }}</span>
       </div>
 
       <div class="va-deploy-card__status-row">
@@ -123,29 +127,29 @@ function handleRefresh() {
     <!-- 关键运行指标 (3 宫格) -->
     <div class="va-deploy-card__metrics">
       <div class="va-deploy-card__metric-item">
-        <span class="va-deploy-card__metric-label">实例副本</span>
+        <span class="va-deploy-card__metric-label">{{ t('console.deployStatusCard.metricReplicas') }}</span>
         <span class="va-deploy-card__metric-val">{{ metrics?.replicas || "1/1" }}</span>
       </div>
       <div class="va-deploy-card__metric-item">
-        <span class="va-deploy-card__metric-label">CPU 负载</span>
+        <span class="va-deploy-card__metric-label">{{ t('console.deployStatusCard.metricCpu') }}</span>
         <span class="va-deploy-card__metric-val">{{ metrics?.cpu || "8%" }}</span>
       </div>
       <div class="va-deploy-card__metric-item">
-        <span class="va-deploy-card__metric-label">内存占用</span>
+        <span class="va-deploy-card__metric-label">{{ t('console.deployStatusCard.metricMemory') }}</span>
         <span class="va-deploy-card__metric-val">{{ metrics?.memory || "180 MB" }}</span>
       </div>
     </div>
 
     <!-- 服务访问端点 -->
     <div v-if="endpoints && endpoints.length > 0" class="va-deploy-card__section">
-      <span class="va-deploy-card__sec-title">服务访问入口</span>
+      <span class="va-deploy-card__sec-title">{{ t('console.deployStatusCard.endpointsTitle') }}</span>
       <div class="va-deploy-card__endpoints">
         <div v-for="url in endpoints" :key="url" class="va-deploy-card__endpoint-row">
           <span class="va-deploy-card__endpoint-url" :title="url">{{ url }}</span>
           <button
             type="button"
             class="va-deploy-card__btn-copy"
-            :title="copiedEndpoint === url ? '已复制' : '复制端点'"
+            :title="copiedEndpoint === url ? t('console.deployStatusCard.copied') : t('console.deployStatusCard.copyEndpoint')"
             @click="copyUrl(url)"
           >
             <Check v-if="copiedEndpoint === url" :size="12" style="color: #16a34a" />
@@ -171,9 +175,9 @@ function handleRefresh() {
         @click="handleRefresh"
       >
         <RefreshCw :size="12" :class="{ 'va-spin': isRefreshing }" />
-        <span>{{ isRefreshing ? "正在探针巡检…" : "探针巡检" }}</span>
+        <span>{{ isRefreshing ? t('console.deployStatusCard.probing') : t('console.deployStatusCard.probe') }}</span>
       </button>
-      <span class="va-deploy-card__footer-hint">由 @vuagent/ui CardRegistry 动态挂载</span>
+      <span class="va-deploy-card__footer-hint">{{ t('console.deployStatusCard.footerHint') }}</span>
     </div>
   </div>
 </template>

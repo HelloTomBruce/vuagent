@@ -6,6 +6,7 @@
  * 宿主走 TASK-038 的模态确认）。
  */
 import { computed } from "vue";
+import { useConsoleCopy } from "../locale";
 import { Bell, Gauge, Settings } from "@lucide/vue";
 import { VaButton, VaNotificationStack, VaPopover, VaSessionTree, VaSkeleton } from "@vuagent/ui";
 import type { NotificationItem } from "@vuagent/ui";
@@ -97,11 +98,13 @@ const treeWorkspaces = computed(() =>
 function sessionById(id: string) {
   return props.sessions.find((s) => s.id === id);
 }
+
+const { t } = useConsoleCopy();
 </script>
 
 <template>
   <aside class="va-console__sidebar">
-    <div v-if="loading" class="va-console__stree-skeleton" aria-label="加载会话列表">
+    <div v-if="loading" class="va-console__stree-skeleton" :aria-label="t('console.sidebar.loadingAria')">
       <VaSkeleton v-for="i in 6" :key="i" :height="26" radius="6px" :width="i % 2 ? '92%' : '78%'" />
     </div>
     <VaSessionTree
@@ -137,7 +140,7 @@ function sessionById(id: string) {
             @update:open="(open: boolean) => emit('update:notifOpen', open)"
           >
             <template #trigger>
-              <button class="va-console__bell" type="button" aria-label="通知">
+              <button class="va-console__bell" type="button" :aria-label="t('console.sidebar.notifAria')">
                 <Bell :size="15" />
                 <span v-if="unreadCount > 0" class="va-console__bell-badge">{{ unreadCount > 9 ? "9+" : unreadCount }}</span>
               </button>
@@ -145,9 +148,9 @@ function sessionById(id: string) {
             <div class="va-console__notif-panel">
               <VaNotificationStack
                 :notifications="props.notifications ?? []"
-                title="通知"
+                :title="t('console.sidebar.notifTitle')"
                 relative-time
-                empty-label="暂无通知；审批到达与后台任务结束会出现在这里"
+                :empty-label="t('console.sidebar.notifEmpty')"
                 @open="(item: NotificationItem) => emit('open-notification', item)"
                 @read="(id: string) => emit('read-notification', id)"
                 @all-read="emit('all-read')"
@@ -163,7 +166,7 @@ function sessionById(id: string) {
             @update:open="(open: boolean) => emit('update:usageOpen', open)"
           >
             <template #trigger>
-              <button class="va-console__bell" type="button" aria-label="用量">
+              <button class="va-console__bell" type="button" :aria-label="t('console.sidebar.usageAria')">
                 <Gauge :size="15" />
               </button>
             </template>
@@ -175,7 +178,7 @@ function sessionById(id: string) {
             <template #icon>
               <Settings :size="15" />
             </template>
-            设置
+            {{ t('console.sidebar.settings') }}
           </VaButton>
         </div>
       </template>

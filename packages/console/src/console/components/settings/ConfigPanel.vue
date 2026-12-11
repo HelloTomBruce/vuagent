@@ -10,6 +10,7 @@
  *   （与 ToolsPanel 同一模式）；新增配置项只需扩展服务端 schema，零组件改动。
  */
 import { Lock, RotateCcw } from "@lucide/vue";
+import { useConsoleCopy } from "../../locale";
 import { reactive, watch } from "vue";
 import { VaSelect, vaToaster } from "@vuagent/ui";
 import { toolRiskMetaOf } from "./types";
@@ -30,6 +31,8 @@ const emit = defineEmits<{
   (e: "patch", key: string, value: unknown): void;
   (e: "reset"): void;
 }>();
+
+const { t } = useConsoleCopy();
 
 function valueOf(field: ConfigField): unknown {
   return props.namespace?.values?.[field.key] ?? field.default;
@@ -102,8 +105,13 @@ function onNumberCommit(field: ConfigField, e: Event) {
   if (field.max !== undefined) v = Math.min(field.max, v);
   if (v !== raw) {
     vaToaster.add({
-      title: "已按取值范围钳制",
-      description: `${field.title} 允许范围 ${field.min ?? "-∞"} ~ ${field.max ?? "+∞"}，已调整为 ${v}`,
+      title: t("console.configPanel.clampTitle"),
+      description: t("console.configPanel.clampDesc", {
+        title: field.title,
+        min: field.min ?? "-∞",
+        max: field.max ?? "+∞",
+        value: v,
+      }),
       kind: "warning",
     });
     input.value = String(v);
@@ -149,7 +157,7 @@ function onToggle(field: ConfigField) {
       <div v-if="!props.embedded">
         <div class="va-settings__section-title">{{ namespace?.title ?? "" }}</div>
         <p class="va-console__modal-sub" style="margin-top: 2px">
-          {{ namespace?.description ?? "" }}；修改即时生效并由服务端持久化
+          {{ namespace?.description ?? "" }}{{ t('console.configPanel.persistHint') }}
         </p>
       </div>
 
@@ -157,10 +165,10 @@ function onToggle(field: ConfigField) {
       <p v-if="loadError" class="va-settings__tools-error">{{ loadError }}</p>
 
       <!-- 加载态 -->
-      <p v-else-if="loading" class="va-settings__tools-loading">正在加载配置…</p>
+      <p v-else-if="loading" class="va-settings__tools-loading">{{ t('console.configPanel.loading') }}</p>
 
       <!-- 空态 -->
-      <p v-else-if="!namespace" class="va-settings__tools-loading">配置不可用</p>
+      <p v-else-if="!namespace" class="va-settings__tools-loading">{{ t('console.configPanel.unavailable') }}</p>
 
       <!-- schema 驱动字段列表 -->
       <div v-else class="va-settings__toggle-list">
@@ -173,15 +181,15 @@ function onToggle(field: ConfigField) {
                 class="va-settings__tool-badge"
                 :class="toolRiskMetaOf(field.risk).className"
               >
-                {{ toolRiskMetaOf(field.risk).label }}
+                {{ t(toolRiskMetaOf(field.risk).label) }}
               </span>
-              <span v-if="field.locked" class="va-settings__config-lock" :title="`由环境变量 ${field.envLock} 锁定`">
-                <Lock :size="12" /> env 锁定
+              <span v-if="field.locked" class="va-settings__config-lock" :title="t('console.configPanel.envLockTitle', { env: String(field.envLock) })">
+                <Lock :size="12" /> {{ t('console.configPanel.envLockBadge') }}
               </span>
             </div>
             <span class="va-settings__toggle-desc">{{ field.description }}</span>
             <span v-if="field.locked" class="va-settings__toggle-desc va-settings__config-lock-note">
-              由环境变量 {{ field.envLock }} 显式设置锁定（部署级），不可在此修改
+              {{ t('console.configPanel.envLockNote', { env: field.envLock ?? "" }) }}
             </span>
           </div>
 
@@ -261,7 +269,7 @@ function onToggle(field: ConfigField) {
           @click="emit('reset')"
         >
           <RotateCcw :size="13" style="vertical-align: -2px; margin-right: 4px" />
-          恢复默认
+          {{ t('console.configPanel.resetToDefault') }}
         </button>
       </div>
     </div>

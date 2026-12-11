@@ -15,10 +15,12 @@
 //  body margin 8px、100% 高度链断裂。）
 import "@vuagent/ui/tokens.css";
 import "./styles/shell.css";
-import { createApp, type App as VueApp } from "vue";
-import { registerCardComponent } from "@vuagent/ui";
+import { createApp, computed, type App as VueApp } from "vue";
+import { registerCardComponent, VA_LOCALE_KEY, zhCN as uiZhCN, enUS as uiEnUS } from "@vuagent/ui";
 import ConsoleRoot from "./Console.vue";
 import DeployStatusCard from "./console/custom-components/DeployStatusCard.vue";
+import { consoleZhCN, consoleEnUS } from "./console/locale";
+import { initLocalePreference, useLocaleStore } from "./console/composables/useLocale";
 
 export { default as Console } from "./Console.vue";
 /** 主题状态（dev 壳 apps/playground 的主题切换复用；生产壳由 console 内部自用） */
@@ -37,12 +39,25 @@ export function registerBuiltinCardComponents(): void {
 export interface MountConsoleOptions {
   /** 挂载前是否注册内置业务卡片（默认 true） */
   registerBuiltins?: boolean;
+  /** 界面语言（宿主默认值；用户上次选择存 localStorage 且优先于本项）。
+   *  挂载后可在设置弹窗「交互」tab 切换，即时生效并持久化。 */
+  locale?: "zh-CN" | "en-US";
 }
 
 /** 独立挂载 console（生产薄壳入口）；返回 Vue app 便于宿主卸载/扩展 */
 export function mountConsole(el: string | Element, options: MountConsoleOptions = {}): VueApp {
   if (options.registerBuiltins !== false) registerBuiltinCardComponents();
+  // 语言偏好初始化：storage（用户上次选择）> options.locale（宿主默认）> zh-CN
+  initLocalePreference(options.locale);
   const app = createApp(ConsoleRoot);
+  // i18n（i18n-plan §3.2）：app 级 provide **响应式**目录（读语言偏好 store）——
+  // 设置弹窗切换即时全树生效（含 Console.vue 自身模板与 ui 组件内部文案）。
+  // Console 组件的 useConsoleCopy 在无 inject 时也读同一 store，双路径同源。
+  const localeStore = useLocaleStore();
+  app.provide(
+    VA_LOCALE_KEY,
+    computed(() => (localeStore.preference.value === "en-US" ? { ...uiEnUS, ...consoleEnUS } : { ...uiZhCN, ...consoleZhCN }))
+  );
   app.mount(el);
   return app;
 }

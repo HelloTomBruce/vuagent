@@ -5,13 +5,14 @@
  * 避免同一套映射写两遍（review 发现过 composable 与 panel 各有一份）。
  */
 import type { ModelCapabilities, InputModality } from "../types";
+import { defaultConsoleCopy, type VaCopyFn } from "../locale";
 
-const MODALITY_LABEL: Record<InputModality, string> = {
-  text: "文本",
-  image: "图片",
-  audio: "音频",
-  video: "视频",
-  pdf: "PDF",
+const MODALITY_LABEL_KEY: Record<InputModality, string> = {
+  text: "console.capabilityBadges.modalityText",
+  image: "console.capabilityBadges.modalityImage",
+  audio: "console.capabilityBadges.modalityAudio",
+  video: "console.capabilityBadges.modalityVideo",
+  pdf: "console.capabilityBadges.modalityPdf",
 };
 
 /** 上下文窗口的紧凑表示：1024000 → 1024K；小于 1000 原样输出 */
@@ -31,7 +32,8 @@ export interface CapabilityBadgeInput {
  */
 export function capabilityBadges(
   input: CapabilityBadgeInput | ModelCapabilities | undefined,
-  options: { includeText?: boolean } = {}
+  options: { includeText?: boolean } = {},
+  t: VaCopyFn = defaultConsoleCopy
 ): string[] {
   if (!input) return [];
 
@@ -52,11 +54,11 @@ export function capabilityBadges(
 
   for (const mod of cap.inputModalities || []) {
     if (mod === "text" && !options.includeText) continue;
-    badges.push(MODALITY_LABEL[mod] ?? mod);
+    badges.push(t(MODALITY_LABEL_KEY[mod] ?? mod));
   }
 
-  if (cap.reasoning?.supported) badges.push("推理");
-  if (cap.supportedParameters?.includes("tools")) badges.push("工具");
+  if (cap.reasoning?.supported) badges.push(t("console.capabilityBadges.reasoning"));
+  if (cap.supportedParameters?.includes("tools")) badges.push(t("console.capabilityBadges.tools"));
 
   return badges;
 }

@@ -3,6 +3,7 @@
  * 流事件契约统一来自 @vuagent/protocol（TASK-002），此处 re-export 供 console 模块便捷引用。
  */
 import { PROVIDER_PRESETS as PROVIDER_PRESETS_FROM_PROTOCOL, type HarnessStreamEvent, type InputModality, type ModelCapabilities } from "@vuagent/protocol";
+import { defaultConsoleCopy, type VaCopyFn } from "./locale";
 import type { PlanStep, TrajEvent } from "@vuagent/ui";
 
 // 模型能力契约的唯一事实源在 @vuagent/protocol（与服务端共用，避免字段漂移）
@@ -135,10 +136,24 @@ export interface ModelOption {
 /** 模型配置为空时的兜底展示列表（与原 Console.vue 保持一致） */
 export const AVAILABLE_MODELS: ModelOption[] = [
   { id: "deepseek-v3", label: "DeepSeek V3", meta: "deepseek-chat", provider: "DeepSeek", model: "deepseek-chat" },
-  { id: "qwen-2.5-72b", label: "Qwen 2.5 72B", meta: "qwen-2.5-72b", provider: "通义千问", model: "qwen-2.5-72b-instruct" },
+  { id: "qwen-2.5-72b", label: "Qwen 2.5 72B", meta: "qwen-2.5-72b", provider: "通义千问", model: "qwen-2.5-72b-instruct" }, // va-i18n-allow: 公开导出兼容值；消费处经 FALLBACK_PROVIDER_LABEL_KEYS 翻译
   { id: "claude-3-7-sonnet", label: "Claude 3.7 Sonnet", meta: "claude-3-7-sonnet", provider: "Anthropic", model: "claude-3-7-sonnet-20250219" },
-  { id: "ollama-local", label: "Ollama (Local)", meta: "llama3:8b", provider: "Ollama 本地", model: "llama3:8b" },
+  { id: "ollama-local", label: "Ollama (Local)", meta: "llama3:8b", provider: "Ollama 本地", model: "llama3:8b" }, // va-i18n-allow: 公开导出兼容值；消费处经 FALLBACK_PROVIDER_LABEL_KEYS 翻译
 ];
+
+/** 兜底列表里含中文展示名的 provider → 文案键（zh 值与原字面量逐字一致，见 batchLogic） */
+const FALLBACK_PROVIDER_LABEL_KEYS: Record<string, string> = {
+  "qwen-2.5-72b": "console.types.providerQwen",
+  "ollama-local": "console.types.providerOllamaLocal",
+};
+
+/** 兜底模型列表（provider 展示名走文案目录；t 缺省 zh 兜底，向后兼容） */
+export function localizedAvailableModels(t: VaCopyFn = defaultConsoleCopy): ModelOption[] {
+  return AVAILABLE_MODELS.map((m) => {
+    const key = FALLBACK_PROVIDER_LABEL_KEYS[m.id];
+    return key ? { ...m, provider: t(key) } : m;
+  });
+}
 
 export interface PermissionMode {
   id: string;
@@ -147,10 +162,25 @@ export interface PermissionMode {
 }
 
 export const PERMISSION_MODES: PermissionMode[] = [
-  { id: "review", label: "严格审批 (Review)", desc: "写文件、命令执行等需人工确认" },
-  { id: "auto", label: "自动执行 (Auto)", desc: "工具沙箱全自动运行" },
-  { id: "readonly", label: "只读沙箱 (Read-Only)", desc: "禁止一切写入与执行操作" },
+  { id: "review", label: "严格审批 (Review)", desc: "写文件、命令执行等需人工确认" }, // va-i18n-allow: 公开导出兼容值；运行时经 localizedPermissionModes(t) 翻译
+  { id: "auto", label: "自动执行 (Auto)", desc: "工具沙箱全自动运行" }, // va-i18n-allow: 公开导出兼容值；运行时经 localizedPermissionModes(t) 翻译
+  { id: "readonly", label: "只读沙箱 (Read-Only)", desc: "禁止一切写入与执行操作" }, // va-i18n-allow: 公开导出兼容值；运行时经 localizedPermissionModes(t) 翻译
 ];
+
+/** 权限档展示文案的键映射（id → label/desc 键；zh 值与原字面量逐字一致，见 batchLogic） */
+const PERMISSION_MODE_COPY_KEYS: Record<string, { label: string; desc: string }> = {
+  review: { label: "console.types.permissionReviewLabel", desc: "console.types.permissionReviewDesc" },
+  auto: { label: "console.types.permissionAutoLabel", desc: "console.types.permissionAutoDesc" },
+  readonly: { label: "console.types.permissionReadonlyLabel", desc: "console.types.permissionReadonlyDesc" },
+};
+
+/** 权限档展示列表（label/desc 走文案目录；t 缺省 zh 兜底，向后兼容） */
+export function localizedPermissionModes(t: VaCopyFn = defaultConsoleCopy): PermissionMode[] {
+  return PERMISSION_MODES.map((m) => {
+    const keys = PERMISSION_MODE_COPY_KEYS[m.id];
+    return keys ? { ...m, label: t(keys.label), desc: t(keys.desc) } : m;
+  });
+}
 
 export interface ProviderPreset {
   name: string;

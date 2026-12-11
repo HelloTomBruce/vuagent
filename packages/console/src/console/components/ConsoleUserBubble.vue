@@ -5,9 +5,13 @@
  * 经 VaMessageStream 的 #user-bubble 插槽注入，随 VaMessageStream 渲染。
  */
 import { User } from "@lucide/vue";
+import { useConsoleCopy } from "../locale";
+
 import type { MessageTurn } from "../types";
 
 defineProps<{ turn: MessageTurn }>();
+
+const { t } = useConsoleCopy();
 </script>
 
 <template>
@@ -22,15 +26,15 @@ defineProps<{ turn: MessageTurn }>();
             target="_blank"
             rel="noopener"
             class="va-console__user-att-img-link"
-            :title="`${att.name}（点击新窗口查看原图）`"
+            :title="t('console.userBubble.imageTitle', { name: att.name })"
           >
             <img :src="att.dataUrl" :alt="att.name" class="va-console__user-att-img" />
           </a>
           <span
             v-else
             class="va-console__user-att-chip"
-            :title="att.size ? `${att.name} · ${att.size} B` : att.name"
-          >{{ att.kind === "image" ? `[图] ${att.name}` : `[附件] ${att.name}` }}</span>
+            :title="att.size ? t('console.userBubble.attachmentTitle', { name: att.name, size: att.size }) : att.name"
+          >{{ att.kind === "image" ? t('console.userBubble.imageChip', { name: att.name }) : t('console.userBubble.attachmentChip', { name: att.name }) }}</span>
         </template>
       </div>
       <p class="va-console__user-text">{{ turn.content }}</p>

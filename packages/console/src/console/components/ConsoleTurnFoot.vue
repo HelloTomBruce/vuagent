@@ -5,6 +5,7 @@
  * 经 VaMessageStream 的 #actions 插槽注入（每消息一条，随轮存活）。
  */
 import { computed } from "vue";
+import { useConsoleCopy } from "../locale";
 import { VaMessageActions } from "@vuagent/ui";
 import { abortReasonLabelOf } from "../composables/useProcessCollapse";
 import type { MessageTurn } from "../types";
@@ -16,8 +17,10 @@ const emit = defineEmits<{
   (e: "feedback", kind: "up" | "down" | null, reason?: string): void;
 }>();
 
+const { t } = useConsoleCopy();
+
 // 中止事件流中到达（abortedReason 在轮存活期内变化）——必须 computed 保持响应
-const abortLabel = computed(() => abortReasonLabelOf(props.turn.abortedReason));
+const abortLabel = computed(() => abortReasonLabelOf(props.turn.abortedReason, t));
 </script>
 
 <template>
@@ -34,15 +37,15 @@ const abortLabel = computed(() => abortReasonLabelOf(props.turn.abortedReason));
   <!-- 流式输出光标 -->
   <div v-if="turn.isStreaming" class="va-console__streaming-indicator">
     <span class="va-console__cursor-dot" />
-    <span>Agent 正在分析中…</span>
+    <span>{{ t('console.turnFoot.analyzing') }}</span>
   </div>
 
   <!-- TASK-054：中止控制事件徽标（轮级：历史中止轮保留成因呈现） -->
   <div
     v-if="turn.abortedReason"
     class="va-console__abort-badge"
-    :title="`中止成因：${abortLabel}`"
+    :title="t('console.turnFoot.abortReasonTitle', { reason: abortLabel })"
   >
-    ⏹ 任务已中止<template v-if="abortLabel">（{{ abortLabel }}）</template>
+    {{ t('console.turnFoot.aborted') }}<template v-if="abortLabel">{{ t('console.turnFoot.abortReasonSuffix', { reason: abortLabel }) }}</template>
   </div>
 </template>

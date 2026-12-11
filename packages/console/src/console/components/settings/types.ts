@@ -19,67 +19,70 @@ export type SettingsTab =
 /** 左导航条目描述 */
 export interface SettingsTabDescriptor {
   id: SettingsTab;
+  /** i18n 键（console.settings.tabs.<id>.title），消费方经 t() 解析为文案 */
   title: string;
-  /** 导航项下的一句话说明 */
+  /** i18n 键（console.settings.tabs.<id>.description），消费方经 t() 解析 */
   description: string;
 }
 
-/** 设置弹窗左导航描述表（顺序即渲染顺序） */
+/** 设置弹窗左导航描述表（顺序即渲染顺序；title/description 存 i18n 键，消费方 t() 解析——非 setup 模块不持有实例） */
 export const SETTINGS_TABS: SettingsTabDescriptor[] = [
-  { id: "models", title: "模型与 API", description: "供应商、模型与 API Key 配置" },
-  { id: "interaction", title: "交互", description: "自动折叠等交互偏好" },
-  { id: "tools", title: "工具", description: "内置与扩展工具的启用与停用" },
-  { id: "skills", title: "技能", description: "技能目录的启用与停用（下一轮对话生效）" },
-  { id: "mcp", title: "MCP", description: "添加、删除与管理外部 MCP 服务" },
-  { id: "execution", title: "执行", description: "步数超时、上下文预算、工具策略与成本配额" },
-  { id: "security", title: "安全", description: "默认权限模式与网络边界" },
-  { id: "prompt", title: "提示词", description: "系统提示组装块与全局自定义指令" },
+  { id: "models", title: "console.settings.tabs.models.title", description: "console.settings.tabs.models.description" },
+  { id: "interaction", title: "console.settings.tabs.interaction.title", description: "console.settings.tabs.interaction.description" },
+  { id: "tools", title: "console.settings.tabs.tools.title", description: "console.settings.tabs.tools.description" },
+  { id: "skills", title: "console.settings.tabs.skills.title", description: "console.settings.tabs.skills.description" },
+  { id: "mcp", title: "console.settings.tabs.mcp.title", description: "console.settings.tabs.mcp.description" },
+  { id: "execution", title: "console.settings.tabs.execution.title", description: "console.settings.tabs.execution.description" },
+  { id: "security", title: "console.settings.tabs.security.title", description: "console.settings.tabs.security.description" },
+  { id: "prompt", title: "console.settings.tabs.prompt.title", description: "console.settings.tabs.prompt.description" },
 ];
 
 /** 交互设置项描述条目：一行式 toggle（标题 + 一句话说明 + switch） */
 export interface InteractionSettingItem {
   /** 对应 InteractionSettings 的字段 key */
   key: keyof InteractionSettings;
+  /** i18n 键，消费方经 t() 解析为文案 */
   title: string;
+  /** i18n 键，消费方经 t() 解析 */
   description: string;
 }
 
-/** 交互设置项描述表（v1：TASK-015 的两个自动折叠开关；均开启时收进「已完成」摘要条） */
+/** 交互设置项描述表（v1：TASK-015 的两个自动折叠开关；均开启时收进「已完成」摘要条；title/description 存 i18n 键） */
 export const INTERACTION_SETTING_ITEMS: InteractionSettingItem[] = [
   {
     key: "autoCollapseThought",
-    title: "自动折叠思考过程",
-    description: "本轮输出结束后折叠思考过程；与下一项同时开启时收进「已完成」摘要条，点击可展开",
+    title: "console.settings.interaction.autoCollapseThought.title",
+    description: "console.settings.interaction.autoCollapseThought.description",
   },
   {
     key: "autoCollapseToolCards",
-    title: "自动折叠工具执行卡片",
-    description: "本轮输出结束后折叠工具调用；与上一项同时开启时收进「已完成」摘要条，只留文本结果；失败卡片始终展开",
+    title: "console.settings.interaction.autoCollapseToolCards.title",
+    description: "console.settings.interaction.autoCollapseToolCards.description",
   },
   {
     key: "showApprovals",
-    title: "右侧边栏显示审批收件箱",
-    description: "跨会话的人机协同 (HITL) 待审批决策；关闭后右侧边栏不再展示该分区",
+    title: "console.settings.interaction.showApprovals.title",
+    description: "console.settings.interaction.showApprovals.description",
   },
   {
     key: "showFileTree",
-    title: "右侧边栏显示工作区文件树",
-    description: "当前工作区的目录结构（只读预览，深度 4 层）；关闭后右侧边栏不再展示该分区",
+    title: "console.settings.interaction.showFileTree.title",
+    description: "console.settings.interaction.showFileTree.description",
   },
   {
     key: "showUsage",
-    title: "侧边栏显示成本用量入口",
-    description: "滚动窗口/自定义区间的 token 与费用、按模型分解与配额水位；关闭后左侧栏 footer 不再展示用量入口",
+    title: "console.settings.interaction.showUsage.title",
+    description: "console.settings.interaction.showUsage.description",
   },
   {
     key: "showGit",
-    title: "右侧边栏显示 Git 状态 tab",
-    description: "当前工作区的分支与变更文件（只读 git status，复用文件树状态徽标）；关闭后右侧边栏不再展示该 tab",
+    title: "console.settings.interaction.showGit.title",
+    description: "console.settings.interaction.showGit.description",
   },
   {
     key: "showTerminal",
-    title: "右侧边栏显示终端 tab",
-    description: "当前工作区根目录的交互终端（node-pty）；关闭后右侧边栏不再展示该 tab",
+    title: "console.settings.interaction.showTerminal.title",
+    description: "console.settings.interaction.showTerminal.description",
   },
 ];
 
@@ -97,11 +100,11 @@ export interface ToolRiskMeta {
   className: string;
 }
 
-/** 风险等级 → 徽标描述表（未知等级回退 medium 行由消费方兜底） */
+/** 风险等级 → 徽标描述表（label 存 i18n 键，消费方 t() 解析；未知等级回退 medium 行由消费方兜底） */
 export const TOOL_RISK_META: Record<ToolRiskLevel, ToolRiskMeta> = {
-  high: { label: "高风险", className: "va-settings__tool-badge--high" },
-  medium: { label: "中风险", className: "va-settings__tool-badge--medium" },
-  low: { label: "低风险", className: "va-settings__tool-badge--low" },
+  high: { label: "console.settings.risk.high", className: "va-settings__tool-badge--high" },
+  medium: { label: "console.settings.risk.medium", className: "va-settings__tool-badge--medium" },
+  low: { label: "console.settings.risk.low", className: "va-settings__tool-badge--low" },
 };
 
 /** 徽标描述表兜底取值：服务端未知/新增等级时按中风险展示 */

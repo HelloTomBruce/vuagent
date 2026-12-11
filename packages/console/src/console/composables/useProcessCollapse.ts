@@ -9,6 +9,7 @@
  * 历史恢复：turn 挂载时已是完成态，直接落摘要条（真实耗时未知，不展示该段）。
  */
 import { computed, onMounted, ref, watch, type ComputedRef, type Ref } from "vue";
+import { defaultConsoleCopy, type VaCopyFn } from "../locale";
 import {
   shouldCollapseProcessOnFinish,
   shouldCollapseThoughtOnFinish,
@@ -80,19 +81,19 @@ export function useProcessCollapse(turn: MessageTurn): ProcessCollapseState {
   return state;
 }
 
-/** 中止成因的可读标签（TASK-054，自 AssistantTurn 平移） */
-export function abortReasonLabelOf(reason: string | undefined | null): string {
+/** 中止成因的可读标签（TASK-054，自 AssistantTurn 平移）；t 由调用方注入（跟随宿主语言），缺省 defaultConsoleCopy（zh-CN 默认目录） */
+export function abortReasonLabelOf(reason: string | undefined | null, t: VaCopyFn = defaultConsoleCopy): string {
   switch (reason) {
     case "user":
-      return "手动停止";
+      return t("console.turnFoot.abortReasonUser");
     case "timeout":
-      return "看门狗超时";
+      return t("console.turnFoot.abortReasonTimeout");
     case "preempt":
-      return "被新请求顶替";
+      return t("console.turnFoot.abortReasonPreempt");
     case "process_restart":
-      return "服务重启中断";
+      return t("console.turnFoot.abortReasonRestart");
     case "token_budget":
-      return "token 预算熔断";
+      return t("console.turnFoot.abortReasonTokenBudget");
     default:
       return "";
   }

@@ -3,6 +3,7 @@
  * 从原 Console.vue 工作区相关逻辑平移，行为保持一致
  */
 import { computed, ref } from "vue";
+import { useConsoleCopy } from "../locale";
 import {
   createWorkspace,
   deleteWorkspaceById,
@@ -25,6 +26,7 @@ export interface WorkspacesOptions {
 }
 
 export function useWorkspaces(options: WorkspacesOptions = {}) {
+  const { t } = useConsoleCopy();
   const workspaces = ref<WorkspaceItem[]>([]);
   const activeWorkspaceId = ref("");
 
@@ -63,11 +65,11 @@ export function useWorkspaces(options: WorkspacesOptions = {}) {
    */
   async function pickAndCreateWorkspace() {
     options.closeMenus?.();
-    const outcome = await pickDirectory();
+    const outcome = await pickDirectory(t);
 
     if (outcome.kind === "cancelled") return;
     if (outcome.kind === "busy") {
-      vaToaster.add({ title: "选择框已打开", description: outcome.error, kind: "warning" });
+      vaToaster.add({ title: t("console.workspaces.pickerBusyTitle"), description: outcome.error, kind: "warning" });
       return;
     }
     if (outcome.kind === "picked") {
@@ -78,17 +80,23 @@ export function useWorkspaces(options: WorkspacesOptions = {}) {
 
     console.warn("系统文件夹选择框不可用:", outcome.error);
     vaToaster.add({
-      title: "无法打开系统文件夹选择框",
+      title: t("console.workspaces.pickerUnavailableTitle"),
       description: outcome.hint ? `${outcome.error}——${outcome.hint}` : outcome.error,
       kind: "warning",
     });
     // 手动输入兜底：把「为什么退到这里」写清楚，不让它看起来像默认交互
-    const manualPath = await askText({
-      title: "手动输入工作区路径",
-      description: `${outcome.error}${outcome.hint ? `（${outcome.hint}）` : ""}\n也可以直接输入本地项目文件夹的绝对路径。`,
-      placeholder: "/Users/username/project",
-      confirmText: "创建",
-    });
+    const manualPath = await askText(
+      {
+        title: t("console.workspaces.manualPathTitle"),
+        description: t("console.workspaces.manualPathDesc", {
+          error: outcome.error,
+          hint: outcome.hint ? `（${outcome.hint}）` : "",
+        }),
+        placeholder: "/Users/username/project",
+        confirmText: t("console.common.create"),
+      },
+      t
+    );
     if (!manualPath?.trim()) return;
 
     try {
@@ -104,7 +112,7 @@ export function useWorkspaces(options: WorkspacesOptions = {}) {
       }
     } catch (e) {
       vaToaster.add({
-        title: "创建工作区失败",
+        title: t("console.workspaces.createFailedTitle"),
         description: String(e),
         kind: "danger",
       });
@@ -120,9 +128,11 @@ export function useWorkspaces(options: WorkspacesOptions = {}) {
   async function askDeleteWorkspace(wsId: string) {
     const target = workspaces.value.find((w) => w.id === wsId);
     const ok = await vaConfirm({
-      title: "删除这个工作区？",
-      description: `「${target?.name || "未命名工作区"}」及其下的全部会话将被删除，此操作不可撤销。`,
-      confirmText: "删除",
+      title: t("console.workspaces.deleteConfirmTitle"),
+      description: t("console.workspaces.deleteConfirmDesc", {
+        name: target?.name || t("console.workspaces.untitledWorkspace"),
+      }),
+      confirmText: t("console.common.delete"),
       tone: "danger",
       icon: true,
     });
@@ -157,8 +167,8 @@ export function useWorkspaces(options: WorkspacesOptions = {}) {
         await pickAndCreateWorkspace();
         if (!activeWorkspaceId.value) {
           vaToaster.add({
-            title: "任务未发送",
-            description: "尚未选择工作区——已保留输入，选择或新建工作区后再次发送即可。",
+            title: t("console.workspaces.taskNotSentTitle"),
+            description: t("console.workspaces.taskNotSentDesc"),
             kind: "info",
           });
           return false;

@@ -8,6 +8,8 @@
  *   不覆盖新会话的状态（历史踩坑：慢接口回包串会话）。
  */
 import { computed, ref } from "vue";
+import { useConsoleCopy } from "../locale";
+
 import type { ContextDetail, ContextItem } from "@vuagent/ui";
 import {
   getSessionContext,
@@ -17,6 +19,7 @@ import {
 } from "../api/client";
 
 export function useSessionContext(getSessionId: () => string) {
+  const { t } = useConsoleCopy();
   const snapshot = ref<SessionContextSnapshot | null>(null);
   const loading = ref(false);
   /** 请求错误（区分「服务端不可用」与「会话无历史」：后者由 snapshot.reason 表达） */
@@ -56,7 +59,7 @@ export function useSessionContext(getSessionId: () => string) {
       if (my !== seq) return; // 已切到别的会话/又发起了新请求
       snapshot.value = next;
       if (!next) {
-        error.value = "上下文读取失败";
+        error.value = t("console.sessionContext.snapshotLoadFailed");
         return;
       }
       // 选中项若在新快照里不存在（压缩/归档后块会被折叠），清空详情而不是留着旧行
@@ -83,7 +86,7 @@ export function useSessionContext(getSessionId: () => string) {
       // 回包时用户可能已换了选中项或换了会话
       if (my !== detailSeq || selectedId.value !== id) return;
       detail.value = next;
-      if (!next) error.value = "正文读取失败";
+      if (!next) error.value = t("console.sessionContext.detailLoadFailed");
     } finally {
       if (my === detailSeq) detailLoading.value = false;
     }

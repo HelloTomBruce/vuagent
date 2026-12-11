@@ -13,10 +13,14 @@ import { useModelProfiles } from "../composables/useModelProfiles";
 import { deleteModelProfileById, listProviders, createProviderApi } from "../api/client";
 import { vaToaster } from "@vuagent/ui";
 
-vi.mock("@vuagent/ui", () => ({
-  vaConfirm: vi.fn(async () => true),
-  vaToaster: { add: vi.fn() },
-}));
+vi.mock("@vuagent/ui", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@vuagent/ui")>();
+  return {
+    ...actual,
+    vaConfirm: vi.fn(async () => true),
+    vaToaster: { add: vi.fn() },
+  };
+});
 
 vi.mock("../api/client", () => ({
   createModelUnderProvider: vi.fn(),

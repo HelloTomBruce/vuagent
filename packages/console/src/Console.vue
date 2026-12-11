@@ -9,6 +9,7 @@
  * 本文件只保留：组合式装配、欢迎页 hero 文案与用户动作编排。
  */
 import { computed, nextTick, onMounted, onUnmounted, ref, useTemplateRef, watch } from "vue";
+import { useConsoleCopy } from "./console/locale";
 import { ArrowRight, ChevronDown, History, PanelRight, Route } from "@lucide/vue";
 import { formatTokens, VaCommandMenu, VaComposer, VaConfirmHost, VaContextWindow, VaEmptyHero, VaPopover, VaQueueDock, VaSegmentedControl, VaSkeleton, VaSkillsPanel, VaToaster, VaTooltip, VaTrajectory, vaToaster } from "@vuagent/ui";
 import type { CommandItem, NotificationItem } from "@vuagent/ui";
@@ -58,12 +59,13 @@ import { useWorkspaces } from "./console/composables/useWorkspaces";
 import { useTheme, type ThemePreference } from "./console/composables/useTheme";
 import { useUsage } from "./console/composables/useUsage";
 import { useInteractionSettings } from "./console/composables/useInteractionSettings";
-import { PERMISSION_MODES } from "./console/types";
+import { localizedPermissionModes } from "./console/types";
 import type { SessionItem } from "./console/types";
 
 /* ==========================================================================
    纯视图状态
    ========================================================================== */
+const { t } = useConsoleCopy();
 const isNewChat = ref<boolean>(true);
 /** 主区视图 tab：对话 / 轨迹 / 上下文（三者宽幅并列，对话为默认视图） */
 const mainViewTab = ref<"chat" | "traj" | "ctx">("chat");
@@ -76,7 +78,7 @@ const composerText = ref<string>("");
  */
 const defaultPermission = ref<string>("review");
 const activePermission = ref<string>(defaultPermission.value);
-const permissionModes = PERMISSION_MODES;
+const permissionModes = computed(() => localizedPermissionModes(t));
 
 // 工具清单与配置中心数据域（TASK-043 收敛：security.defaultPermissionMode 同步进权限档）
 const {
@@ -174,7 +176,7 @@ let pendingPollTimer: ReturnType<typeof setInterval> | undefined;
 async function refreshPendingActions() {
   try {
     // 传入旧列表：轮询重建时沿用各条目的展开态（不被 10s 刷新折回）
-    pendingDecisions.value = mapSuspendedToDecisions(await listSuspendedActions(), pendingDecisions.value);
+    pendingDecisions.value = mapSuspendedToDecisions(await listSuspendedActions(), pendingDecisions.value, t);
   } catch (e) {
     console.error("拉取待审批列表失败:", e);
   }
@@ -184,8 +186,8 @@ async function onDecide(decision: Decision, answer: "primary" | "secondary") {
   const ok = await submitApproval(decision.id, answer === "primary");
   vaToaster.add({
     // 按真实提交结果反馈：422/409/已处理等失败不得弹「已批准」误导
-    title: ok ? (answer === "primary" ? "已批准执行" : "已驳回操作") : "决策提交失败",
-    description: ok ? decision.title : "该挂起可能已在会话内被处理、已超时或不接受此入口的决策",
+    title: ok ? (answer === "primary" ? t("console.root.approvedExecution") : t("console.root.deniedAction")) : t("console.root.decisionFailed"),
+    description: ok ? decision.title : t("console.root.decisionFailedDesc"),
     kind: ok && answer === "primary" ? "success" : "warning",
   });
   await refreshPendingActions();
@@ -321,24 +323,24 @@ function onGlobalKeydown(e: KeyboardEvent) {
 
 const commands = computed<CommandItem[]>(() => {
   const list: CommandItem[] = [];
-  list.push({ id: "new-chat", label: "新建会话", group: "会话" });
+  list.push({ id: "new-chat", label: t("console.root.cmdNewChat"), group: t("console.root.groupSessions") });
   for (const sess of sessions.value.filter((x) => !x.archived && x.status !== "archived").slice(0, 8)) {
-    list.push({ id: `session:${sess.id}`, label: `打开会话：${sess.title}`, group: "会话", keywords: sess.title });
+    list.push({ id: `session:${sess.id}`, label: t("console.root.cmdOpenSession", { title: sess.title }), group: t("console.root.groupSessions"), keywords: sess.title });
   }
   for (const w of workspaces.value) {
-    list.push({ id: `ws:${w.id}`, label: `切换工作区：${w.name}`, group: "工作区", keywords: w.name });
+    list.push({ id: `ws:${w.id}`, label: t("console.root.cmdSwitchWorkspace", { name: w.name }), group: t("console.root.groupWorkspaces"), keywords: w.name });
   }
-  for (const p of permissionModes) {
-    list.push({ id: `perm:${p.id}`, label: `权限档：${p.label}`, group: "权限", keywords: p.id });
+  for (const p of permissionModes.value) {
+    list.push({ id: `perm:${p.id}`, label: t("console.root.cmdPermission", { label: p.label }), group: t("console.root.groupPermissions"), keywords: p.id });
   }
-  const themes: Array<[ThemePreference, string]> = [["light", "亮色"], ["dark", "暗色"], ["system", "跟随系统"]];
+  const themes: Array<[ThemePreference, string]> = [["light", t("console.root.themeLight")], ["dark", t("console.root.themeDark")], ["system", t("console.root.themeSystem")]];
   for (const [v, label] of themes) {
-    list.push({ id: `theme:${v}`, label: `主题：${label}`, group: "外观" });
+    list.push({ id: `theme:${v}`, label: t("console.root.cmdTheme", { label }), group: t("console.root.groupAppearance") });
   }
-  list.push({ id: "open-settings", label: "打开设置", group: "操作" });
-  if (interactionSettings.value.showUsage) list.push({ id: "usage-panel", label: "打开用量面板", group: "操作" });
-  list.push({ id: "compact", label: "压缩当前会话上下文", group: "操作", disabled: isNewChat.value || isRunning.value });
-  list.push({ id: "stop", label: "中止当前运行", group: "操作", danger: true, disabled: !isRunning.value });
+  list.push({ id: "open-settings", label: t("console.root.cmdOpenSettings"), group: t("console.root.groupActions") });
+  if (interactionSettings.value.showUsage) list.push({ id: "usage-panel", label: t("console.root.cmdOpenUsage"), group: t("console.root.groupActions") });
+  list.push({ id: "compact", label: t("console.root.cmdCompact"), group: t("console.root.groupActions"), disabled: isNewChat.value || isRunning.value });
+  list.push({ id: "stop", label: t("console.root.cmdStop"), group: t("console.root.groupActions"), danger: true, disabled: !isRunning.value });
   return list;
 });
 
@@ -393,8 +395,8 @@ watch(
       seenApprovalIds.add(aid);
       pushNotification({
         id: `approval-${aid}`,
-        title: "待审批决策",
-        body: d.detail || d.title || "有操作等待你的批准",
+        title: t("console.root.notifApprovalTitle"),
+        body: d.detail || d.title || t("console.root.notifApprovalBody"),
         kind: "warning",
         createdAt: Date.now(),
         unread: true,
@@ -417,8 +419,8 @@ watch(
         const sess = sessions.value.find((x) => x.id === sid);
         pushNotification({
           id: `done-${sid}`,
-          title: "任务已结束",
-          body: `会话「${sess?.title ?? sid}」运行完成，点击查看`,
+          title: t("console.root.notifDoneTitle"),
+          body: t("console.root.notifDoneBody", { title: sess?.title ?? sid }),
           kind: "success",
           createdAt: Date.now(),
           unread: true,
@@ -474,7 +476,7 @@ const composerModels = computed(() =>
   }))
 );
 const composerPermissions = computed(() =>
-  permissionModes.map((p) => ({ id: p.id, label: p.label, desc: p.desc }))
+  permissionModes.value.map((p) => ({ id: p.id, label: p.label, desc: p.desc }))
 );
 
 /** 上下文窗口仪表分段：优先消费 usage 事件的协议级分段(system/tools/history)；
@@ -482,7 +484,7 @@ const composerPermissions = computed(() =>
 const ctxParts = computed<ContextPart[]>(() =>
   streamCtxParts.value.length > 0
     ? streamCtxParts.value
-    : [{ id: "history", label: "对话历史", tokens: contextUsed.value, kind: "history" }]
+    : [{ id: "history", label: t("console.root.ctxHistoryLabel"), tokens: contextUsed.value, kind: "history" }]
 );
 
 /** 压缩中：历史格子微光收缩（VaContextWindow 内置动画），按钮进入禁用态 */
@@ -562,20 +564,20 @@ async function onCompactSession() {
   if (isCompacting.value) return;
   const sid = activeSessionId.value;
   if (!sid || isNewChat.value) {
-    vaToaster.add({ title: "新会话暂无历史可压缩", kind: "info" });
+    vaToaster.add({ title: t("console.root.compactEmptySession"), kind: "info" });
     return;
   }
   if (isRunning.value) {
-    vaToaster.add({ title: "会话执行中，请等待本轮结束后再压缩", kind: "warning" });
+    vaToaster.add({ title: t("console.root.compactRunning"), kind: "warning" });
     return;
   }
   isCompacting.value = true;
   try {
-    const result = await compactSession(sid);
+    const result = await compactSession(sid, t);
     if (!result.compacted) {
       vaToaster.add({
-        title: "历史较少，暂无需压缩",
-        description: `当前占用 ${formatTokens(result.totalTokens)} tokens`,
+        title: t("console.root.compactNotNeeded"),
+        description: t("console.root.compactUsage", { tokens: formatTokens(result.totalTokens) }),
         kind: "info",
       });
       return;
@@ -584,15 +586,15 @@ async function onCompactSession() {
     contextUsed.value = result.totalTokens;
     streamCtxParts.value = result.parts?.length
       ? result.parts
-      : [{ id: "history", label: "对话历史", tokens: result.totalTokens, kind: "history" }];
+      : [{ id: "history", label: t("console.root.ctxHistoryLabel"), tokens: result.totalTokens, kind: "history" }];
     vaToaster.add({
-      title: `已压缩，释放 ${formatTokens(result.freed)} tokens`,
-      description: `${result.compactedTurnCount} 轮早期历史已折叠为摘要`,
+      title: t("console.root.compacted", { tokens: formatTokens(result.freed) }),
+      description: t("console.root.compactedDesc", { count: result.compactedTurnCount }),
       kind: "success",
     });
   } catch (e) {
     vaToaster.add({
-      title: "压缩失败",
+      title: t("console.root.compactFailed"),
       description: e instanceof Error ? e.message : String(e),
       kind: "danger",
     });
@@ -610,8 +612,8 @@ function openContextView() {
 function onLocateContextTurn(turnIndex: number) {
   mainViewTab.value = "traj";
   vaToaster.add({
-    title: "已切到轨迹视图",
-    description: `第 ${turnIndex + 1} 轮在台账分组处`,
+    title: t("console.root.switchedToTraj"),
+    description: t("console.root.trajLocateDesc", { round: turnIndex + 1 }),
     kind: "info",
   });
 }
@@ -690,7 +692,7 @@ onUnmounted(() => {
 function onFeedback(kind: "up" | "down" | null, reason?: string) {
   if (kind === null) return;
   vaToaster.add({
-    title: kind === "up" ? "感谢认可！" : "已记录反馈",
+    title: kind === "up" ? t("console.root.feedbackUp") : t("console.root.feedbackDown"),
     description: reason,
     kind: "success",
   });
@@ -805,7 +807,7 @@ async function handleSend(promptOverride?: string, queueItemId?: string) {
   // @提及令牌展开：文本中仍存在的已插入引用 → 追加显式块（内联 @path 一并保留可读）
   const mentionBlocks = [...referencedFiles].filter((fp) => prompt.includes(`@${fp}`));
   if (mentionBlocks.length > 0) {
-    prompt += mentionBlocks.map((fp) => `\n\n[@引用文件] ${fp}`).join("");
+    prompt += mentionBlocks.map((fp) => `\n\n[@引用文件] ${fp}`).join(""); // va-i18n-allow: @提及令牌进 prompt 协议文本（发往模型），非 UI 渲染文案
     for (const fp of mentionBlocks) referencedFiles.delete(fp);
   }
   // 附件来源（TASK-082）：直发读 composer 实时态；队列 flush 读入队快照。
@@ -816,11 +818,11 @@ async function handleSend(promptOverride?: string, queueItemId?: string) {
   const turnImages = skipAttachments ? undefined : await collectTurnImages(attachSrc);
   const turnAttachments = skipAttachments ? undefined : collectTurnAttachments(attachSrc);
   if (!promptOverride && attachments.value.length > 0) {
-    const prefix = buildAttachmentPrefix(attachSrc);
+    const prefix = buildAttachmentPrefix(attachSrc, t);
     prompt = prompt ? `${prefix}${prompt}` : prefix.trim();
     clearAttachments();
   } else if (queuedSnap) {
-    const prefix = buildAttachmentPrefix(queuedSnap);
+    const prefix = buildAttachmentPrefix(queuedSnap, t);
     if (prefix) prompt = prompt ? `${prefix}${prompt}` : prefix.trim();
     disposeAttachments(queuedSnap); // 快照已消费：释放对象 URL / 缓存
   }
@@ -910,7 +912,7 @@ function quickFillPrompt(text: string) {
         :close-on-outside-click="true"
         :close-on-escape="false"
       >
-        <div class="va-console__mention" role="listbox" aria-label="引用工作区文件">
+        <div class="va-console__mention" role="listbox" :aria-label="t('console.root.mentionAria')">
           <div v-if="mentionFilesLoading" class="va-console__mention-loading">
             <VaSkeleton v-for="i in 3" :key="i" :height="22" radius="6px" :width="i === 2 ? '84%' : '100%'" />
           </div>
@@ -930,7 +932,7 @@ function quickFillPrompt(text: string) {
             </button>
           </template>
           <p v-else class="va-console__mention-empty">
-            无匹配文件（输入 @路径关键词 过滤工作区文件）
+            {{ t('console.root.mentionEmpty') }}
           </p>
         </div>
       </VaPopover>
@@ -944,7 +946,7 @@ function quickFillPrompt(text: string) {
         :close-on-outside-click="true"
         :close-on-escape="false"
       >
-        <div class="va-console__mention" role="listbox" aria-label="技能列表">
+        <div class="va-console__mention" role="listbox" :aria-label="t('console.root.skillsAria')">
           <template v-if="skillOptions.length > 0">
             <button
               v-for="(sk, i) in skillOptions"
@@ -962,7 +964,7 @@ function quickFillPrompt(text: string) {
             </button>
           </template>
           <p v-else class="va-console__mention-empty">
-            无匹配技能（输入 /名称 过滤；技能可在设置 → 技能 中管理）
+            {{ t('console.root.skillsEmpty') }}
           </p>
         </div>
       </VaPopover>
@@ -972,7 +974,7 @@ function quickFillPrompt(text: string) {
       <VaCommandMenu
         v-model:open="cmdOpen"
         :commands="commands"
-        trigger-label="命令"
+        :trigger-label="t('console.root.commandTrigger')"
         hotkey="⌘K"
         hide-trigger
         @select="onCommandSelect"
@@ -982,8 +984,8 @@ function quickFillPrompt(text: string) {
         <div class="va-console__welcome-hero">
           <VaEmptyHero
             :workspaces="heroWorkspaces"
-            title="准备好开启新任务了吗？"
-            description="面向工程任务的自主 Agent 工作台：支持代码修改、工具执行与丰富场景卡片"
+            :title="t('console.root.heroTitle')"
+            :description="t('console.root.heroDescription')"
             @create-session="onHeroCreateSession"
             @create-workspace="pickAndCreateWorkspace"
           />
@@ -993,15 +995,15 @@ function quickFillPrompt(text: string) {
             <!-- 无工作区引导条（0.9 实测缺陷：此前发送静默失败，用户不知道要先有工作区）：
                  不禁用发送（「发送 → 选目录 → 自动继续」是合法流畅路径），只给预期 -->
             <div v-if="workspaces.length === 0" class="va-console__ws-guide" data-testid="ws-guide">
-              <span>尚无工作区——点「发送」后将引导选择项目文件夹（可取消改为手动输入路径）</span>
+              <span>{{ t('console.root.wsGuide') }}</span>
               <button class="va-console__ws-guide-btn" type="button" @click="pickAndCreateWorkspace">
-                新建工作区
+                {{ t('console.root.wsGuideCreate') }}
               </button>
             </div>
             <VaComposer
               ref="composerRef"
               v-model:text="composerText"
-              placeholder="给 Agent 一个任务（如：重构认证模块并编写单元测试）…"
+              :placeholder="t('console.root.composerPlaceholderNew')"
               :disabled="isRunning"
               :max-height="180"
               :models="composerModels"
@@ -1024,7 +1026,7 @@ function quickFillPrompt(text: string) {
                     <button class="va-console__seat-btn" type="button">
                       <History :size="12" />
                       <span class="va-console__seat-text">Context: {{ formatTokens(contextUsed) }} / {{ formatTokens(contextLimit) }}</span>
-                      <span class="va-console__seat-text" title="会话累计消耗（计费口径：Σ各步 prompt+completion，含压缩前所有轮次）">· Session: {{ formatTokens(sessionTokensUsed) }}</span>
+                      <span class="va-console__seat-text" :title="t('console.root.sessionTokensTitle')">· Session: {{ formatTokens(sessionTokensUsed) }}</span>
                       <ChevronDown :size="11" />
                     </button>
                   </template>
@@ -1038,7 +1040,7 @@ function quickFillPrompt(text: string) {
                     />
                     <!-- 数字 → 内容的自然出口：完整清单在主区「上下文」tab -->
                     <button class="va-console__ctx-open" type="button" @click="openContextView">
-                      <span>打开完整上下文</span>
+                      <span>{{ t('console.root.openFullContext') }}</span>
                       <ArrowRight :size="12" aria-hidden="true" />
                     </button>
                   </div>
@@ -1066,34 +1068,34 @@ function quickFillPrompt(text: string) {
 
             <!-- 快捷提示词 Chip 建议 -->
             <div class="va-console__suggestions">
-              <span class="va-console__sug-label">试着运行：</span>
+              <span class="va-console__sug-label">{{ t('console.root.sugLabel') }}</span>
               <button
                 class="va-console__chip"
                 type="button"
-                @click="quickFillPrompt('重构 auth 认证模块，抽取 JWT 校验并编写单元测试')"
+                @click="quickFillPrompt(t('console.root.sugPromptAuth'))"
               >
-                重构认证模块并补全测试
+                {{ t('console.root.sugAuth') }}
               </button>
               <button
                 class="va-console__chip"
                 type="button"
-                @click="quickFillPrompt('分析项目中所有涉及文件修改的代码，做一次安全合规检查')"
+                @click="quickFillPrompt(t('console.root.sugPromptSecurity'))"
               >
-                代码安全与依赖审计
+                {{ t('console.root.sugSecurity') }}
               </button>
               <button
                 class="va-console__chip"
                 type="button"
-                @click="quickFillPrompt('创建端到端自动化测试脚本并生成报告')"
+                @click="quickFillPrompt(t('console.root.sugPromptE2e'))"
               >
-                生成自动化测试用例
+                {{ t('console.root.sugE2e') }}
               </button>
               <button
                 class="va-console__chip"
                 type="button"
-                @click="quickFillPrompt('请分析当前项目的架构设计、核心模块划分与潜在代码风险')"
+                @click="quickFillPrompt(t('console.root.sugPromptArch'))"
               >
-                分析项目架构与潜在风险
+                {{ t('console.root.sugArch') }}
               </button>
             </div>
           </div>
@@ -1107,11 +1109,11 @@ function quickFillPrompt(text: string) {
         <VaSegmentedControl
           v-model="mainViewTab"
           :options="[
-            { value: 'chat', label: '对话' },
-            { value: 'traj', label: '轨迹' },
-            { value: 'ctx', label: '上下文' },
+            { value: 'chat', label: t('console.root.tabChat') },
+            { value: 'traj', label: t('console.root.tabTraj') },
+            { value: 'ctx', label: t('console.root.tabCtx') },
           ]"
-          aria-label="主区视图"
+          :aria-label="t('console.root.mainViewAria')"
         />
 
         <!-- 对话视图：消息瀑布流（B2+TASK-117 P1：滚动/锚点/折叠经 ConsoleChatView 承接） -->
@@ -1139,8 +1141,8 @@ function quickFillPrompt(text: string) {
           />
           <div v-else class="va-console__traj-empty">
             <Route :size="20" />
-            <p>本轮会话还没有轨迹</p>
-            <small>发送任务后，执行步骤将实时显示在这里</small>
+            <p>{{ t('console.root.trajEmpty') }}</p>
+            <small>{{ t('console.root.trajEmptyHint') }}</small>
           </div>
         </div>
 
@@ -1184,7 +1186,7 @@ function quickFillPrompt(text: string) {
           <VaComposer
             ref="composerRef"
             v-model:text="composerText"
-            placeholder="继续指令或追问…"
+            :placeholder="t('console.root.composerPlaceholder')"
             :busy="isRunning"
             :models="composerModels"
             :model="activeModel"
@@ -1207,7 +1209,7 @@ function quickFillPrompt(text: string) {
                   <button class="va-console__seat-btn" type="button">
                     <History :size="12" />
                     <span class="va-console__seat-text">Context: {{ formatTokens(contextUsed) }} / {{ formatTokens(contextLimit) }}</span>
-                      <span class="va-console__seat-text" title="会话累计消耗（计费口径：Σ各步 prompt+completion，含压缩前所有轮次）">· Session: {{ formatTokens(sessionTokensUsed) }}</span>
+                      <span class="va-console__seat-text" :title="t('console.root.sessionTokensTitle')">· Session: {{ formatTokens(sessionTokensUsed) }}</span>
                     <ChevronDown :size="11" />
                   </button>
                 </template>
@@ -1220,7 +1222,7 @@ function quickFillPrompt(text: string) {
                     @compact="onCompactSession"
                   />
                   <button class="va-console__ctx-open" type="button" @click="openContextView">
-                    <span>打开完整上下文</span>
+                    <span>{{ t('console.root.openFullContext') }}</span>
                     <ArrowRight :size="12" aria-hidden="true" />
                   </button>
                 </div>
@@ -1256,18 +1258,18 @@ function quickFillPrompt(text: string) {
         @decide="onDecide"
         @collapse="isRightSidebarCollapsed = true"
       />
-      <VaTooltip v-else content="展开侧栏" placement="left">
+      <VaTooltip v-else :content="t('console.root.expandSidebar')" placement="left">
         <button
           class="va-console__rsb-reopen"
           type="button"
-          aria-label="展开侧栏"
+          :aria-label="t('console.root.expandSidebar')"
           @click="isRightSidebarCollapsed = false"
         >
           <PanelRight :size="15" />
           <span
             v-if="pendingDecisions.length > 0"
             class="va-console__rsb-badge"
-            aria-label="待审批数"
+            :aria-label="t('console.root.pendingApprovalCount')"
           >{{ pendingDecisions.length }}</span>
         </button>
       </VaTooltip>
@@ -1368,7 +1370,7 @@ function quickFillPrompt(text: string) {
         <div class="va-settings__panel va-settings__panel--config">
           <div class="va-settings__section va-settings__section--grouped">
             <p v-if="configError" class="va-settings__tools-error">{{ configError }}</p>
-            <p v-else-if="configLoading" class="va-settings__tools-loading">正在加载配置…</p>
+            <p v-else-if="configLoading" class="va-settings__tools-loading">{{ t('console.root.configLoading') }}</p>
             <template v-else>
               <div
                 v-for="nsId in ['execution', 'tools', 'finops'] as const"
@@ -1378,7 +1380,7 @@ function quickFillPrompt(text: string) {
                 <div class="va-settings__config-block-head">
                   <div class="va-settings__section-title">{{ configNs(nsId)?.title ?? "" }}</div>
                   <p class="va-console__modal-sub" style="margin-top: 2px">
-                    {{ configNs(nsId)?.description ?? "" }}；修改即时生效并由服务端持久化
+                    {{ configNs(nsId)?.description ?? "" }}{{ t('console.root.configPersistHint') }}
                   </p>
                 </div>
                 <ConfigPanel

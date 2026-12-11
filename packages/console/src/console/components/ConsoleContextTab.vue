@@ -10,6 +10,7 @@
  *   两者不一致时视图头部如实标注「运行中 · 采样自第 N 步」——不做假实时。
  */
 import { computed, watch } from "vue";
+import { useConsoleCopy } from "../locale";
 import { VaContextView, vaToaster } from "@vuagent/ui";
 import type {
   ContextInventory,
@@ -38,6 +39,8 @@ const emit = defineEmits<{
   compact: [];
   "locate-turn": [turnIndex: number];
 }>();
+
+const { t } = useConsoleCopy();
 
 const ctxView = useSessionContext(() => props.sessionId);
 const snapshot = computed(() => ctxView.snapshot.value);
@@ -115,7 +118,7 @@ async function copyToClipboard(text: string, okTitle: string) {
     vaToaster.add({ title: okTitle, kind: "success" });
   } catch (e) {
     vaToaster.add({
-      title: "复制失败",
+      title: t("console.contextTab.copyFailed"),
       description: e instanceof Error ? e.message : String(e),
       kind: "danger",
     });
@@ -126,23 +129,23 @@ async function copyToClipboard(text: string, okTitle: string) {
 async function onCopySystemPrompt() {
   const text = await ctxView.fetchSystemPrompt();
   if (!text) {
-    vaToaster.add({ title: "没有可复制的系统提示", kind: "info" });
+    vaToaster.add({ title: t("console.contextTab.noSystemPrompt"), kind: "info" });
     return;
   }
-  await copyToClipboard(text, `已复制系统提示（${text.length} 字符）`);
+  await copyToClipboard(text, t("console.contextTab.copiedSystemPrompt", { count: text.length }));
 }
 
 async function onCopyItem() {
   const text = ctxView.detail.value?.text;
   if (!text) return;
-  await copyToClipboard(text, "已复制该段正文");
+  await copyToClipboard(text, t("console.contextTab.copiedItem"));
 }
 
 /** 导出快照 JSON（本地下载；带导出时刻，便于事后对账） */
 function onExport() {
   const json = ctxView.exportJson();
   if (!json) {
-    vaToaster.add({ title: "暂无可导出的上下文快照", kind: "info" });
+    vaToaster.add({ title: t("console.contextTab.nothingToExport"), kind: "info" });
     return;
   }
   const blob = new Blob([json], { type: "application/json" });
@@ -156,7 +159,7 @@ function onExport() {
   link.click();
   link.remove();
   URL.revokeObjectURL(url);
-  vaToaster.add({ title: "已导出上下文快照", kind: "success" });
+  vaToaster.add({ title: t("console.contextTab.exported"), kind: "success" });
 }
 </script>
 

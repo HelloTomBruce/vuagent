@@ -8,6 +8,7 @@
  * emit 上抛，由 Console.vue 编排。
  */
 import { computed, useTemplateRef } from "vue";
+import { useConsoleCopy } from "../locale";
 import { ArrowDown } from "@lucide/vue";
 import { VaMessageStream, VaTurnRail } from "@vuagent/ui";
 import ConsoleUserBubble from "./ConsoleUserBubble.vue";
@@ -35,6 +36,8 @@ const emit = defineEmits<{
   (e: "regenerate", turnId: string): void;
   (e: "feedback", kind: "up" | "down" | null, reason?: string): void;
 }>();
+
+const { t } = useConsoleCopy();
 
 // ---- 领域轮 → ui 消息块模型 ----
 const chatBlocks = computed(() => turnsToChatMessages(props.turns));
@@ -64,7 +67,7 @@ const chatRailItems = computed(() =>
     const attachmentCount = turn.attachments?.length ?? 0;
     const label =
       text ||
-      (attachmentCount > 0 ? `[附件 ×${attachmentCount}]` : "(空)");
+      (attachmentCount > 0 ? t("console.chatView.attachmentsLabel", { count: attachmentCount }) : t("console.chatView.empty"));
     return [
       {
         id: turn.id,
@@ -143,7 +146,7 @@ defineExpose({
       @click="chatStreamComp?.scrollToBottom({ force: true })"
     >
       <ArrowDown :size="13" />
-      <span>回到底部</span>
+      <span>{{ t('console.chatView.scrollToBottom') }}</span>
     </button>
   </div>
 </template>
