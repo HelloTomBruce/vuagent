@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import type { IntegrationSettingsEvents, IntegrationSettingsProps } from "./types";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = defineProps<IntegrationSettingsProps>();
 
@@ -54,7 +57,7 @@ function save() {
         type="button"
         role="switch"
         :aria-checked="enabled"
-        :aria-label="`启用${props.name}`"
+        :aria-label="t('integration.enable', { name: props.name })"
         @click="setEnabled(!enabled)"
       >
         <span class="va-is__knob" />
@@ -82,13 +85,13 @@ function save() {
     <footer v-if="enabled" class="va-is__foot">
       <span v-if="props.savedLabel" class="va-is__saved" role="status">{{ props.savedLabel }}</span>
       <span class="va-is__spacer" />
-      <button class="va-act va-act--ghost va-act--sm va-is__disc" type="button" @click="emit('disconnect')">断开连接</button>
+      <button class="va-act va-act--ghost va-act--sm va-is__disc" type="button" @click="emit('disconnect')">{{ t('integration.disconnect') }}</button>
       <button
         class="va-act va-act--primary va-is__save"
         type="button"
         :disabled="props.saving || !!missingRequired.length"
         @click="save"
-      >{{ props.saving ? "保存中…" : "保存" }}</button>
+      >{{ props.saving ? t('integration.saving') : t('integration.save') }}</button>
     </footer>
   </section>
 </template>

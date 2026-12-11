@@ -5,6 +5,9 @@ import { VaMarkdown } from "../markdown";
 import { VaThoughtBox } from "../thought-box";
 import { VaMessageActions } from "../message-actions";
 import type { ActionCardItem, AssistantTurnEvents, AssistantTurnProps, TurnBlockItem } from "./types";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = withDefaults(defineProps<AssistantTurnProps>(), {
   content: "",
@@ -130,13 +133,13 @@ const hasThought = computed(() => Boolean(props.thought) || (props.streaming && 
         <!-- 5. 流式输出指示器 -->
         <div v-if="props.streaming" class="va-assistant-turn__streaming">
           <span class="va-assistant-turn__cursor-dot" />
-          <span><slot name="streaming-label">Agent 正在分析中…</slot></span>
+          <span><slot name="streaming-label">{{ t("assistantTurn.streamingLabel") }}</slot></span>
         </div>
 
         <!-- 6. 任务中止徽标 -->
         <div v-if="props.aborted" class="va-assistant-turn__aborted" :title="props.abortReason">
           <slot name="aborted-label" :reason="props.abortReason">
-            ⏹ 任务已中止<template v-if="props.abortReason">（{{ props.abortReason }}）</template>
+            ⏹ {{ t("assistantTurn.aborted") }}<template v-if="props.abortReason">（{{ props.abortReason }}）</template>
           </slot>
         </div>
       </div>

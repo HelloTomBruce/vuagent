@@ -3,10 +3,13 @@ import { VaUserBubble } from "../user-bubble";
 import { VaAssistantTurn } from "../assistant-turn";
 import type { ActionCardItem } from "../assistant-turn/types";
 import type { TurnListEvents, TurnListProps } from "./types";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = withDefaults(defineProps<TurnListProps>(), {
   turns: () => [],
-  emptyText: "给 Agent 发送一条消息开始交互",
+  emptyText: undefined,
 });
 
 const emit = defineEmits<TurnListEvents>();
@@ -23,7 +26,7 @@ const emit = defineEmits<TurnListEvents>();
        .va-enter-up 一次性播放（重挂载重放口径），本组件不引入 move/leave 过渡。 -->
   <div class="va-turn-list">
     <div v-if="!props.turns.length" class="va-turn-list__empty va-fade-in">
-      <slot name="empty">{{ props.emptyText }}</slot>
+      <slot name="empty">{{ props.emptyText ?? t("turnList.empty") }}</slot>
     </div>
 
     <template v-for="turn in props.turns" :key="turn.id">

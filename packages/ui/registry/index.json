@@ -548,6 +548,12 @@
       "title": "Design Tokens & Base Canvas",
       "description": "Vuagent 亮暗双主题设计令牌（--va-*）与可选画布基准样式，支持 [data-theme=\"dark\"] 与 .dark。",
       "type": "registry:style"
+    },
+    {
+      "name": "locale",
+      "title": "Locale (i18n)",
+      "description": "文案目录与 VaLocaleProvider/useVaCopy 基建：默认 zh-CN，宿主可整体切换 en-US 或按键覆盖；缺失键回退 zh-CN。",
+      "type": "registry:ui"
     }
   ]
 }

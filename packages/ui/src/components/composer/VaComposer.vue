@@ -4,10 +4,13 @@ import { Check, ChevronDown, FileText, Loader2, Paperclip, Shield, X, Zap } from
 import type { ComposerEvents, ComposerProps } from "./types";
 import { useComposer } from "./useComposer";
 import { VaModelPicker } from "../model-picker";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = withDefaults(defineProps<ComposerProps>(), {
   text: undefined,
-  placeholder: "给 agent 一个任务…",
+  placeholder: undefined,
   disabled: false,
   busy: false,
   maxHeight: 160,
@@ -154,7 +157,7 @@ defineExpose({
         <FileText v-else :size="13" aria-hidden="true" />
         <span class="va-cmp__att-name" :title="a.name">{{ a.name }}</span>
         <span v-if="a.size !== undefined" class="va-cmp__att-size">{{ fmtSize(a.size) }}</span>
-        <button class="va-cmp__att-x" type="button" :aria-label="`移除附件 ${a.name}`" @click="emit('removeAttachment', a.id)">
+        <button class="va-cmp__att-x" type="button" :aria-label="t('composer.removeAttachment', { name: a.name })" @click="emit('removeAttachment', a.id)">
           <X :size="11" aria-hidden="true" />
         </button>
       </span>
@@ -168,7 +171,7 @@ defineExpose({
         ref="area"
         class="va-cmp__area"
         :value="text"
-        :placeholder="props.placeholder"
+        :placeholder="props.placeholder ?? t('composer.placeholder')"
         :disabled="props.disabled"
         rows="1"
         @input="onInput"
@@ -190,11 +193,11 @@ defineExpose({
           :models="mpModels"
           :selected="currentModel"
           align="left"
-          :aria-label="`切换模型（当前 ${modelLabel}）`"
+          :aria-label="t('composer.switchModel', { model: modelLabel })"
           @update:selected="onModelPicked"
         >
           <template #trigger="{ open, toggle }">
-            <button class="va-cmp__seat" type="button" :aria-expanded="open" :aria-label="`切换模型（当前 ${modelLabel}）`" :disabled="props.disabled" @click.stop="toggle">
+            <button class="va-cmp__seat" type="button" :aria-expanded="open" :aria-label="t('composer.switchModel', { model: modelLabel })" :disabled="props.disabled" @click.stop="toggle">
               <Zap :size="12" aria-hidden="true" />
               <span class="va-cmp__seat-label">{{ modelLabel }}</span>
               <ChevronDown :size="11" aria-hidden="true" />
@@ -204,12 +207,12 @@ defineExpose({
 
         <!-- 权限 seat（G22） -->
         <span v-if="props.permissions.length" class="va-cmp__seat-wrap">
-          <button class="va-cmp__seat" type="button" :aria-label="`权限预设（当前 ${permLabel}）`" :disabled="props.disabled" @click.stop="togglePerm">
+          <button class="va-cmp__seat" type="button" :aria-label="t('composer.permissionPreset', { preset: permLabel })" :disabled="props.disabled" @click.stop="togglePerm">
             <Shield :size="12" aria-hidden="true" />
             <span class="va-cmp__seat-label">{{ permLabel }}</span>
             <ChevronDown :size="11" aria-hidden="true" />
           </button>
-          <div v-if="permOpen" class="va-cmp__menu" role="menu" aria-label="权限预设">
+          <div v-if="permOpen" class="va-cmp__menu" role="menu" :aria-label="t('composer.permissionMenu')">
             <button
               v-for="p in props.permissions"
               :key="p.id"
@@ -230,7 +233,7 @@ defineExpose({
         </span>
 
         <!-- 附件入口（G23） -->
-        <button v-if="props.attachable" class="va-cmp__seat va-cmp__seat--icon" type="button" aria-label="上传附件" title="上传附件（也可拖入/粘贴）" :disabled="props.disabled || props.uploading" @click="onPickFiles">
+        <button v-if="props.attachable" class="va-cmp__seat va-cmp__seat--icon" type="button" :aria-label="t('composer.uploadAttachment')" :title="t('composer.uploadAttachmentHint')" :disabled="props.disabled || props.uploading" @click="onPickFiles">
           <Loader2 v-if="props.uploading" :size="12" class="va-cmp__spin" aria-hidden="true" />
           <Paperclip v-else :size="12" aria-hidden="true" />
         </button>
@@ -242,12 +245,12 @@ defineExpose({
         </div>
       </div>
       <!-- busy：发送钮变为停止钮（运行中断）；空闲：正常发送 -->
-      <button v-if="props.busy" class="va-cmp__send va-cmp__send--stop" type="button" aria-label="停止运行" title="停止（Esc）" @click="emit('stop')">
+      <button v-if="props.busy" class="va-cmp__send va-cmp__send--stop" type="button" :aria-label="t('composer.stop')" :title="t('composer.stopHint')" @click="emit('stop')">
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
           <rect x="7" y="7" width="10" height="10" rx="1.5" />
         </svg>
       </button>
-      <button v-else class="va-cmp__send" type="button" :disabled="props.disabled || (!props.allowEmpty && !text.trim())" aria-label="发送" @click="submit">
+      <button v-else class="va-cmp__send" type="button" :disabled="props.disabled || (!props.allowEmpty && !text.trim())" :aria-label="t('composer.send')" @click="submit">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M12 19V5M5.5 11.5 12 5l6.5 6.5" />
         </svg>

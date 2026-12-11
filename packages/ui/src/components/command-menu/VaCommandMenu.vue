@@ -2,6 +2,9 @@
 import { useTemplateRef } from "vue";
 import type { CommandMenuEvents, CommandMenuProps } from "./types";
 import { useCommandMenu } from "./useCommandMenu";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = defineProps<CommandMenuProps>();
 
@@ -46,7 +49,7 @@ function onTriggerKeydown(e: KeyboardEvent) {
       @keydown="onTriggerKeydown"
     >
       <span class="va-cmd__icon" aria-hidden="true">⌘</span>
-      {{ props.triggerLabel ?? "命令" }}
+      {{ props.triggerLabel ?? t('commandMenu.triggerLabel') }}
       <kbd v-if="props.hotkey" class="va-cmd__kbd">{{ props.hotkey }}</kbd>
     </button>
 
@@ -63,7 +66,7 @@ function onTriggerKeydown(e: KeyboardEvent) {
         class="va-cmd__panel"
         role="dialog"
         aria-modal="true"
-        :aria-label="'命令面板'"
+        :aria-label="t('commandMenu.panelLabel')"
         :style="props.maxHeight ? { maxHeight: `${props.maxHeight}px` } : undefined"
       >
         <div class="va-cmd__search">
@@ -77,16 +80,16 @@ function onTriggerKeydown(e: KeyboardEvent) {
             aria-expanded="true"
             aria-controls="va-cmd-list"
             :aria-activedescendant="flat[activeIdx] ? `va-cmd-opt-${flat[activeIdx]!.id}` : undefined"
-            :placeholder="props.placeholder ?? '输入命令或搜索…'"
-            aria-label="搜索命令"
+            :placeholder="props.placeholder ?? t('commandMenu.placeholder')"
+            :aria-label="t('commandMenu.searchLabel')"
             autocomplete="off"
             @keydown="onInputKeydown"
           >
           <kbd class="va-cmd__kbd va-cmd__kbd--fixed">esc</kbd>
         </div>
 
-        <div id="va-cmd-list" class="va-cmd__list" role="listbox" aria-label="命令列表">
-          <p v-if="!flat.length" class="va-cmd__empty va-fade-in">{{ props.emptyLabel ?? "没有匹配的命令" }}</p>
+        <div id="va-cmd-list" class="va-cmd__list" role="listbox" :aria-label="t('commandMenu.listLabel')">
+          <p v-if="!flat.length" class="va-cmd__empty va-fade-in">{{ props.emptyLabel ?? t('commandMenu.empty') }}</p>
           <template v-for="g in groups" :key="g.group ?? ''">
             <div v-if="g.group" class="va-cmd__group" aria-hidden="true">{{ g.group }}</div>
             <button

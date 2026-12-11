@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import type { SmartRecommendationEvents, SmartRecommendationProps } from "./types";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = withDefaults(defineProps<SmartRecommendationProps>(), { dismissible: true });
 
@@ -23,7 +26,7 @@ function dismiss() {
 
 <template>
   <!-- 入场（TASK-107）：.va-enter-up（motion.css 统一协议，180ms 上浮+fade） -->
-  <aside class="va-rec va-enter-up" role="note" aria-label="agent 建议" :data-acted="actedId ? 'true' : undefined">
+  <aside class="va-rec va-enter-up" role="note" :aria-label="t('smartRecommendation.label')" :data-acted="actedId ? 'true' : undefined">
     <span class="va-rec__spark" aria-hidden="true">✦</span>
     <div class="va-rec__main">
       <header class="va-rec__head">
@@ -47,7 +50,7 @@ function dismiss() {
       v-if="props.dismissible"
       class="va-rec__close"
       type="button"
-      :aria-label="props.dismissLabel ?? '忽略此建议'"
+      :aria-label="props.dismissLabel ?? t('smartRecommendation.dismiss')"
       @click="dismiss"
     >×</button>
   </aside>

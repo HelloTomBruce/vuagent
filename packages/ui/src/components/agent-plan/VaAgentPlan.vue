@@ -3,8 +3,11 @@ import { computed } from "vue";
 import type { AgentPlanProps, PlanStep } from "./types";
 import { useAgentPlan } from "./useAgentPlan";
 import { formatMs } from "../../utils/format";
+import { useVaCopy } from "../../locale";
 
-const props = withDefaults(defineProps<AgentPlanProps>(), { editable: false, title: "执行计划" });
+const { t } = useVaCopy();
+
+const props = withDefaults(defineProps<AgentPlanProps>(), { editable: false, title: undefined });
 
 const emit = defineEmits<{
   "update:steps": [steps: PlanStep[]];
@@ -43,12 +46,12 @@ const errorLines = computed(() =>
 <template>
   <div class="va-plan" :class="props.editable ? 'va-plan--edit' : ''">
     <header class="va-plan__head">
-      <h4 class="va-plan__title">{{ props.title }}</h4>
+      <h4 class="va-plan__title">{{ props.title ?? t("agentPlan.title") }}</h4>
       <span v-if="!props.editable && props.steps.length" class="va-plan__progress" :data-error="anyError || undefined">
-        {{ doneCount }}/{{ props.steps.length }} 步
-        <template v-if="anyError"> · 有失败</template>
+        {{ t("agentPlan.progress", { done: doneCount, total: props.steps.length }) }}
+        <template v-if="anyError"> · {{ t("agentPlan.hasFailure") }}</template>
       </span>
-      <span v-else-if="props.editable" class="va-plan__progress">可调整后交给 agent 执行</span>
+      <span v-else-if="props.editable" class="va-plan__progress">{{ t("agentPlan.editableHint") }}</span>
     </header>
 
     <TransitionGroup tag="ol" class="va-plan__list" name="va-plan">
@@ -67,13 +70,13 @@ const errorLines = computed(() =>
               @keydown.esc="editingId = null"
               @blur="rename(s)"
             />
-            <button v-else class="va-plan__rename" type="button" title="点击重命名" @click="startRename(s)">
+            <button v-else class="va-plan__rename" type="button" :title="t('agentPlan.renameHint')" @click="startRename(s)">
               {{ s.title }}
             </button>
             <span class="va-plan__ops">
-              <button class="va-act va-act--ghost va-plan__op" type="button" aria-label="上移" :disabled="i === 0" @click="move(i, -1)">↑</button>
-              <button class="va-act va-act--ghost va-plan__op" type="button" aria-label="下移" :disabled="i === props.steps.length - 1" @click="move(i, 1)">↓</button>
-              <button class="va-act va-act--ghost va-plan__op va-plan__op--danger" type="button" aria-label="删除步骤" @click="remove(s)">✕</button>
+              <button class="va-act va-act--ghost va-plan__op" type="button" :aria-label="t('agentPlan.moveUp')" :disabled="i === 0" @click="move(i, -1)">↑</button>
+              <button class="va-act va-act--ghost va-plan__op" type="button" :aria-label="t('agentPlan.moveDown')" :disabled="i === props.steps.length - 1" @click="move(i, 1)">↓</button>
+              <button class="va-act va-act--ghost va-plan__op va-plan__op--danger" type="button" :aria-label="t('agentPlan.deleteStep')" @click="remove(s)">✕</button>
             </span>
           </div>
         </template>
@@ -96,7 +99,7 @@ const errorLines = computed(() =>
           </div>
           <div class="va-plan__side">
             <span v-if="timeOf(s) !== undefined" class="va-plan__time">{{ timeOf(s) }}</span>
-            <button v-if="s.status === 'error'" class="va-act va-act--sm va-act--danger va-plan__retry" type="button" @click="emit('retry', s)">↻ 重试</button>
+            <button v-if="s.status === 'error'" class="va-act va-act--sm va-act--danger va-plan__retry" type="button" @click="emit('retry', s)">↻ {{ t("agentPlan.retry") }}</button>
           </div>
         </template>
       </li>
@@ -107,10 +110,10 @@ const errorLines = computed(() =>
         v-model="addDraft"
         class="va-plan__input"
         type="text"
-        placeholder="添加步骤…"
+        :placeholder="t('agentPlan.addStepPlaceholder')"
         @keydown.enter="add"
       />
-      <button class="va-plan__add-btn" type="button" :disabled="!addDraft.trim()" @click="add">＋ 添加</button>
+      <button class="va-plan__add-btn" type="button" :disabled="!addDraft.trim()" @click="add">＋ {{ t("agentPlan.add") }}</button>
     </div>
 
     <!-- L3 协作出口：仅 collaborative（挂起等待人工）时渲染；confirm/cancel 均为终态 -->
@@ -119,8 +122,8 @@ const errorLines = computed(() =>
         <span v-for="line in errorLines" :key="line" class="va-plan__error">{{ line }}</span>
       </div>
       <div class="va-plan__collab-actions">
-        <button class="va-plan__confirm" type="button" :disabled="props.disabled" @click="emit('confirm')">确认计划</button>
-        <button class="va-plan__giveup" type="button" :disabled="props.disabled" @click="emit('cancel')">放弃</button>
+        <button class="va-plan__confirm" type="button" :disabled="props.disabled" @click="emit('confirm')">{{ t("agentPlan.confirm") }}</button>
+        <button class="va-plan__giveup" type="button" :disabled="props.disabled" @click="emit('cancel')">{{ t("agentPlan.giveUp") }}</button>
       </div>
     </footer>
   </div>

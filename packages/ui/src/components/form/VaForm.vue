@@ -3,12 +3,15 @@ import { computed, ref, watch } from "vue";
 import { VaButton } from "../button";
 import { VaSelect } from "../select";
 import type { FormFieldItem, VaFormProps } from "./types";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = withDefaults(defineProps<VaFormProps>(), {
   title: undefined,
   description: undefined,
-  submitLabel: "提交",
-  cancelLabel: "取消",
+  submitLabel: undefined,
+  cancelLabel: undefined,
   disabled: false,
   loading: false,
   fieldErrors: undefined,
@@ -30,9 +33,9 @@ function toggleCollapse() {
 }
 const settledLabel = computed(() => {
   switch (props.settledStatus) {
-    case "submitted": return "已提交";
-    case "cancelled": return "已放弃";
-    case "timeout": return "超时已关";
+    case "submitted": return t("form.submitted");
+    case "cancelled": return t("form.cancelled");
+    case "timeout": return t("form.timeout");
     default: return "";
   }
 });
@@ -123,14 +126,14 @@ const converge = (): { values: Record<string, unknown>; errors: Record<string, s
       continue;
     }
     if (isEmpty(raw)) {
-      if (field.required) errors[field.key] = "必填项";
+      if (field.required) errors[field.key] = t("form.required");
       out[field.key] = field.type === "number" ? undefined : "";
       continue;
     }
     if (field.type === "number") {
       const n = typeof raw === "number" ? raw : Number(String(raw).trim());
       if (!Number.isFinite(n)) {
-        errors[field.key] = "必须是数字";
+        errors[field.key] = t("form.mustBeNumber");
         out[field.key] = undefined;
         continue;
       }
@@ -175,7 +178,7 @@ const onSubmit = () => {
     >
       <div class="va-form__head-row">
         <h4 v-if="title" class="va-form__title">{{ title }}</h4>
-        <span v-else-if="isSettled" class="va-form__title">表单</span>
+        <span v-else-if="isSettled" class="va-form__title">{{ t("form.defaultTitle") }}</span>
         <span v-if="isSettled" class="va-form__status-badge" :class="`va-form__status-badge--${props.settledStatus}`">
           <svg v-if="props.settledStatus === 'submitted'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
             <path d="M5.5 12.5l4 4L18.5 8" />
@@ -190,7 +193,7 @@ const onSubmit = () => {
           class="va-form__collapse-btn"
           type="button"
           :aria-expanded="!isCollapsed"
-          :title="isCollapsed ? '展开已填表单' : '收起表单'"
+          :title="isCollapsed ? t('form.expandFilled') : t('form.collapse')"
           @click.stop="toggleCollapse"
         >
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
@@ -224,12 +227,12 @@ const onSubmit = () => {
             >
               {{ field.label }}
               <span v-if="field.required" class="va-form__req" aria-hidden="true">*</span>
-              <span v-if="field.secret" class="va-form__badge">敏感</span>
+              <span v-if="field.secret" class="va-form__badge">{{ t("form.secret") }}</span>
             </label>
             <span v-else :id="`va-form-lbl-${field.key}`" class="va-form__label">
               {{ field.label }}
               <span v-if="field.required" class="va-form__req" aria-hidden="true">*</span>
-              <span v-if="field.secret" class="va-form__badge">敏感</span>
+              <span v-if="field.secret" class="va-form__badge">{{ t("form.secret") }}</span>
             </span>
 
             <div class="va-form__control-row">
@@ -257,7 +260,7 @@ const onSubmit = () => {
                 :options="field.options || []"
                 :disabled="disabled || isSettled"
                 :invalid="!!errorOf(field.key)"
-                :placeholder="field.placeholder || '请选择'"
+                :placeholder="field.placeholder || t('form.selectPlaceholder')"
                 :label="field.label"
                 @update:model-value="(v) => { values[field.key] = v; markEdited(field.key); }"
               />
@@ -271,7 +274,7 @@ const onSubmit = () => {
                     :disabled="disabled || isSettled"
                     @change="values[field.key] = ($event.target as HTMLInputElement).checked; markEdited(field.key)"
                   />
-                  <span>{{ values[field.key] === true ? "是" : "否" }}</span>
+                  <span>{{ values[field.key] === true ? t("form.yes") : t("form.no") }}</span>
                 </label>
               </template>
 
@@ -297,7 +300,7 @@ const onSubmit = () => {
                   :disabled="disabled || isSettled"
                   @click="secretVisible[field.key] = !secretVisible[field.key]"
                 >
-                  {{ secretVisible[field.key] ? "隐藏" : "显示" }}
+                  {{ secretVisible[field.key] ? t("form.hide") : t("form.show") }}
                 </VaButton>
                 <span v-if="field.unit" class="va-form__unit">{{ field.unit }}</span>
               </template>
@@ -312,10 +315,10 @@ const onSubmit = () => {
 
         <footer v-if="!isSettled" class="va-form__actions">
           <VaButton variant="primary" :disabled="disabled || loading" @click="onSubmit">
-            {{ submitLabel }}
+            {{ props.submitLabel ?? t("form.submit") }}
           </VaButton>
           <VaButton variant="secondary" :disabled="disabled" @click="emit('cancel')">
-            {{ cancelLabel }}
+            {{ props.cancelLabel ?? t("form.cancel") }}
           </VaButton>
         </footer>
 

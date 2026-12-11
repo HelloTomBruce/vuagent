@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, ref } from "vue";
+import { computed, nextTick, ref } from "vue";
 import type { Component } from "vue";
 import {
   ChevronDown,
@@ -10,10 +10,13 @@ import {
   FileText,
   Image,
 } from "@lucide/vue";
-import type { FileNode, FileTreeEvents, FileTreeProps } from "./types";
+import type { FileNode, FileStatus, FileTreeEvents, FileTreeProps } from "./types";
 import { FILE_STATUS_LABEL } from "./types";
 import { countStatus } from "./tree";
 import { useFileTree } from "./useFileTree";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = withDefaults(defineProps<FileTreeProps>(), {
   lazy: false,
@@ -21,12 +24,12 @@ const props = withDefaults(defineProps<FileTreeProps>(), {
 
 const emit = defineEmits<FileTreeEvents>();
 
-const STATUS_TITLE: Record<string, string> = {
-  modified: "已修改",
-  added: "新增",
-  deleted: "删除",
-  untracked: "未跟踪",
-};
+const STATUS_TITLE = computed<Record<FileStatus, string>>(() => ({
+  modified: t("fileTree.statusModified"),
+  added: t("fileTree.statusAdded"),
+  deleted: t("fileTree.statusDeleted"),
+  untracked: t("fileTree.statusUntracked"),
+}));
 
 /* ---------- 文件类型图标：扩展名映射，颜色经 data-cat 走令牌（不发明新色相） ---------- */
 
@@ -179,7 +182,7 @@ function moveFocusTo(path: string) {
       ref="rootEl"
       class="va-ftree__body"
       role="tree"
-      :aria-label="props.title || '文件树'"
+      :aria-label="props.title || t('fileTree.label')"
       :style="props.maxHeight ? { maxHeight: `${props.maxHeight}px` } : undefined"
     >
       <div
@@ -208,7 +211,7 @@ function moveFocusTo(path: string) {
         </span>
         <span class="va-ftree__name">{{ row.node.path.split("/").pop() }}</span>
         <span class="va-ftree__spacer" />
-        <span v-if="row.isDir && countStatus(row.node)" class="va-ftree__count" aria-label="含变更文件">{{ countStatus(row.node) }}</span>
+        <span v-if="row.isDir && countStatus(row.node)" class="va-ftree__count" :aria-label="t('fileTree.countLabel')">{{ countStatus(row.node) }}</span>
         <span
           v-if="row.node.status"
           class="va-ftree__status"
@@ -216,7 +219,7 @@ function moveFocusTo(path: string) {
           :title="`${FILE_STATUS_LABEL[row.node.status]} · ${STATUS_TITLE[row.node.status]}`"
         >{{ FILE_STATUS_LABEL[row.node.status] }}</span>
       </div>
-      <p v-if="!rows.length" class="va-ftree__empty va-fade-in">没有文件。</p>
+      <p v-if="!rows.length" class="va-ftree__empty va-fade-in">{{ t('fileTree.empty') }}</p>
     </div>
   </div>
 </template>

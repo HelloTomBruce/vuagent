@@ -3,6 +3,9 @@ import { computed, ref, type PropType } from "vue";
 import { Clock3, Layers, Repeat2, Search, Wrench, X } from "@lucide/vue";
 import type { TrajEvent, TrajectoryEvents } from "./types";
 import { useTrajectoryReveal } from "./useTrajectoryReveal";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 /**
  * 运行时 props 声明（而非类型导入式声明）：
@@ -41,10 +44,10 @@ const stats = computed(() => ({
 const fmtDur = (ms: number) => (ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`);
 
 /* ---------- 泳道 ---------- */
-const LANES: Array<{ key: string; label: string }> = [
-  { key: "input", label: "输入" },
-  { key: "model", label: "模型" },
-  { key: "tool", label: "工具" },
+const LANES: Array<{ key: string; labelKey: string }> = [
+  { key: "input", labelKey: "trajectory.laneInput" },
+  { key: "model", labelKey: "trajectory.laneModel" },
+  { key: "tool", labelKey: "trajectory.tool" },
 ];
 const laneEvents = (key: string) => props.events.filter((e) => e.lane === key);
 function blockStyle(e: TrajEvent) {
@@ -111,13 +114,18 @@ const fmtTime = (at: number) =>
 const rootEl = ref<HTMLElement | null>(null);
 const { active: revealActive, rowVisible, blocksVisible } = useTrajectoryReveal(rootEl, filtered);
 
-const ROLE_LABEL: Record<string, string> = {
-  user: "用户",
-  assistant: "助手",
-  tool: "工具",
-  system: "系统",
-  context: "上下文",
+const ROLE_LABEL_KEY: Record<string, string> = {
+  user: "trajectory.roleUser",
+  assistant: "trajectory.roleAssistant",
+  tool: "trajectory.tool",
+  system: "trajectory.roleSystem",
+  context: "trajectory.roleContext",
 };
+/** 角色徽标文案：未知 role 原样透传（同原 `?? e.role` 语义） */
+function roleLabel(role: string): string {
+  const key = ROLE_LABEL_KEY[role];
+  return key ? t(key) : role;
+}
 
 function snippet(e: TrajEvent): string {
   if (e.lane === "tool") {
@@ -142,21 +150,21 @@ function snippet(e: TrajEvent): string {
     <div class="va-traj__panel">
     <!-- 指标条：时长/轮次/调用/子调用 + 搜索 -->
     <div class="va-traj__bar">
-      <span class="va-traj__chip"><Clock3 :size="12" aria-hidden="true" />时长 {{ fmtDur(stats.durationMs) }}</span>
-      <span class="va-traj__chip"><Repeat2 :size="12" aria-hidden="true" />轮次 {{ stats.turns }}</span>
-      <span class="va-traj__chip"><Wrench :size="12" aria-hidden="true" />调用 {{ stats.calls }}</span>
-      <span class="va-traj__chip"><Layers :size="12" aria-hidden="true" />子调用 {{ stats.subcalls }}</span>
+      <span class="va-traj__chip"><Clock3 :size="12" aria-hidden="true" />{{ t("trajectory.duration") }} {{ fmtDur(stats.durationMs) }}</span>
+      <span class="va-traj__chip"><Repeat2 :size="12" aria-hidden="true" />{{ t("trajectory.turns") }} {{ stats.turns }}</span>
+      <span class="va-traj__chip"><Wrench :size="12" aria-hidden="true" />{{ t("trajectory.calls") }} {{ stats.calls }}</span>
+      <span class="va-traj__chip"><Layers :size="12" aria-hidden="true" />{{ t("trajectory.subcalls") }} {{ stats.subcalls }}</span>
       <span class="va-traj__spacer" />
       <label class="va-traj__search">
         <Search :size="13" aria-hidden="true" />
-        <input v-model="keyword" type="text" placeholder="搜索" aria-label="搜索轨迹事件" />
+        <input v-model="keyword" type="text" :placeholder="t('trajectory.searchPlaceholder')" :aria-label="t('trajectory.searchAriaLabel')" />
       </label>
     </div>
 
     <!-- 三泳道时间线 -->
     <div class="va-traj__lanes">
       <div v-for="lane in LANES" :key="lane.key" class="va-traj__lane">
-        <span class="va-traj__lane-label">{{ lane.label }}</span>
+        <span class="va-traj__lane-label">{{ t(lane.labelKey) }}</span>
         <div class="va-traj__track">
           <span
             v-for="e in laneEvents(lane.key)"
@@ -174,7 +182,7 @@ function snippet(e: TrajEvent): string {
     <!-- 扁平事件台账 -->
     <div class="va-traj__ledger" :style="props.ledgerMaxHeight ? { maxHeight: `${props.ledgerMaxHeight}px` } : undefined">
       <p v-if="!filtered.length" class="va-traj__empty">
-        {{ props.events.length ? "没有匹配的事件。" : "还没有轨迹。发一条任务，这里会按轮记录全部事件。" }}
+        {{ props.events.length ? t("trajectory.noMatch") : t("trajectory.empty") }}
       </p>
       <div
         v-for="e in filtered"
@@ -191,10 +199,10 @@ function snippet(e: TrajEvent): string {
         @keydown.enter.prevent="onRowActivate(e)"
       >
         <span class="va-traj__rail">
-          <span v-if="turnStartIds.has(e.id)" class="va-traj__turn">第{{ e.turn }}轮</span>
+          <span v-if="turnStartIds.has(e.id)" class="va-traj__turn">{{ t("trajectory.turnBadge", { turn: e.turn }) }}</span>
           <i class="va-traj__dot" aria-hidden="true" />
         </span>
-        <span class="va-traj__role" :data-role="e.role">{{ ROLE_LABEL[e.role] ?? e.role }}</span>
+        <span class="va-traj__role" :data-role="e.role">{{ roleLabel(e.role) }}</span>
         <span class="va-traj__content" :data-tool="e.lane === 'tool' || undefined">
           <template v-if="e.lane === 'tool'"><b class="va-traj__toolname">{{ e.title }}</b> {{ snippet(e) }}</template>
           <template v-else>{{ e.title }}</template>
@@ -207,16 +215,16 @@ function snippet(e: TrajEvent): string {
     <aside v-if="props.splitDetail && selectedEvent" class="va-traj__detail">
       <header class="va-traj__detail-head">
         <span class="va-traj__role" :data-role="selectedEvent.role">
-          {{ ROLE_LABEL[selectedEvent.role] ?? selectedEvent.role }}
+          {{ roleLabel(selectedEvent.role) }}
         </span>
         <span class="va-traj__detail-meta">
-          {{ fmtTime(selectedEvent.at) }}<template v-if="selectedEvent.endAt"> · {{ fmtDur(selectedEvent.endAt - selectedEvent.at) }}</template> · 第{{ selectedEvent.turn }}轮
+          {{ fmtTime(selectedEvent.at) }}<template v-if="selectedEvent.endAt"> · {{ fmtDur(selectedEvent.endAt - selectedEvent.at) }}</template> · {{ t("trajectory.turnBadge", { turn: selectedEvent.turn }) }}
         </span>
         <button
           class="va-traj__detail-close"
           type="button"
-          title="关闭详情"
-          aria-label="关闭详情"
+          :title="t('trajectory.closeDetail')"
+          :aria-label="t('trajectory.closeDetail')"
           @click="closeDetail"
         >
           <X :size="14" />
@@ -226,15 +234,15 @@ function snippet(e: TrajEvent): string {
       <div class="va-traj__detail-title">{{ selectedEvent.title }}</div>
 
       <section v-if="selectedEvent.detail">
-        <h4>输入 / 参数</h4>
+        <h4>{{ t("trajectory.detailInput") }}</h4>
         <pre>{{ selectedEvent.detail }}</pre>
       </section>
       <section v-if="selectedEvent.result">
-        <h4>结果 / 输出</h4>
+        <h4>{{ t("trajectory.detailResult") }}</h4>
         <pre>{{ selectedEvent.result }}</pre>
       </section>
       <p v-if="!selectedEvent.detail && !selectedEvent.result" class="va-traj__detail-none">
-        该事件没有更多详情
+        {{ t("trajectory.detailEmpty") }}
       </p>
     </aside>
   </div>

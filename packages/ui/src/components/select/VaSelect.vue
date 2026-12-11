@@ -3,6 +3,7 @@ import { computed, useTemplateRef } from "vue";
 import { VaPopover } from "../popover";
 import type { SelectEvents, SelectProps, SelectSlots } from "./types";
 import { useSelect } from "./useSelect";
+import { useVaCopy } from "../../locale";
 
 /**
  * VaSelect — 纯选择型下拉（单选/多选/可搜索/可清除）。
@@ -10,9 +11,11 @@ import { useSelect } from "./useSelect";
  * （matchAnchorWidth + bottom-start + 外部点击/Esc 关闭）。
  */
 
+const { t } = useVaCopy();
+
 const props = withDefaults(defineProps<SelectProps>(), {
-  placeholder: "请选择",
-  emptyLabel: "无匹配项",
+  placeholder: undefined,
+  emptyLabel: undefined,
   size: "md",
 });
 const emit = defineEmits<SelectEvents>();
@@ -93,7 +96,7 @@ const rootClass = computed(() => [
           aria-haspopup="listbox"
           :aria-controls="listId"
           :aria-invalid="props.invalid || undefined"
-          :aria-label="props.label ?? '选择'"
+          :aria-label="props.label ?? t('select.triggerLabel')"
           :aria-activedescendant="!props.searchable ? activeDomId : undefined"
           :disabled="props.disabled"
           @keydown="onTriggerKeydown"
@@ -101,7 +104,7 @@ const rootClass = computed(() => [
         >
           <span class="va-sel__value" :data-placeholder="!hasValue || undefined">
             <slot name="value" :options="selectedOptions" :values="values">
-              {{ hasValue ? displayText : props.placeholder }}
+              {{ hasValue ? displayText : (props.placeholder ?? t('select.placeholder')) }}
             </slot>
           </span>
           <span class="va-sel__indicators" aria-hidden="true">
@@ -115,8 +118,8 @@ const rootClass = computed(() => [
           v-if="showClear"
           type="button"
           class="va-sel__clear"
-          aria-label="清除选择"
-          title="清除"
+          :aria-label="t('select.clearLabel')"
+          :title="t('select.clearTitle')"
           @click="onClear"
           @mousedown.stop
         >
@@ -132,8 +135,8 @@ const rootClass = computed(() => [
           v-model="query"
           type="text"
           class="va-sel__search-input"
-          placeholder="搜索…"
-          aria-label="搜索选项"
+          :placeholder="t('select.searchPlaceholder')"
+          :aria-label="t('select.searchLabel')"
           :aria-controls="listId"
           :aria-activedescendant="props.searchable ? activeDomId : undefined"
           autocomplete="off"
@@ -147,7 +150,7 @@ const rootClass = computed(() => [
         class="va-sel__list"
         role="listbox"
         :aria-multiselectable="props.multiple || undefined"
-        :aria-label="props.label ?? '选项列表'"
+        :aria-label="props.label ?? t('select.listLabel')"
         @mousedown.prevent
       >
         <template
@@ -228,7 +231,7 @@ const rootClass = computed(() => [
       </div>
 
       <div v-else class="va-sel__empty va-fade-in">
-        <slot name="empty">{{ props.emptyLabel }}</slot>
+        <slot name="empty">{{ props.emptyLabel ?? t('select.emptyLabel') }}</slot>
       </div>
     </div>
   </VaPopover>

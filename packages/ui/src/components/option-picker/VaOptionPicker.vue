@@ -6,6 +6,9 @@
  */
 import { computed, ref } from "vue";
 import { VaButton } from "../button";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 interface OptionItem {
   id: string;
@@ -26,11 +29,11 @@ const props = withDefaults(
     fieldErrors?: Array<{ path: string; message: string }>;
   }>(),
   {
-    title: "请选择",
+    title: undefined,
     description: undefined,
     options: () => [],
     multiple: false,
-    submitLabel: "确认选择",
+    submitLabel: undefined,
     disabled: false,
     fieldErrors: undefined,
   }
@@ -65,8 +68,8 @@ function toggle(id: string) {
 <template>
   <div class="va-option-picker" data-testid="va-option-picker">
     <div class="va-option-picker__head">
-      <div class="va-option-picker__title">{{ title }}</div>
-      <span v-if="multiple" class="va-option-picker__mode-chip">可多选</span>
+      <div class="va-option-picker__title">{{ title ?? t('optionPicker.title') }}</div>
+      <span v-if="multiple" class="va-option-picker__mode-chip">{{ t('optionPicker.multiple') }}</span>
     </div>
     <p v-if="description" class="va-option-picker__desc">{{ description }}</p>
 
@@ -85,7 +88,7 @@ function toggle(id: string) {
         <span class="va-option-picker__body">
           <span class="va-option-picker__label">
             {{ opt.label }}
-            <span v-if="opt.recommended" class="va-option-picker__badge">推荐</span>
+            <span v-if="opt.recommended" class="va-option-picker__badge">{{ t('optionPicker.recommended') }}</span>
           </span>
           <span v-if="opt.description" class="va-option-picker__opt-desc">{{ opt.description }}</span>
         </span>
@@ -99,10 +102,10 @@ function toggle(id: string) {
     <div class="va-option-picker__foot">
       <!-- 按钮走组件库 VaButton（对齐 VaForm/审批卡的墨色主按钮体系），不再手写样式 -->
       <VaButton variant="primary" :disabled="!canSubmit" @click="emit('submit', [...selected])">
-        {{ submitLabel }}
+        {{ submitLabel ?? t('optionPicker.submitLabel') }}
       </VaButton>
       <VaButton variant="secondary" :disabled="disabled" @click="emit('cancel')">
-        取消
+        {{ t('optionPicker.cancel') }}
       </VaButton>
     </div>
   </div>

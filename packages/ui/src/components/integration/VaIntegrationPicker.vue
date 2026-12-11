@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import type { IntegrationPickerEvents, IntegrationPickerProps } from "./types";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = defineProps<IntegrationPickerProps>();
 
@@ -20,7 +23,7 @@ const hueOf = (id: string) => AVATAR_HUES[[...id].reduce((s, c) => s + c.charCod
     :class="{ 'va-ipk--stacked': props.stacked }"
     :style="!props.stacked && props.minCardWidth ? { gridTemplateColumns: `repeat(auto-fill, minmax(${props.minCardWidth}px, 1fr))` } : undefined"
     role="list"
-    aria-label="集成服务"
+    :aria-label="t('integration.pickerLabel')"
   >
     <li v-for="item in props.items" :key="item.id">
       <button
@@ -42,7 +45,7 @@ const hueOf = (id: string) => AVATAR_HUES[[...id].reduce((s, c) => s + c.charCod
           <span v-if="item.description" class="va-ipk__desc">{{ item.description }}</span>
         </span>
         <span class="va-ipk__state" :data-connected="item.connected ?? false">
-          {{ item.connected ? "已连接" : "连接" }}
+          {{ item.connected ? t('integration.connected') : t('integration.connect') }}
         </span>
       </button>
     </li>

@@ -29,4 +29,4 @@ export interface MessageTextProps {
   version: string | number;
 }
 
-export const DEFAULT_FEEDBACK_REASONS = ["不够准确", "太啰嗦", "没听懂指令"];
+export const DEFAULT_FEEDBACK_REASONS = ["不够准确", "太啰嗦", "没听懂指令"]; // va-i18n-allow: 公开导出兼容值；运行时渲染已走 locale t()，此常量仅作 API 兼容保留

@@ -4,6 +4,9 @@ import type { CommentThreadEvents, CommentThreadProps } from "./types";
 import { formatRelative } from "../checkpoint-list/useCheckpointList";
 import { useNow } from "../../composables/useNow";
 import { computed } from "vue";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = withDefaults(defineProps<CommentThreadProps>(), { composer: true });
 
@@ -47,7 +50,7 @@ const initialsOf = (author: string, initials?: string) => initials ?? author.sli
       class="va-cmt__list"
       :style="props.maxHeight ? { maxHeight: `${props.maxHeight}px` } : undefined"
     >
-      <p v-if="!props.comments.length" class="va-cmt__empty va-fade-in">还没有评论，说点什么吧。</p>
+      <p v-if="!props.comments.length" class="va-cmt__empty va-fade-in">{{ t('commentThread.empty') }}</p>
       <article
         v-for="c in props.comments"
         :key="c.id"
@@ -62,13 +65,13 @@ const initialsOf = (author: string, initials?: string) => initials ?? author.sli
           <header class="va-cmt__head">
             <span class="va-cmt__author">{{ c.author }}</span>
             <span v-if="c.role" class="va-cmt__role" :data-agent="c.pending ?? false">{{ c.role }}</span>
-            <span v-if="c.createdAt" class="va-cmt__time">{{ formatRelative(c.createdAt, now) }}</span>
+            <span v-if="c.createdAt" class="va-cmt__time">{{ formatRelative(c.createdAt, now, t) }}</span>
           </header>
           <p class="va-cmt__text">{{ c.text }}</p>
           <footer v-if="c.pending" class="va-cmt__pending-ops">
-            <button class="va-act va-act--sm va-act--primary va-cmt__op" type="button" @click="emit('adopt', c.id)">以此发布</button>
-            <button class="va-act va-act--sm va-cmt__op" type="button" @click="emit('rewrite', c.id)">让 agent 重写</button>
-            <button class="va-act va-act--sm va-act--ghost va-cmt__op va-cmt__op--discard" type="button" @click="emit('discard', c.id)">丢弃</button>
+            <button class="va-act va-act--sm va-act--primary va-cmt__op" type="button" @click="emit('adopt', c.id)">{{ t('commentThread.adopt') }}</button>
+            <button class="va-act va-act--sm va-cmt__op" type="button" @click="emit('rewrite', c.id)">{{ t('commentThread.rewrite') }}</button>
+            <button class="va-act va-act--sm va-act--ghost va-cmt__op va-cmt__op--discard" type="button" @click="emit('discard', c.id)">{{ t('commentThread.discard') }}</button>
           </footer>
         </div>
       </article>
@@ -84,15 +87,15 @@ const initialsOf = (author: string, initials?: string) => initials ?? author.sli
         v-model="text"
         class="va-cmt__area"
         rows="1"
-        :placeholder="props.placeholder ?? '写下评论…'"
-        :aria-label="'评论输入'"
+        :placeholder="props.placeholder ?? t('commentThread.placeholder')"
+        :aria-label="t('commentThread.inputLabel')"
         @keydown="onKeydown"
       />
       <button
         class="va-act va-act--primary va-cmt__send"
         type="submit"
         :disabled="!text.trim() || props.busy"
-      >{{ props.busy ? "发布中…" : "发布" }}</button>
+      >{{ props.busy ? t('commentThread.publishing') : t('commentThread.publish') }}</button>
     </form>
   </div>
 </template>

@@ -31,11 +31,14 @@ import type {
 import type { ChatMessage } from "../../runtime/useAgentChat.js";
 import type { MessageBlock } from "../../runtime/types.js";
 import type { UIActionEnvelope } from "../../runtime/protocol-types.js";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = withDefaults(defineProps<MessageStreamProps>(), {
   isStreaming: false,
   abortedReason: null,
-  placeholder: "给 agent 一个任务开始对话。",
+  placeholder: undefined,
 });
 
 const emit = defineEmits<MessageStreamEvents>();
@@ -185,7 +188,7 @@ defineExpose({
 <template>
   <VaScrollFollow :ref="setFollowRef" class="va-chat__stream" :threshold="40" :max-height="props.maxHeight">
     <slot v-if="isEmpty" name="empty">
-      <p class="va-chat__empty va-fade-in">{{ props.placeholder }}</p>
+      <p class="va-chat__empty va-fade-in">{{ props.placeholder ?? t('messageStream.placeholder') }}</p>
     </slot>
 
     <template v-for="m in props.messages" :key="m.id">
@@ -197,7 +200,7 @@ defineExpose({
         v-bind="props.messageAttrs?.(m)"
       >
         <slot name="user-bubble" :message="m">
-          <VaUserBubble :content="textOf(m)" avatar="你" />
+          <VaUserBubble :content="textOf(m)" :avatar="t('messageStream.you')" />
         </slot>
       </div>
 
@@ -265,7 +268,7 @@ defineExpose({
         data-role="agent"
       >
         <span class="va-chat__pulse" aria-hidden="true" /><span class="va-chat__pulse" aria-hidden="true" /><span class="va-chat__pulse" aria-hidden="true" />
-        <span class="va-chat__sr">Agent 正在分析中…</span>
+        <span class="va-chat__sr">{{ t('messageStream.analyzing') }}</span>
       </div>
     </slot>
 
@@ -275,7 +278,7 @@ defineExpose({
         class="va-chat__abort-badge"
         role="status"
       >
-        ⏹ 任务已中止（{{ props.abortedReason }}）
+        {{ t('messageStream.aborted', { reason: props.abortedReason ?? '' }) }}
       </div>
     </slot>
     <slot name="stream-foot" />

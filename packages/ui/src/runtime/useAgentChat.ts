@@ -26,6 +26,7 @@ import {
 } from "./interaction-validation.js";
 import { consumeSSEStream } from "./sse.js";
 import { createDeltaBuffer } from "./useDeltaBuffer.js";
+import { useVaCopy } from "../locale/index.js";
 import {
   clearAllFormFieldErrors,
   clearFormFieldErrors,
@@ -117,6 +118,9 @@ export function useAgentChat(options: UseAgentChatOptions = {}) {
   // 兜底初始化：宿主若未显式调用 setupDefaultAgentRegistry()，这里确保内置组件已注册（幂等）。
   // 注意这是运行时调用而非模块顶层副作用，不影响消费方 tree-shaking。
   setupDefaultAgentRegistry();
+
+  // i18n 文案插值器（i18n-plan §3.1）：本地预校验/在途去重等错误信息经目录取词
+  const { t } = useVaCopy();
 
   const messages = ref<ChatMessage[]>([]);
   const isStreaming = ref(false);
@@ -734,7 +738,7 @@ export function useAgentChat(options: UseAgentChatOptions = {}) {
     // 防双击重复信封（同体靠 server 幂等无害，但「确认后立刻放弃」这类
     // 异体二次提交会产生无 fieldErrors 的 422 混淆）
     if (inFlightActions.has(toolCallId)) {
-      throw new Error("上一交互仍在提交中，请稍候");
+      throw new Error(t("runtime.submitPending"));
     }
     inFlightActions.add(toolCallId);
 
@@ -756,11 +760,11 @@ export function useAgentChat(options: UseAgentChatOptions = {}) {
           : undefined);
 
       if (localSchema && valueCarrying) {
-        const fieldErrors = validateValuesLocally(envelope.values, localSchema);
+        const fieldErrors = validateValuesLocally(envelope.values, localSchema, t);
         if (Object.keys(fieldErrors).length > 0) {
           // 设计文档 §4.2：校验失败就地回显（不唤醒 agent、不发请求、不做乐观更新）
           setFormFieldErrors(toolCallId, fieldErrors);
-          throw new UIActionLocalValidationError(fieldErrors);
+          throw new UIActionLocalValidationError(fieldErrors, t);
         }
         outgoing = { ...envelope, meta: { ...envelope.meta, clientValidated: true } };
       }
@@ -783,7 +787,7 @@ export function useAgentChat(options: UseAgentChatOptions = {}) {
           const record = toFieldErrorRecord(body?.fieldErrors);
           if (Object.keys(record).length > 0) {
             setFormFieldErrors(toolCallId, record);
-            throw new UIActionLocalValidationError(record);
+            throw new UIActionLocalValidationError(record, t);
           }
         }
         throw new Error(`Failed to submit action: status ${res.status}`);

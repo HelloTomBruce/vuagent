@@ -145,14 +145,14 @@ export interface ContextViewEvents {
 
 /** 徽标文案（渲染层唯一事实源，避免各处各写一份中文） */
 export const CONTEXT_FLAG_LABEL: Record<ContextItemFlag, string> = {
-  builtin: "内置",
-  workspace: "工作区",
-  session: "会话",
-  user: "用户",
-  deferred: "延迟",
+  builtin: "内置", // va-i18n-allow: 公开导出兼容值；运行时渲染已走 locale t()，此常量仅作 API 兼容保留
+  workspace: "工作区", // va-i18n-allow: 公开导出兼容值；运行时渲染已走 locale t()，此常量仅作 API 兼容保留
+  session: "会话", // va-i18n-allow: 公开导出兼容值；运行时渲染已走 locale t()，此常量仅作 API 兼容保留
+  user: "用户", // va-i18n-allow: 公开导出兼容值；运行时渲染已走 locale t()，此常量仅作 API 兼容保留
+  deferred: "延迟", // va-i18n-allow: 公开导出兼容值；运行时渲染已走 locale t()，此常量仅作 API 兼容保留
   mcp: "MCP",
-  archived: "已归档",
-  compacted: "已压缩",
-  image: "图片",
-  disabled: "已关闭",
+  archived: "已归档", // va-i18n-allow: 公开导出兼容值；运行时渲染已走 locale t()，此常量仅作 API 兼容保留
+  compacted: "已压缩", // va-i18n-allow: 公开导出兼容值；运行时渲染已走 locale t()，此常量仅作 API 兼容保留
+  image: "图片", // va-i18n-allow: 公开导出兼容值；运行时渲染已走 locale t()，此常量仅作 API 兼容保留
+  disabled: "已关闭", // va-i18n-allow: 公开导出兼容值；运行时渲染已走 locale t()，此常量仅作 API 兼容保留
 };

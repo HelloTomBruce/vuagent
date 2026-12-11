@@ -3,6 +3,9 @@ import { computed, ref, useTemplateRef, watch } from "vue";
 import { useFlipList } from "../../composables/useFlipList";
 import type { TaskBoardEvents, TaskBoardProps } from "./types";
 import type { BoardTask } from "./types";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = defineProps<TaskBoardProps>();
 
@@ -41,28 +44,28 @@ function open(task: BoardTask) {
 </script>
 
 <template>
-  <div ref="board" class="va-board" role="list" aria-label="任务看板">
+  <div ref="board" class="va-board" role="list" :aria-label="t('taskBoard.label')">
     <section v-for="col in props.columns" :key="col.id" class="va-board__col" :aria-label="col.title">
       <header class="va-board__col-head">
         <span class="va-board__col-title">{{ col.title }}</span>
         <span class="va-board__count">{{ col.hint ?? byColumn(col.id).length }}</span>
       </header>
       <div class="va-board__cards">
-        <p v-if="!byColumn(col.id).length" class="va-board__none">空</p>
+        <p v-if="!byColumn(col.id).length" class="va-board__none">{{ t('taskBoard.empty') }}</p>
         <button
-          v-for="t in byColumn(col.id)"
-          :key="t.id"
-          :data-flip-key="t.id"
+          v-for="task in byColumn(col.id)"
+          :key="task.id"
+          :data-flip-key="task.id"
           class="va-board__card"
           type="button"
-          :data-selected="t.id === selectedId"
-          @click="open(t)"
+          :data-selected="task.id === selectedId"
+          @click="open(task)"
         >
-          <span class="va-board__card-title">{{ t.title }}</span>
+          <span class="va-board__card-title">{{ task.title }}</span>
           <span class="va-board__card-foot">
-            <span v-if="t.priority" class="va-board__prio" :data-priority="t.priority" :aria-label="`优先级：${t.priority}`" />
-            <span v-if="t.meta" class="va-board__meta">{{ t.meta }}</span>
-            <span v-if="t.assignee" class="va-board__assignee" :aria-label="`负责人 ${t.assignee}`">{{ t.assignee.slice(0, 1) }}</span>
+            <span v-if="task.priority" class="va-board__prio" :data-priority="task.priority" :aria-label="t('taskBoard.priority', { priority: task.priority })" />
+            <span v-if="task.meta" class="va-board__meta">{{ task.meta }}</span>
+            <span v-if="task.assignee" class="va-board__assignee" :aria-label="t('taskBoard.assignee', { name: task.assignee })">{{ task.assignee.slice(0, 1) }}</span>
           </span>
         </button>
       </div>

@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import type { InlineDiffProps } from "./types";
 import { useInlineDiff } from "./useInlineDiff";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = defineProps<InlineDiffProps>();
 
@@ -26,7 +29,7 @@ const {
     <header v-if="props.title || changeIdx.length" class="va-dif__head">
       <h4 v-if="props.title" class="va-dif__title">{{ props.title }}</h4>
       <span v-if="changeIdx.length" class="va-dif__meta" role="status">
-        {{ changeIdx.length - pendingCount }}/{{ changeIdx.length }} 已决断
+        {{ t('inlineDiff.decided', { decided: changeIdx.length - pendingCount, total: changeIdx.length }) }}
       </span>
     </header>
 
@@ -39,7 +42,7 @@ const {
           type="button"
           :aria-pressed="decisions[i] ?? undefined"
           :data-state="decisions[i] === undefined ? 'pending' : decisions[i] ? 'accepted' : 'rejected'"
-          :title="decisions[i] === undefined ? '点击接受（再点切换为拒绝）' : decisions[i] ? '已接受，点击改为拒绝' : '已拒绝，点击改为接受'"
+          :title="decisions[i] === undefined ? t('inlineDiff.hintPending') : decisions[i] ? t('inlineDiff.hintAccepted') : t('inlineDiff.hintRejected')"
           @click="toggle(i)"
         >
           <del v-if="u.del" class="va-dif__del">{{ u.del }}</del
@@ -49,16 +52,16 @@ const {
     </p>
 
     <footer v-if="changeIdx.length" class="va-dif__foot">
-      <button class="va-act va-act--sm va-dif__btn" type="button" :disabled="!undoStack.length" @click="undo">撤销</button>
-      <button class="va-act va-act--sm va-dif__btn" type="button" :disabled="!pendingCount" @click="acceptAll">全部接受</button>
-      <button class="va-act va-act--sm va-dif__btn" type="button" :disabled="!pendingCount" @click="rejectAll">全部拒绝</button>
+      <button class="va-act va-act--sm va-dif__btn" type="button" :disabled="!undoStack.length" @click="undo">{{ t('inlineDiff.undo') }}</button>
+      <button class="va-act va-act--sm va-dif__btn" type="button" :disabled="!pendingCount" @click="acceptAll">{{ t('inlineDiff.acceptAll') }}</button>
+      <button class="va-act va-act--sm va-dif__btn" type="button" :disabled="!pendingCount" @click="rejectAll">{{ t('inlineDiff.rejectAll') }}</button>
       <span class="va-dif__spacer" />
-      <button class="va-act va-act--sm va-act--ghost va-dif__btn" type="button" @click="reset">重置</button>
+      <button class="va-act va-act--sm va-act--ghost va-dif__btn" type="button" @click="reset">{{ t('inlineDiff.reset') }}</button>
       <button class="va-act va-act--sm va-act--ink va-dif__btn" type="button" :disabled="pendingCount > 0" @click="apply">
-        应用修改
+        {{ t('inlineDiff.apply') }}
       </button>
     </footer>
-    <p v-else class="va-dif__none">本段没有修改建议。</p>
+    <p v-else class="va-dif__none">{{ t('inlineDiff.empty') }}</p>
   </div>
 </template>
 

@@ -15,6 +15,18 @@ import "./styles/surface.css";
 export { VaButton } from "./components/button";
 export type { ButtonProps, ButtonSize, ButtonSlots, ButtonVariant } from "./components/button";
 
+// 文案目录（i18n）：默认 zh-CN，宿主可通过 VaLocaleProvider / provideVaLocale 覆盖
+export {
+  VaLocaleProvider,
+  VA_LOCALE_KEY,
+  provideVaLocale,
+  useVaCopy,
+  tDefault,
+  zhCN,
+  enUS,
+} from "./locale";
+export type { VaCopyFn, VaMessageKey, VaMessages, VaMessagesOverride } from "./locale";
+
 export { VaNumberTicker } from "./components/number-ticker";
 export type { NumberTickerProps, TickerPart } from "./components/number-ticker";
 

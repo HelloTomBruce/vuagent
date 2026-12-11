@@ -4,6 +4,9 @@ import type { TerminalLogEvents, TerminalLogProps } from "./types";
 import { useTerminalLog } from "./useTerminalLog";
 import { useCopyable } from "../../composables/useCopyable";
 import { VaScrollFollow } from "../scroll-follow/index.js";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = withDefaults(defineProps<TerminalLogProps>(), { autoScroll: true });
 
@@ -43,7 +46,7 @@ const spanStyle = (fg?: string, bg?: string) => ({
       <span class="va-term__dots" aria-hidden="true"><i /><i /><i /></span>
       <span class="va-term__title">{{ props.title ?? "terminal" }}</span>
       <span class="va-term__spacer" />
-      <span v-if="rows.length" class="va-term__count">{{ rows.length }} 行</span>
+      <span v-if="rows.length" class="va-term__count">{{ t('terminalLog.lineCount', { count: rows.length }) }}</span>
     </header>
 
     <VaScrollFollow
@@ -54,9 +57,9 @@ const spanStyle = (fg?: string, bg?: string) => ({
       :behavior="scrollBehavior"
       tabindex="0"
       role="log"
-      :aria-label="`${props.title ?? '终端'}输出`"
+      :aria-label="t('terminalLog.outputLabel', { title: props.title ?? t('terminalLog.defaultTitle') })"
     >
-      <p v-if="!rows.length" class="va-term__empty">等待输出…</p>
+      <p v-if="!rows.length" class="va-term__empty">{{ t('terminalLog.waiting') }}</p>
       <div
         v-for="(row, i) in rows"
         :key="row.id"
@@ -75,7 +78,7 @@ const spanStyle = (fg?: string, bg?: string) => ({
         <button
           class="va-term__copy"
           type="button"
-          :aria-label="copied && copiedIdx === i ? `第 ${i + 1} 行已复制` : `复制第 ${i + 1} 行`"
+          :aria-label="copied && copiedIdx === i ? t('terminalLog.copiedLine', { line: i + 1 }) : t('terminalLog.copyLine', { line: i + 1 })"
           @click="copyRow(i, $event)"
         >
           <!-- .va-copy 交叉结构（TASK-106 标准）：⧉→✓ 120ms 交叉 + spring 微弹 -->

@@ -7,6 +7,9 @@
 import { computed, ref } from "vue";
 import { VaButton } from "../button";
 import { VaSelect } from "../select";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 interface ColumnItem {
   key: string;
@@ -32,13 +35,13 @@ const props = withDefaults(
     fieldErrors?: Array<{ path: string; message: string }>;
   }>(),
   {
-    title: "请填写表格",
+    title: undefined,
     description: undefined,
     columns: () => [],
     rows: () => [],
     minRows: 0,
     maxRows: 50,
-    submitLabel: "提交",
+    submitLabel: undefined,
     disabled: false,
     fieldErrors: undefined,
   }
@@ -47,7 +50,7 @@ const props = withDefaults(
 /** /values/0/env → 第 1 行「env」（嵌套路径人类化；其余原样） */
 function humanizePath(path: string): string {
   const m = path.match(/^\/values\/(\d+)\/(.+)$/);
-  if (m) return `第 ${Number(m[1]) + 1} 行「${m[2]}」`;
+  if (m) return t("dataTable.rowPath", { row: Number(m[1]) + 1, field: m[2] });
   return path;
 }
 
@@ -93,8 +96,8 @@ function submitRows() {
 <template>
   <div class="va-data-table" data-testid="va-data-table">
     <div class="va-data-table__head">
-      <div class="va-data-table__title">{{ title }}</div>
-      <span class="va-data-table__count">{{ rows.length }} / {{ maxRows }} 行</span>
+      <div class="va-data-table__title">{{ title ?? t('dataTable.title') }}</div>
+      <span class="va-data-table__count">{{ t('dataTable.rowCount', { count: rows.length, max: maxRows }) }}</span>
     </div>
     <p v-if="description" class="va-data-table__desc">{{ description }}</p>
 
@@ -148,7 +151,7 @@ function submitRows() {
                 class="va-data-table__del"
                 type="button"
                 :disabled="disabled || rows.length <= minRows"
-                :title="rows.length <= minRows ? `最少 ${minRows} 行` : '删除本行'"
+                :title="rows.length <= minRows ? t('dataTable.minRows', { min: minRows }) : t('dataTable.deleteRow')"
                 @click="removeRow(idx)"
               >
                 ✕
@@ -156,7 +159,7 @@ function submitRows() {
             </td>
           </tr>
           <tr v-if="rows.length === 0">
-            <td :colspan="validColumns.length + 1" class="va-data-table__empty">暂无行——点击下方「加一行」开始</td>
+            <td :colspan="validColumns.length + 1" class="va-data-table__empty">{{ t('dataTable.empty') }}</td>
           </tr>
         </tbody>
       </table>
@@ -169,15 +172,15 @@ function submitRows() {
     <div class="va-data-table__foot">
       <!-- 「加一行」走 va-act ghost 基类（虚线框改由组件 CSS 覆盖保留） -->
       <button class="va-act va-act--sm va-act--ghost va-data-table__add" type="button" :disabled="disabled || rows.length >= maxRows" @click="addRow">
-        + 加一行
+        {{ t('dataTable.addRow') }}
       </button>
       <span class="va-data-table__spacer"></span>
       <!-- 提交/取消走组件库 VaButton（对齐 VaForm/审批卡的墨色主按钮体系） -->
       <VaButton variant="primary" :disabled="!canSubmit" @click="submitRows">
-        {{ submitLabel }}
+        {{ submitLabel ?? t('dataTable.submit') }}
       </VaButton>
       <VaButton variant="secondary" :disabled="disabled" @click="emit('cancel')">
-        取消
+        {{ t('dataTable.cancel') }}
       </VaButton>
     </div>
   </div>

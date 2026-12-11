@@ -33,6 +33,7 @@ import VaOptionPicker from "../components/option-picker/VaOptionPicker.vue";
 import VaDataTable from "../components/data-table/VaDataTable.vue";
 import { formFieldErrors, toFieldErrorArray } from "./form-errors.js";
 import { getPlanStepsMirror, setPlanStepsMirror, clearPlanStepsMirror } from "./plan-steps-mirror.js";
+import { tDefault } from "../locale/index.js";
 import CardSkeleton from "./skeletons/CardSkeleton.vue";
 import CodeSkeleton from "./skeletons/CodeSkeleton.vue";
 import ChartSkeleton from "./skeletons/ChartSkeleton.vue";
@@ -202,10 +203,10 @@ export function setupDefaultAgentRegistry(): void {
     component: VaMetricChart,
     skeleton: ChartSkeleton,
     progressive: false, // 待序列完整后呈现精美图表
-    propAdapter: (rawArgs) => {
+    propAdapter: (rawArgs, ctx) => {
       const args = asRecord(rawArgs);
       return {
-        title: asString(args.title) ?? "指标趋势",
+        title: asString(args.title) ?? (ctx.t ?? tDefault)("runtime.metricTrendTitle"),
         chartType: asEnum(args.chartType, ["line", "bar"] as const) ?? "bar",
         unit: asString(args.unit),
         series: asArray(args.series),
@@ -258,8 +259,8 @@ export function setupDefaultAgentRegistry(): void {
       resultSchema: {
         type: "object",
         properties: {
-          steps: { type: "array", description: "用户编辑后的完整计划步骤数组（patch 增量回传）" },
-          retryStepId: { type: "string", description: "用户要求重试的失败步骤 id（submit 终态）" },
+          steps: { type: "array", description: "用户编辑后的完整计划步骤数组（patch 增量回传）" }, // va-i18n-allow: resultSchema description 属校验元数据，不随界面语言切换
+          retryStepId: { type: "string", description: "用户要求重试的失败步骤 id（submit 终态）" }, // va-i18n-allow: 同上
         },
       },
     },
@@ -269,7 +270,7 @@ export function setupDefaultAgentRegistry(): void {
       // 镜像——否则纯 props 驱动的组件每次编辑都从原始 args 计算，前一次 patch
       // 的增量被静默覆盖（连续编辑丢失数据 + UI 回弹旧值）。终态发射时清理镜像。
       const base = {
-        title: asString(args.title) ?? "任务执行计划",
+        title: asString(args.title) ?? (ctx.t ?? tDefault)("runtime.planTitle"),
         steps: sanitizePlanSteps(getPlanStepsMirror(ctx.toolCallId) ?? args.steps),
         // 编辑入口仅挂起态透出：确认/放弃/超时（done/cancelled/timeout）后计划
         // 只读——否则「添加步骤」输入框在终态残留可输入（真机回归发现）。
@@ -335,10 +336,10 @@ export function setupDefaultAgentRegistry(): void {
     component: VaFileTree,
     skeleton: CardSkeleton,
     progressive: true,
-    propAdapter: (rawArgs) => {
+    propAdapter: (rawArgs, ctx) => {
       const args = asRecord(rawArgs);
       return {
-        title: asString(args.title) ?? "工作区文件树",
+        title: asString(args.title) ?? (ctx.t ?? tDefault)("runtime.fileTreeTitle"),
         tree: asArray(args.tree),
         defaultExpandDepth: asNumber(args.defaultExpandDepth) ?? 1,
         maxHeight: asNumber(args.maxHeight) ?? 360,
@@ -474,10 +475,10 @@ export function setupDefaultAgentRegistry(): void {
     propAdapter: (rawArgs, ctx) => {
       const args = asRecord(rawArgs);
       return {
-        title: asString(args.title) ?? (ctx.status === "streaming" ? "正在生成表单..." : "表单"),
+        title: asString(args.title) ?? (ctx.t ?? tDefault)(ctx.status === "streaming" ? "runtime.formGenerating" : "runtime.formTitle"),
         description: asString(args.description),
         fields: sanitizeFormFields(args.fields),
-        submitLabel: asString(args.submitLabel) ?? "提交",
+        submitLabel: asString(args.submitLabel) ?? (ctx.t ?? tDefault)("runtime.submit"),
         disabled: ctx.status !== "executing",
         // 终态回执映射收敛至纯函数 form-outcome.ts（对齐 approval-outcome.ts 单一事实源模式）
         settledStatus: readFormOutcome(ctx.status, ctx.result),
@@ -517,11 +518,11 @@ export function setupDefaultAgentRegistry(): void {
     propAdapter: (rawArgs, ctx) => {
       const args = asRecord(rawArgs);
       return {
-        title: asString(args.title) ?? (ctx.status === "streaming" ? "正在生成选项..." : "请选择"),
+        title: asString(args.title) ?? (ctx.t ?? tDefault)(ctx.status === "streaming" ? "runtime.optionsGenerating" : "runtime.optionsTitle"),
         description: asString(args.description),
         options: Array.isArray(args.options) ? args.options : [],
         multiple: args.multiple === true,
-        submitLabel: asString(args.submitLabel) ?? "确认选择",
+        submitLabel: asString(args.submitLabel) ?? (ctx.t ?? tDefault)("runtime.confirmSelection"),
         disabled: ctx.status !== "executing",
         // server 422 fieldErrors 就地回显（§4.2 重填闭环）：本组件消费数组形态
         // {path,message}[]——form-errors 通道为 Record，这里按组件口径转换；
@@ -564,10 +565,10 @@ export function setupDefaultAgentRegistry(): void {
         }))
       );
       return {
-        title: asString(args.title) ?? (ctx.status === "streaming" ? "正在生成向导..." : "向导"),
+        title: asString(args.title) ?? (ctx.t ?? tDefault)(ctx.status === "streaming" ? "runtime.wizardGenerating" : "runtime.wizardTitle"),
         description: asString(args.description),
         fields,
-        submitLabel: asString(args.submitLabel) ?? "提交全部步骤",
+        submitLabel: asString(args.submitLabel) ?? (ctx.t ?? tDefault)("runtime.submitAllSteps"),
         disabled: ctx.status !== "executing",
         fieldErrors: formFieldErrors.get(ctx.toolCallId),
         onSubmit: async (values: Record<string, unknown>, editedFields: string[]) => {
@@ -601,13 +602,13 @@ export function setupDefaultAgentRegistry(): void {
     propAdapter: (rawArgs, ctx) => {
       const args = asRecord(rawArgs);
       return {
-        title: asString(args.title) ?? (ctx.status === "streaming" ? "正在生成表格..." : "请填写表格"),
+        title: asString(args.title) ?? (ctx.t ?? tDefault)(ctx.status === "streaming" ? "runtime.tableGenerating" : "runtime.tableTitle"),
         description: asString(args.description),
         columns: Array.isArray(args.columns) ? args.columns : [],
         rows: Array.isArray(args.rows) ? args.rows : [],
         minRows: typeof args.minRows === "number" ? args.minRows : 0,
         maxRows: typeof args.maxRows === "number" ? args.maxRows : 50,
-        submitLabel: asString(args.submitLabel) ?? "提交",
+        submitLabel: asString(args.submitLabel) ?? (ctx.t ?? tDefault)("runtime.submit"),
         disabled: ctx.status !== "executing",
         // server 422 fieldErrors 就地回显（§4.2 重填闭环，行级定位）：
         // 数组形态转换同 ui_option_picker（通道空时不落键）

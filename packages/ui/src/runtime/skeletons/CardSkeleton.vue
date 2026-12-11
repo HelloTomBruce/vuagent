@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import { VaSkeleton } from "../../components/shimmer";
+import { useVaCopy } from "../../locale/index.js";
+
+const { t } = useVaCopy();
 
 defineProps<{
   title?: string;
@@ -7,7 +10,7 @@ defineProps<{
 </script>
 
 <template>
-  <div class="va-agent-skeleton-card" role="status" aria-label="组件加载中">
+  <div class="va-agent-skeleton-card" role="status" :aria-label="t('skeleton.cardLoading')">
     <div class="va-agent-skel-header">
       <VaSkeleton width="35%" height="16px" radius="4px" />
       <VaSkeleton width="48px" height="20px" radius="10px" />

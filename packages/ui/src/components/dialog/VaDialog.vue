@@ -41,6 +41,9 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, useSlots, u
 import { X } from "@lucide/vue";
 import type { DialogEvents, DialogProps, DialogSize } from "./types";
 import { useFocusTrap } from "./useFocusTrap";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 /**
  * VaDialog — 模态弹窗原语（焦点陷阱 + 焦点恢复 + 堆叠栈 + 滚动锁）。
@@ -301,7 +304,7 @@ defineExpose({ open, close: requestClose });
           v-if="closable"
           type="button"
           class="va-dlg__close"
-          aria-label="关闭"
+          :aria-label="t('dialog.close')"
           @click="requestClose"
         >
           <X :size="16" />

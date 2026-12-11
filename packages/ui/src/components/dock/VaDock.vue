@@ -2,6 +2,9 @@
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { Columns2, Maximize2, Minimize2, Minus, Plus, Square, X } from "@lucide/vue";
 import type { DockEvents, DockProps } from "./types";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = withDefaults(defineProps<DockProps>(), {
   ratio: 0.55,
@@ -104,7 +107,7 @@ function toggleSplit() {
             class="va-dock__tabx"
             role="button"
             tabindex="0"
-            aria-label="关闭面板"
+            :aria-label="t('dock.closeTab')"
             @click.stop="emit('close', i, tab.id)"
             @keydown.enter.prevent="emit('close', i, tab.id)"
           ><X :size="11" aria-hidden="true" /></span>
@@ -113,7 +116,7 @@ function toggleSplit() {
         <button
           class="va-dock__op va-dock__op--add"
           type="button"
-          aria-label="添加面板"
+          :aria-label="t('dock.addPanel')"
           :disabled="props.addDisabled"
           @click="emit('add', i)"
         ><Plus :size="13" aria-hidden="true" /></button>
@@ -122,7 +125,7 @@ function toggleSplit() {
 
         <!-- 全局操作挂在最后一个可见 pane 的 tab 条尾部 -->
         <template v-if="i === (fullscreen ?? props.panes.length - 1)">
-          <button v-if="!props.splitDisabled" class="va-dock__op" type="button" :aria-label="isSplit ? '取消分屏' : '分屏'" @click="toggleSplit">
+          <button v-if="!props.splitDisabled" class="va-dock__op" type="button" :aria-label="isSplit ? t('dock.unsplit') : t('dock.split')" @click="toggleSplit">
             <Columns2 v-show="!isSplit" :size="13" aria-hidden="true" />
             <Square v-show="isSplit" :size="13" aria-hidden="true" />
           </button>
@@ -130,13 +133,13 @@ function toggleSplit() {
             v-if="fullscreen === null && isSplit"
             class="va-dock__op"
             type="button"
-            :aria-label="`全屏面板 ${i + 1}`"
+            :aria-label="t('dock.fullscreenPane', { n: i + 1 })"
             @click="emit('fullscreen', i)"
           ><Maximize2 :size="13" aria-hidden="true" /></button>
-          <button v-if="fullscreen !== null" class="va-dock__op" type="button" aria-label="退出全屏" @click="emit('fullscreen', null)">
+          <button v-if="fullscreen !== null" class="va-dock__op" type="button" :aria-label="t('dock.exitFullscreen')" @click="emit('fullscreen', null)">
             <Minimize2 :size="13" aria-hidden="true" />
           </button>
-          <button class="va-dock__op" type="button" aria-label="收起面板区" @click="emit('collapse')">
+          <button class="va-dock__op" type="button" :aria-label="t('dock.collapse')" @click="emit('collapse')">
             <Minus :size="13" aria-hidden="true" />
           </button>
         </template>
@@ -144,7 +147,7 @@ function toggleSplit() {
 
       <div class="va-dock__body">
         <slot name="pane" :pane-index="i" :tab-id="pane.activeId">
-          <p v-if="!pane.tabs.length" class="va-dock__empty va-fade-in">没有打开的面板，点「＋」添加。</p>
+          <p v-if="!pane.tabs.length" class="va-dock__empty va-fade-in">{{ t('dock.empty') }}</p>
         </slot>
       </div>
     </section>
@@ -153,7 +156,7 @@ function toggleSplit() {
       v-if="isSplit && fullscreen === null"
       class="va-dock__divider"
       role="separator"
-      aria-label="拖动调整分屏宽度（双击复位等分）"
+      :aria-label="t('dock.dividerLabel')"
       @pointerdown.prevent="onDividerDown"
       @dblclick="resetSplitRatio"
     />

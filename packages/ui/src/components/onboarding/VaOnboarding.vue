@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import type { OnboardingEvents, OnboardingProps } from "./types";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = defineProps<OnboardingProps>();
 
@@ -7,7 +10,7 @@ const emit = defineEmits<OnboardingEvents>();
 </script>
 
 <template>
-  <section class="va-ob" aria-label="开始使用">
+  <section class="va-ob" :aria-label="t('onboarding.cta')">
     <!-- 入场（TASK-107）：hero 上浮 + 步骤区延迟跟随，走 motion.css 统一协议
          （.va-enter-up，reduced-motion 由其媒体块降级为纯 fade） -->
     <div class="va-ob__hero va-enter-up">
@@ -16,7 +19,7 @@ const emit = defineEmits<OnboardingEvents>();
       <p v-if="props.subtitle" class="va-ob__subtitle">{{ props.subtitle }}</p>
       <div class="va-ob__ctas">
         <button class="va-act va-act--lg va-act--primary va-ob__cta" type="button" @click="emit('cta')">
-          {{ props.ctaLabel ?? "开始使用" }}
+          {{ props.ctaLabel ?? t('onboarding.cta') }}
         </button>
         <button
           v-if="props.secondaryCtaLabel"

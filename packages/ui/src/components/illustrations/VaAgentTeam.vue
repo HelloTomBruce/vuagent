@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { AgentTeamProps } from "./types";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = defineProps<AgentTeamProps>();
 
@@ -17,7 +20,7 @@ const initials = (name: string) => name.slice(0, 1).toUpperCase();
     :class="{ 'va-team--float': props.floating !== false }"
     :style="{ width: `${size}px`, height: `${size}px` }"
     role="img"
-    :aria-label="`agent 团队：${props.agents.map((a) => a.name).join('、')}`"
+    :aria-label="t('illustrations.agentTeam', { names: props.agents.map((a) => a.name).join('、') })"
   >
     <span class="va-team__hub" aria-hidden="true">✦</span>
     <span

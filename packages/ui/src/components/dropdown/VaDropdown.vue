@@ -3,6 +3,7 @@ import { computed, useTemplateRef } from "vue";
 import { VaPopover } from "../popover";
 import type { DropdownEvents, DropdownProps, DropdownSlots } from "./types";
 import { useDropdown } from "./useDropdown";
+import { useVaCopy } from "../../locale";
 
 /**
  * VaDropdown — 动作菜单（三点菜单型下拉）。
@@ -80,7 +81,8 @@ const showIcon = computed(() => {
 });
 const showLabel = computed(() => !!props.triggerLabel && !showIcon.value);
 const iconGlyph = computed(() => props.triggerIcon ?? "⋮");
-const triggerAriaLabel = computed(() => props.ariaLabel ?? props.triggerLabel ?? "更多操作");
+const { t } = useVaCopy();
+const triggerAriaLabel = computed(() => props.ariaLabel ?? props.triggerLabel ?? t("dropdown.moreActions"));
 
 defineExpose({ open: openMenu, close: closeMenu, toggle: toggleMenu, setOpen });
 </script>
@@ -131,7 +133,7 @@ defineExpose({ open: openMenu, close: closeMenu, toggle: toggleMenu, setOpen });
       ref="menu"
       class="va-dd__menu"
       role="menu"
-      :aria-label="props.ariaLabel ?? '动作菜单'"
+      :aria-label="props.ariaLabel ?? t('dropdown.menuLabel')"
       @keydown="onMenuKeydown"
       @mousemove="onMenuMousemove"
       @mousedown.prevent

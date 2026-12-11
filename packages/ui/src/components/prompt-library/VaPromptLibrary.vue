@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import type { PromptLibraryEvents, PromptLibraryProps } from "./types";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = defineProps<PromptLibraryProps>();
 
@@ -42,11 +45,11 @@ const filtered = computed(() => {
         class="va-pl__search"
         type="search"
         :value="query"
-        :placeholder="props.placeholder ?? '搜索提示词…'"
-        aria-label="搜索提示词"
+        :placeholder="props.placeholder ?? t('promptLibrary.placeholder')"
+        :aria-label="t('promptLibrary.searchLabel')"
         @input="onInput(($event.target as HTMLInputElement).value)"
       >
-      <div v-if="categories.length" class="va-pl__cats" role="tablist" aria-label="分类">
+      <div v-if="categories.length" class="va-pl__cats" role="tablist" :aria-label="t('promptLibrary.categoriesLabel')">
         <button
           class="va-pl__cat"
           type="button"
@@ -54,7 +57,7 @@ const filtered = computed(() => {
           :aria-selected="activeCat === '__all'"
           :data-active="activeCat === '__all'"
           @click="activeCat = '__all'"
-        >全部</button>
+        >{{ t('promptLibrary.all') }}</button>
         <button
           v-for="c in categories"
           :key="c"
@@ -68,7 +71,7 @@ const filtered = computed(() => {
       </div>
     </div>
 
-    <p v-if="!filtered.length" class="va-pl__empty va-fade-in">{{ props.emptyLabel ?? "没有匹配的提示词" }}</p>
+    <p v-if="!filtered.length" class="va-pl__empty va-fade-in">{{ props.emptyLabel ?? t('promptLibrary.empty') }}</p>
     <ul v-else class="va-pl__list">
       <li v-for="p in filtered" :key="p.id" class="va-pl__card">
         <header class="va-pl__head">
@@ -83,7 +86,7 @@ const filtered = computed(() => {
           <span v-if="p.tags?.length" class="va-pl__tags">
             <span v-for="t in p.tags" :key="t" class="va-pl__tag">#{{ t }}</span>
           </span>
-          <button class="va-act va-act--sm va-act--primary va-pl__use" type="button" @click="emit('use', p)">使用</button>
+          <button class="va-act va-act--sm va-act--primary va-pl__use" type="button" @click="emit('use', p)">{{ t('promptLibrary.use') }}</button>
         </footer>
       </li>
     </ul>

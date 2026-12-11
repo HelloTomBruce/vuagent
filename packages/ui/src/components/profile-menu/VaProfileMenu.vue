@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, useTemplateRef } from "vue";
 import type { ProfileMenuEvents, ProfileMenuProps } from "./types";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = defineProps<ProfileMenuProps>();
 
@@ -62,7 +65,7 @@ const hue = (props.name.length % AVATAR_HUES.length);
         v-if="open"
         class="va-pm__menu"
         role="menu"
-        :aria-label="`账户菜单：${props.name}`"
+        :aria-label="t('profileMenu.label', { name: props.name })"
     >
       <header class="va-pm__head">
         <span class="va-pm__name">{{ props.name }}</span>

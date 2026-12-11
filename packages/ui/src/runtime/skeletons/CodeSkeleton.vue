@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { VaSkeleton } from "../../components/shimmer";
+import { useVaCopy } from "../../locale/index.js";
+
+const { t } = useVaCopy();
 </script>
 
 <template>
-  <div class="va-agent-skeleton-code" role="status" aria-label="代码块加载中">
+  <div class="va-agent-skeleton-code" role="status" :aria-label="t('skeleton.codeLoading')">
     <div class="va-agent-skel-code-bar">
       <VaSkeleton width="120px" height="14px" radius="3px" />
       <VaSkeleton width="40px" height="18px" radius="4px" />

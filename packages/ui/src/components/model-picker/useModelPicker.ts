@@ -1,8 +1,12 @@
 import { computed, onBeforeUnmount, onMounted, ref, type Ref } from "vue";
 import type { ModelItem, ModelPickerProps } from "./types";
+import { useVaCopy } from "../../locale";
+
+/** 内置推荐 tag 的哨兵值（键名而非文案：改 zh 文案不会静默失去翻译） */
+export const RECOMMENDED_TAG_SENTINEL = "modelPicker.recommended";
 
 export const DEFAULT_MODELS: ModelItem[] = [
-  { id: "claude", name: "Claude", tag: "推荐" },
+  { id: "claude", name: "Claude", tag: RECOMMENDED_TAG_SENTINEL },
   { id: "gpt", name: "GPT" },
   { id: "gemini", name: "Gemini" },
   { id: "deepseek", name: "DeepSeek" },
@@ -11,7 +15,16 @@ export const DEFAULT_MODELS: ModelItem[] = [
 
 /** VaModelPicker 的状态逻辑：开合、点外关闭、上下键导航、Enter 选中。root 由 SFC 传入 */
 export function useModelPicker(props: ModelPickerProps, selected: Ref<string>, root: Ref<HTMLElement | null>) {
-  const models = computed(() => (props.models?.length ? props.models : DEFAULT_MODELS));
+  const { t } = useVaCopy();
+  /* 默认示例模型是公开导出的静态数据（DEFAULT_MODELS）：tag === RECOMMENDED_TAG_SENTINEL
+     的项在消费时经 t() 翻译；宿主传入自己的 models 时不做任何改写 */
+  const models = computed(() =>
+    props.models?.length
+      ? props.models
+      : DEFAULT_MODELS.map((m) =>
+          m.tag === RECOMMENDED_TAG_SENTINEL ? { ...m, tag: t("modelPicker.recommended") } : m,
+        ),
+  );
   const open = ref(false);
   const activeIdx = ref(0);
 

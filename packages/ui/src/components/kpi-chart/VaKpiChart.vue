@@ -2,6 +2,9 @@
 import { computed, useAttrs } from "vue";
 import type { KpiChartEvents, KpiChartProps } from "./types";
 import { sparkline } from "../../utils/sparkline";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = defineProps<KpiChartProps>();
 
@@ -30,8 +33,17 @@ const geo = computed(() => sparkline(props.series, props.width ?? 120, props.hei
 
 const ariaSummary = computed(() => {
   const s = props.series;
-  const trendText = trend.value ? `，${trend.value.text} ${props.deltaLabel ?? ""}`.trim() : "";
-  return `${props.label}：${display.value}${trendText}，最近 ${s.length} 个点从 ${s[0]} 到 ${s[s.length - 1]}`;
+  const trendText = trend.value
+    ? t("kpiChart.trendPart", { delta: trend.value.text, label: props.deltaLabel ?? "" }).trim()
+    : "";
+  return t("kpiChart.summary", {
+    label: props.label,
+    value: display.value,
+    trend: trendText,
+    count: s.length,
+    first: String(s[0]),
+    last: String(s[s.length - 1]),
+  });
 });
 
 const color = computed(() => props.color ?? "var(--va-accent)");

@@ -28,8 +28,7 @@ let hostCount = 0;
 /** 无宿主警告只报一次，宿主注册后重置（热更新后仍能提示） */
 let warnedNoHost = false;
 
-const DEFAULT_CONFIRM_TEXT = "确认";
-const DEFAULT_CANCEL_TEXT = "取消";
+/* 按钮默认文案不落字面量：模块级 store 无 setup 上下文，由 VaConfirmHost 按当前文案目录回退 */
 
 /** 开发期判定：非 Vite 环境（import.meta.env 缺失）回落为 true，宁可多提示 */
 function isDev(): boolean {
@@ -48,8 +47,8 @@ function normalize(options: ConfirmOptions): ConfirmItem {
     title: options.title,
     description: options.description,
     tone,
-    confirmText: options.confirmText ?? DEFAULT_CONFIRM_TEXT,
-    cancelText: options.cancelText ?? DEFAULT_CANCEL_TEXT,
+    confirmText: options.confirmText,
+    cancelText: options.cancelText,
     icon: options.icon ?? false,
     requireText: options.requireText,
     checkboxLabel: options.checkboxLabel,

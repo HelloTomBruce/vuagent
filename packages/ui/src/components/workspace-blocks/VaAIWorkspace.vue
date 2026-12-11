@@ -3,6 +3,9 @@ import { computed, ref } from "vue";
 import type { AIWorkspaceEvents, AIWorkspaceProps } from "./types";
 import type { WorkspaceFile } from "./types";
 import { FILE_STATUS_LABEL } from "../file-tree/types";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = defineProps<AIWorkspaceProps>();
 
@@ -26,8 +29,8 @@ const current = computed(() => props.files.find((f) => f.id === selectedId.value
 
 <template>
   <div class="va-ws">
-    <aside class="va-ws__files" :aria-label="props.filesLabel ?? '工作区文件'">
-      <h3 class="va-ws__label">{{ props.filesLabel ?? "工作区文件" }}</h3>
+    <aside class="va-ws__files" :aria-label="props.filesLabel ?? t('workspaceBlocks.filesLabel')">
+      <h3 class="va-ws__label">{{ props.filesLabel ?? t('workspaceBlocks.filesLabel') }}</h3>
       <button
         v-for="f in props.files"
         :key="f.id"
@@ -39,11 +42,11 @@ const current = computed(() => props.files.find((f) => f.id === selectedId.value
         <span v-if="f.status" class="va-ws__status" :data-status="f.status">{{ FILE_STATUS_LABEL[f.status] }}</span>
         <span class="va-ws__name">{{ f.name }}</span>
       </button>
-      <p v-if="!props.files.length" class="va-ws__none">没有文件</p>
+      <p v-if="!props.files.length" class="va-ws__none">{{ t('workspaceBlocks.noFiles') }}</p>
     </aside>
 
-    <section class="va-ws__preview" :aria-label="props.previewLabel ?? current?.name ?? '预览'">
-      <h3 class="va-ws__label">{{ props.previewLabel ?? current?.name ?? "预览" }}</h3>
+    <section class="va-ws__preview" :aria-label="props.previewLabel ?? current?.name ?? t('workspaceBlocks.preview')">
+      <h3 class="va-ws__label">{{ props.previewLabel ?? current?.name ?? t('workspaceBlocks.preview') }}</h3>
       <div class="va-ws__body">
         <slot :file="current" />
       </div>

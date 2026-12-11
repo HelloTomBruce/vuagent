@@ -1,9 +1,12 @@
 import { computed, ref } from "vue";
 import type { AgentInboxProps, InboxFilter, AgentTask } from "./types";
 import { useNow } from "../../composables/useNow";
+import { useVaCopy } from "../../locale";
 
 /** VaAgentInbox 的状态逻辑：过滤 tab、计数、live 时钟、行展开 */
 export function useAgentInbox(props: AgentInboxProps) {
+  const { t } = useVaCopy();
+
   /* ---------- 过滤 ---------- */
   const filter = ref<InboxFilter>("all");
 
@@ -14,12 +17,12 @@ export function useAgentInbox(props: AgentInboxProps) {
     done: props.tasks.filter((t) => t.status === "done" || t.status === "error").length,
   }));
 
-  const tabs: Array<{ key: InboxFilter; label: string }> = [
-    { key: "all", label: "全部" },
-    { key: "active", label: "进行中" },
-    { key: "waiting", label: "待审" },
-    { key: "done", label: "已结束" },
-  ];
+  const tabs = computed<Array<{ key: InboxFilter; label: string }>>(() => [
+    { key: "all", label: t("agentInbox.tabAll") },
+    { key: "active", label: t("agentInbox.statusRunning") },
+    { key: "waiting", label: t("agentInbox.statusWaiting") },
+    { key: "done", label: t("agentInbox.tabDone") },
+  ]);
 
   const visible = computed(() => {
     switch (filter.value) {

@@ -2,6 +2,9 @@
 import { computed } from "vue";
 import type { ExperimentCardEvents, ExperimentCardProps } from "./types";
 import { useNow } from "../../composables/useNow";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = defineProps<ExperimentCardProps>();
 
@@ -29,17 +32,19 @@ const verdict = computed(() => {
   const w = props.variants.find((v) => v.id === winnerId.value);
   if (!w || running.value) return null;
   if (props.confidence !== undefined && props.confidence < threshold.value) {
-    return "差异未达显著，继续观察或加大样本";
+    return t("experimentCard.insignificant");
   }
-  const delta = w.delta !== undefined ? `（+${Math.round(w.delta * 100)}%）` : "";
-  return `「${w.name}」胜出${delta}`;
+  const delta = w.delta !== undefined ? t("experimentCard.winDelta", { pct: Math.round(w.delta * 100) }) : "";
+  return t("experimentCard.wins", { name: w.name, delta });
 });
 
 const elapsed = computed(() => {
   if (!running.value || props.startedAt === undefined) return null;
   const ms = Math.max(0, now.value - props.startedAt);
   const m = Math.floor(ms / 60_000);
-  return m < 60 ? `${m} 分钟` : `${Math.floor(m / 60)} 小时 ${m % 60} 分`;
+  return m < 60
+    ? t("experimentCard.minutes", { min: m })
+    : t("experimentCard.hoursMinutes", { hours: Math.floor(m / 60), minutes: m % 60 });
 });
 </script>
 
@@ -48,25 +53,25 @@ const elapsed = computed(() => {
     <header class="va-exp__head">
       <span class="va-exp__title">{{ props.title }}</span>
       <span class="va-exp__status" :data-status="props.status ?? 'running'" role="status">
-        {{ running ? "进行中" : props.status === "error" ? "已中止" : "已完成" }}
+        {{ running ? t("experimentCard.running") : props.status === "error" ? t("experimentCard.aborted") : t("experimentCard.completed") }}
       </span>
-      <span v-if="elapsed" class="va-exp__time">已运行 {{ elapsed }}</span>
+      <span v-if="elapsed" class="va-exp__time">{{ t("experimentCard.elapsed", { elapsed }) }}</span>
       <span class="va-exp__spacer" />
       <button
         v-if="running"
         class="va-act va-act--sm va-act--ghost va-exp__op"
         type="button"
         @click="emit('stop')"
-      >结束实验</button>
+      >{{ t("experimentCard.stop") }}</button>
       <button
         v-else
         class="va-act va-act--sm va-act--ghost va-exp__op"
         type="button"
         @click="emit('reopen')"
-      >重新开始</button>
+      >{{ t("experimentCard.restart") }}</button>
     </header>
 
-    <div class="va-exp__grid" role="list" :aria-label="`${props.metric}对比`">
+    <div class="va-exp__grid" role="list" :aria-label="t('experimentCard.compareAria', { metric: props.metric })">
       <div
         v-for="v in props.variants"
         :key="v.id"
@@ -74,7 +79,7 @@ const elapsed = computed(() => {
         :data-winner="v.id === winnerId"
         role="listitem"
       >
-        <span class="va-exp__name">{{ v.name }}<em v-if="v.id === winnerId" class="va-exp__crown" aria-label="胜出">✓</em></span>
+        <span class="va-exp__name">{{ v.name }}<em v-if="v.id === winnerId" class="va-exp__crown" :aria-label="t('experimentCard.winner')">✓</em></span>
         <strong class="va-exp__value">{{ fmt(v.value, v.format) }}</strong>
         <span v-if="v.delta !== undefined" class="va-exp__delta">+{{ Math.round(v.delta * 100) }}%</span>
         <span class="va-exp__metric">{{ props.metric }}</span>
@@ -86,7 +91,7 @@ const elapsed = computed(() => {
         <span class="va-exp__conf-bar">
           <span class="va-exp__conf-fill" :data-enough="concluded" :style="{ width: `${Math.min(100, props.confidence * 100)}%` }" />
         </span>
-        <span class="va-exp__conf-text">置信度 {{ Math.round(props.confidence * 100) }}%（阈值 {{ Math.round(threshold * 100) }}%）</span>
+        <span class="va-exp__conf-text">{{ t("experimentCard.confidence", { confidence: Math.round(props.confidence * 100), threshold: Math.round(threshold * 100) }) }}</span>
       </div>
       <p v-if="verdict" class="va-exp__verdict" :data-enough="concluded" role="status">{{ verdict }}</p>
     </footer>

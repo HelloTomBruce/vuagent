@@ -2,6 +2,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch, type
 import { createTriggerClickGuard } from "../popover";
 import type { VirtualAnchor } from "../popover/types";
 import type { DropdownEntry, DropdownItem, DropdownProps } from "./types";
+import { useVaCopy } from "../../locale";
 
 /**
  * VaDropdown 的状态机：开关（受控/非受控）+ 主菜单/子菜单的 roving 焦点导航。
@@ -129,8 +130,9 @@ export function useDropdown(props: DropdownProps, refs: DropdownRefs, emit: Drop
   const subNavItems = computed(() => subItems.value.filter((it) => !it.divider));
   const subEntries = computed(() => buildEntries(subItems.value));
   const submenuOpen = computed(() => openSubId.value !== null);
+  const { t } = useVaCopy();
   const submenuLabel = computed(
-    () => props.items.find((it) => it.id === openSubId.value)?.label ?? "子菜单",
+    () => props.items.find((it) => it.id === openSubId.value)?.label ?? t("dropdown.submenuLabel"),
   );
 
   const activeItem = computed(

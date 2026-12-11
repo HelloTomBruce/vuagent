@@ -16,11 +16,14 @@ import { VaComposer } from "../composer/index.js";
 import VaMessageStream from "../message-stream/VaMessageStream.vue";
 import type { HarnessStreamEvent } from "../../runtime/types.js";
 import type { AgentChatProps, AgentChatEvents } from "./types";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = withDefaults(defineProps<AgentChatProps>(), {
   composerless: false,
-  placeholder: "给 agent 一个任务开始对话。",
-  composerPlaceholder: "输入任务，或点击上方演练按钮…",
+  placeholder: undefined,
+  composerPlaceholder: undefined,
 });
 
 const emit = defineEmits<AgentChatEvents>();
@@ -121,7 +124,7 @@ defineExpose({
       :messages="chat.messages.value"
       :is-streaming="chat.isStreaming.value"
       :aborted-reason="chat.abortedReason.value"
-      :placeholder="props.placeholder"
+      :placeholder="props.placeholder ?? t('agentChat.placeholder')"
       :max-height="props.maxHeight"
       :components="props.components"
       :features="props.features"
@@ -139,7 +142,7 @@ defineExpose({
       <slot name="composer">
         <VaComposer
           v-model:text="text"
-          :placeholder="props.composerPlaceholder"
+          :placeholder="props.composerPlaceholder ?? t('agentChat.composerPlaceholder')"
           :disabled="chat.isStreaming.value"
           :busy="chat.isStreaming.value"
           @send="onComposerSend"

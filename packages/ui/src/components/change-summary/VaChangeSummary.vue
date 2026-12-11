@@ -4,6 +4,9 @@ import { useStagger } from "../../composables/useStagger";
 import type { ChangeSummaryEvents, ChangeSummaryProps } from "./types";
 import { FILE_STATUS_LABEL } from "../file-tree/types";
 import { formatMs } from "../../utils/format";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = defineProps<ChangeSummaryProps>();
 
@@ -35,16 +38,16 @@ const { delayStyle } = useStagger();
 
 <template>
   <!-- 入场（TASK-108）：根卡片上浮，文件行错峰跟随（motion.css 统一协议） -->
-  <section class="va-cs va-enter-up" aria-label="变更摘要">
+  <section class="va-cs va-enter-up" :aria-label="t('changeSummary.label')">
     <header class="va-cs__head">
-      <span class="va-cs__title">{{ props.title ?? "本轮变更" }}</span>
+      <span class="va-cs__title">{{ props.title ?? t('changeSummary.title') }}</span>
       <span class="va-cs__stats" role="status">
-        {{ files.length }} 个文件
+        {{ t('changeSummary.fileCount', { count: files.length }) }}
         <template v-if="totals.additions || totals.deletions">
           · <b class="va-cs__add">+{{ totals.additions }}</b> <b class="va-cs__del">−{{ totals.deletions }}</b>
         </template>
         <template v-if="props.duration"> · {{ formatMs(props.duration) }}</template>
-        <template v-if="props.toolCalls"> · {{ props.toolCalls }} 次工具调用</template>
+        <template v-if="props.toolCalls"> · {{ t('changeSummary.toolCalls', { count: props.toolCalls }) }}</template>
       </span>
     </header>
 
@@ -62,7 +65,7 @@ const { delayStyle } = useStagger();
     </ul>
 
     <button v-if="overflow" class="va-cs__more" type="button" @click="collapsed = !collapsed; emit('toggleAll')">
-      {{ collapsed ? `展开其余 ${overflow} 个文件` : `收起，只看前 ${props.maxFiles} 个` }}
+      {{ collapsed ? t('changeSummary.expand', { count: overflow }) : t('changeSummary.collapse', { count: props.maxFiles ?? 0 }) }}
     </button>
   </section>
 </template>

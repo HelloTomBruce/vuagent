@@ -2,6 +2,9 @@
 import { computed, onMounted, ref, useId } from "vue";
 import type { ApprovalRisk, ApprovalResult, DenyReason } from "./types";
 import { useApprovalCard } from "./useApprovalCard";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 interface ApprovalCardProps {
   /** 请求文案；缺省时由 toolName 派生默认标题（文案归组件层，runtime 状态机零文案） */
@@ -33,8 +36,8 @@ const props = withDefaults(defineProps<ApprovalCardProps>(), {
   detail: undefined,
   preview: undefined,
   risk: "medium",
-  confirmLabel: "批准",
-  denyLabel: "拒绝",
+  confirmLabel: undefined,
+  denyLabel: undefined,
   countdown: undefined,
   shortcuts: true,
   approveShortcut: false,
@@ -46,7 +49,7 @@ const props = withDefaults(defineProps<ApprovalCardProps>(), {
 
 /** 默认标题（文案归组件层）：显式 title > 工具名派生 > 通用缺省 */
 const displayTitle = computed(
-  () => props.title ?? (props.toolName ? `工具 [${props.toolName}] 申请权限` : "审批申请"),
+  () => props.title ?? (props.toolName ? t("approvalCard.toolTitle", { toolName: props.toolName }) : t("approvalCard.defaultTitle")),
 );
 
 const emit = defineEmits<{ approve: []; deny: [reason?: DenyReason] }>();
@@ -130,7 +133,7 @@ function onFocusOut(e: FocusEvent) {
         role="timer"
         aria-live="off"
       >
-        {{ Math.ceil(remaining) }}s 后自动拒绝
+        {{ t("approvalCard.autoDenyIn", { seconds: Math.ceil(remaining) }) }}
       </span>
 
       <!-- 决策后的徽标状态 -->
@@ -141,7 +144,7 @@ function onFocusOut(e: FocusEvent) {
         <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
           <path d="m7.5 7.5 9 9m0-9-9 9" />
         </svg>
-        <span>{{ result === "approved" ? "已批准" : result === "cancelled" ? "已放弃" : result === "error" ? "执行失败" : denyReason === "timeout" ? "超时已拒" : "已拒绝" }}</span>
+        <span>{{ result === "approved" ? t("approvalCard.statusApproved") : result === "cancelled" ? t("approvalCard.statusCancelled") : result === "error" ? t("approvalCard.statusError") : denyReason === "timeout" ? t("approvalCard.statusTimeout") : t("approvalCard.statusDenied") }}</span>
       </span>
 
       <!-- 折叠/展开切换按钮 -->
@@ -150,7 +153,7 @@ function onFocusOut(e: FocusEvent) {
         class="va-acd__collapse-btn"
         type="button"
         :aria-expanded="!isCollapsed"
-        :title="isCollapsed ? '展开详情' : '收起卡片'"
+        :title="isCollapsed ? t('approvalCard.expandDetails') : t('approvalCard.collapseCard')"
         @click.stop="toggleCollapse"
       >
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
@@ -168,17 +171,17 @@ function onFocusOut(e: FocusEvent) {
 
           <!-- 待审批交互按钮组 -->
           <div v-if="!result" class="va-acd__actions">
-            <button class="va-act va-acd__btn" type="button" @click.stop="onDeny">{{ props.denyLabel }}</button>
-            <button class="va-act va-act--ink va-acd__btn" type="button" @click.stop="onApprove">{{ props.confirmLabel }}</button>
+            <button class="va-act va-acd__btn" type="button" @click.stop="onDeny">{{ props.denyLabel ?? t("approvalCard.deny") }}</button>
+            <button class="va-act va-act--ink va-acd__btn" type="button" @click.stop="onApprove">{{ props.confirmLabel ?? t("approvalCard.approve") }}</button>
             <span v-if="props.shortcuts && !result" class="va-acd__kbd-hint">
-              <template v-if="props.approveShortcut"><kbd>Enter</kbd> 批准 · <kbd>Esc</kbd> 拒绝</template>
-              <template v-else><kbd>Enter / Esc</kbd> 拒绝</template>
+              <template v-if="props.approveShortcut"><kbd>Enter</kbd> {{ t("approvalCard.approve") }} · <kbd>Esc</kbd> {{ t("approvalCard.deny") }}</template>
+              <template v-else><kbd>Enter / Esc</kbd> {{ t("approvalCard.deny") }}</template>
             </span>
           </div>
 
           <!-- 决策后的结果状态行 (展开时补充显示细节) -->
           <div v-else class="va-acd__done" role="status">
-            <span>{{ result === "approved" ? "已批准执行该操作" : result === "cancelled" ? "已放弃本次确认，挂起按服务端裁决收口" : denyReason === "timeout" ? "超时未响应，已自动拒绝" : "已拒绝执行该操作" }}</span>
+            <span>{{ result === "approved" ? t("approvalCard.doneApproved") : result === "cancelled" ? t("approvalCard.doneCancelled") : denyReason === "timeout" ? t("approvalCard.doneTimeout") : t("approvalCard.doneDenied") }}</span>
             <span v-if="props.detail" class="va-acd__done-detail">{{ props.detail }}</span>
           </div>
         </div>

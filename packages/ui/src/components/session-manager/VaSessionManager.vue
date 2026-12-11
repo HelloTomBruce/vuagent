@@ -2,10 +2,13 @@
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef } from "vue";
 import { Archive, ArchiveRestore, Check, ChevronDown, Pen, Plus, Trash2, X } from "@lucide/vue";
 import type { SessionItem, SessionManagerEvents, SessionManagerProps } from "./types";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = withDefaults(defineProps<SessionManagerProps>(), {
   disabled: false,
-  ariaLabel: "会话管理",
+  ariaLabel: undefined,
 });
 
 const emit = defineEmits<SessionManagerEvents>();
@@ -48,7 +51,7 @@ const editingId = ref<string | null>(null);
 const draft = ref("");
 function startRename(s: SessionItem) {
   editingId.value = s.id;
-  draft.value = s.title || "未命名会话";
+  draft.value = s.title || t("conversationHeader.untitled");
 }
 function commitRename() {
   if (editingId.value) {
@@ -97,13 +100,13 @@ function onCreate() {
 const activeList = computed(() => props.sessions.filter((s) => !s.archived));
 const archivedList = computed(() => props.sessions.filter((s) => s.archived));
 
-const titleOf = (s: SessionItem) => s.title || "未命名会话";
+const titleOf = (s: SessionItem) => s.title || t("conversationHeader.untitled");
 function fmtTime(ts: number): string {
   const diff = Date.now() - ts;
-  if (diff < 60_000) return "刚刚";
-  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)} 分钟前`;
-  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)} 小时前`;
-  if (diff < 7 * 86_400_000) return `${Math.floor(diff / 86_400_000)} 天前`;
+  if (diff < 60_000) return t("sessionManager.justNow");
+  if (diff < 3_600_000) return t("sessionManager.minutesAgo", { count: Math.floor(diff / 60_000) });
+  if (diff < 86_400_000) return t("sessionManager.hoursAgo", { count: Math.floor(diff / 3_600_000) });
+  if (diff < 7 * 86_400_000) return t("sessionManager.daysAgo", { count: Math.floor(diff / 86_400_000) });
   return new Date(ts).toLocaleDateString("zh-CN");
 }
 </script>
@@ -115,17 +118,17 @@ function fmtTime(ts: number): string {
       type="button"
       :disabled="props.disabled"
       :aria-expanded="open"
-      :aria-label="props.ariaLabel"
+      :aria-label="props.ariaLabel ?? t('sessionManager.ariaLabel')"
       @click="toggle"
     >
-      会话
+      {{ t("sessionManager.title") }}
       <ChevronDown :size="14" aria-hidden="true" />
     </button>
 
-    <div v-if="open" class="va-smn__panel" role="dialog" :aria-label="props.ariaLabel">
+    <div v-if="open" class="va-smn__panel" role="dialog" :aria-label="props.ariaLabel ?? t('sessionManager.ariaLabel')">
       <header class="va-smn__head">
-        <span class="va-smn__head-title">会话</span>
-        <button class="va-smn__new" type="button" @click="onCreate"><Plus :size="14" aria-hidden="true" />新建</button>
+        <span class="va-smn__head-title">{{ t("sessionManager.title") }}</span>
+        <button class="va-smn__new" type="button" @click="onCreate"><Plus :size="14" aria-hidden="true" />{{ t("sessionManager.new") }}</button>
       </header>
 
       <div class="va-smn__list">
@@ -147,22 +150,22 @@ function fmtTime(ts: number): string {
                 <span class="va-smn__title">{{ titleOf(s) }}</span>
                 <span class="va-smn__time">{{ fmtTime(s.updatedAt) }}</span>
               </button>
-              <button class="va-smn__op" type="button" aria-label="重命名" @click.stop="startRename(s)"><Pen :size="13" /></button>
-              <button class="va-smn__op" type="button" aria-label="归档" @click.stop="emit('archive', s.id, true)"><Archive :size="13" /></button>
+              <button class="va-smn__op" type="button" :aria-label="t('sessionManager.rename')" @click.stop="startRename(s)"><Pen :size="13" /></button>
+              <button class="va-smn__op" type="button" :aria-label="t('sessionManager.archive')" @click.stop="emit('archive', s.id, true)"><Archive :size="13" /></button>
               <button
                 class="va-smn__op"
                 type="button"
                 :data-danger="confirmId === s.id || undefined"
-                :aria-label="confirmId === s.id ? '确认删除' : '删除'"
+                :aria-label="confirmId === s.id ? t('sessionManager.confirmDelete') : t('sessionManager.delete')"
                 @click.stop="askRemove(s.id)"
-              ><span v-if="confirmId === s.id" class="va-smn__confirm">确认?</span><Trash2 v-else :size="13" /></button>
+              ><span v-if="confirmId === s.id" class="va-smn__confirm">{{ t("sessionManager.confirm") }}</span><Trash2 v-else :size="13" /></button>
             </template>
           </div>
         </template>
-        <p v-else class="va-smn__empty va-fade-in">还没有会话，点「＋ 新建」开始。</p>
+        <p v-else class="va-smn__empty va-fade-in">{{ t("sessionManager.empty") }}</p>
 
         <template v-if="archivedList.length">
-          <div class="va-smn__group">已归档</div>
+          <div class="va-smn__group">{{ t("sessionManager.archived") }}</div>
           <div v-for="s in archivedList" :key="s.id" class="va-smn__row" :data-archived="true">
             <template v-if="editingId === s.id">
               <input v-model="draft" class="va-smn__input" type="text" @keydown.enter.prevent="commitRename" @keydown.escape.prevent="cancelRename" />
@@ -174,13 +177,13 @@ function fmtTime(ts: number): string {
                 <span class="va-smn__title">{{ titleOf(s) }}</span>
                 <span class="va-smn__time">{{ fmtTime(s.updatedAt) }}</span>
               </span>
-              <button class="va-smn__op" type="button" aria-label="恢复" @click.stop="emit('archive', s.id, false)"><ArchiveRestore :size="13" /></button>
+              <button class="va-smn__op" type="button" :aria-label="t('sessionManager.restore')" @click.stop="emit('archive', s.id, false)"><ArchiveRestore :size="13" /></button>
               <button
                 class="va-smn__op"
                 type="button"
                 :data-danger="confirmId === s.id || undefined"
                 @click.stop="askRemove(s.id)"
-              ><span v-if="confirmId === s.id" class="va-smn__confirm">确认?</span><Trash2 v-else :size="13" /></button>
+              ><span v-if="confirmId === s.id" class="va-smn__confirm">{{ t("sessionManager.confirm") }}</span><Trash2 v-else :size="13" /></button>
             </template>
           </div>
         </template>

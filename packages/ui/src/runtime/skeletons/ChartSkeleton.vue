@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { VaSkeleton } from "../../components/shimmer";
+import { useVaCopy } from "../../locale/index.js";
+
+const { t } = useVaCopy();
 </script>
 
 <template>
-  <div class="va-agent-skeleton-chart" role="status" aria-label="图表加载中">
+  <div class="va-agent-skeleton-chart" role="status" :aria-label="t('skeleton.chartLoading')">
     <div class="va-agent-skel-chart-header">
       <VaSkeleton width="40%" height="16px" radius="4px" />
       <VaSkeleton width="50px" height="14px" radius="4px" />

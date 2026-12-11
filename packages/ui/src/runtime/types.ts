@@ -81,6 +81,11 @@ export interface RegisteredComponentEntry<
        * VaAgentRenderer 提供，组件声明 ask prop 即可自驱。
        */
       ask?: (prompt: string) => void;
+      /**
+       * 文案插值器（i18n）：由 VaAgentRenderer 从 useVaCopy 透传，propAdapter 内
+       * 用 ctx.t 取文案默认值（缺省时回退 locale 的 tDefault = zh-CN 默认目录）。
+       */
+      t?: (key: string, params?: Record<string, string | number>) => string;
     }
   ) => Record<string, any>;
 }

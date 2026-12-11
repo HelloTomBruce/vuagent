@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { useTemplateRef } from "vue";
+import { useTemplateRef, computed } from "vue";
 import { Calendar } from "@lucide/vue";
 import type { DateRangePickerEvents, DateRangePickerProps } from "./types";
 import { useDateRange } from "./useDateRange";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = defineProps<DateRangePickerProps>();
 
@@ -30,7 +33,8 @@ const {
   cellState,
 } = useDateRange(props, rootEl);
 
-const WEEKDAYS = ["一", "二", "三", "四", "五", "六", "日"];
+/** 周标题（周一起始）；目录值以英文逗号分隔的 7 段缩写 */
+const WEEKDAYS = computed(() => t("dateRangePicker.weekdays").split(","));
 const today = new Date();
 const todayTs = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
 </script>
@@ -48,7 +52,7 @@ const todayTs = new Date(today.getFullYear(), today.getMonth(), today.getDate())
       <span>{{ summary }}</span>
     </button>
 
-    <div v-if="open" class="va-drp__panel" role="dialog" aria-label="选择日期范围">
+    <div v-if="open" class="va-drp__panel" role="dialog" :aria-label="t('dateRangePicker.placeholder')">
       <div class="va-drp__presets">
         <button
           v-for="p in presets"
@@ -62,7 +66,7 @@ const todayTs = new Date(today.getFullYear(), today.getMonth(), today.getDate())
       <div class="va-drp__calendars">
         <div class="va-drp__cal">
           <header class="va-drp__month">
-            <button class="va-drp__nav" type="button" aria-label="上一个月" @click="shiftMonth(-1)">‹</button>
+            <button class="va-drp__nav" type="button" :aria-label="t('dateRangePicker.prevMonth')" @click="shiftMonth(-1)">‹</button>
             <span>{{ monthLabel(0) }}</span>
           </header>
           <div class="va-drp__grid" role="grid" :aria-label="monthLabel(0)">
@@ -86,7 +90,7 @@ const todayTs = new Date(today.getFullYear(), today.getMonth(), today.getDate())
         <div v-if="props.months !== 1" class="va-drp__cal">
           <header class="va-drp__month">
             <span>{{ monthLabel(1) }}</span>
-            <button class="va-drp__nav" type="button" aria-label="下一个月" @click="shiftMonth(1)">›</button>
+            <button class="va-drp__nav" type="button" :aria-label="t('dateRangePicker.nextMonth')" @click="shiftMonth(1)">›</button>
           </header>
           <div class="va-drp__grid" role="grid" :aria-label="monthLabel(1)">
             <span v-for="w in WEEKDAYS" :key="w" class="va-drp__wd" aria-hidden="true">{{ w }}</span>
@@ -108,12 +112,12 @@ const todayTs = new Date(today.getFullYear(), today.getMonth(), today.getDate())
       </div>
 
       <footer class="va-drp__foot">
-        <span class="va-drp__hint">点击两个日期确定范围</span>
+        <span class="va-drp__hint">{{ t('dateRangePicker.hint') }}</span>
         <button
           class="va-drp__clear"
           type="button"
           @click="emitter.start(Date.now()); emitter.end(Date.now()); open = false"
-        >跳到今天</button>
+        >{{ t('dateRangePicker.jumpToToday') }}</button>
       </footer>
     </div>
   </div>

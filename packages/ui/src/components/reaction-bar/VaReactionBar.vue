@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import type { ReactionBarEvents, ReactionBarProps } from "./types";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = defineProps<ReactionBarProps>();
 
@@ -14,7 +17,7 @@ function toggle(i: number) {
 </script>
 
 <template>
-  <div class="va-rx" role="group" aria-label="快速反馈">
+  <div class="va-rx" role="group" :aria-label="t('reactionBar.label')">
     <button
       v-for="(r, i) in props.reactions"
       :key="r.id"
@@ -28,7 +31,7 @@ function toggle(i: number) {
     >
       <span class="va-rx__emoji" aria-hidden="true">{{ r.emoji }}</span>
       <span v-if="r.label" class="va-rx__label">{{ r.label }}</span>
-      <span v-if="r.count !== undefined" class="va-rx__count" :aria-label="`${r.count} 人`">{{ r.count }}</span>
+      <span v-if="r.count !== undefined" class="va-rx__count" :aria-label="t('reactionBar.people', { count: r.count })">{{ r.count }}</span>
     </button>
   </div>
 </template>

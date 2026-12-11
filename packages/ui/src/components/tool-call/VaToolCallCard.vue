@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import type { ToolCallCardProps } from "./types";
 import { useToolCallCard } from "./useToolCallCard";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = withDefaults(defineProps<ToolCallCardProps>(), {
   summary: undefined,
@@ -52,32 +55,32 @@ const { id, isOpen, timeLabel, argsText, resultText, expanded, isLong, toggle } 
       </span>
     </button>
 
-    <div class="va-tcl__body" role="region" :aria-label="`${props.name} 详情`">
+    <div class="va-tcl__body" role="region" :aria-label="t('common.details', { name: props.name })">
       <div class="va-tcl__inner">
         <div v-if="props.error" class="va-tcl__error">
           <span class="va-tcl__error-text">{{ props.error }}</span>
-          <button class="va-act va-act--sm va-act--danger va-tcl__retry" type="button" @click="emit('retry')">↻ 重试</button>
+          <button class="va-act va-act--sm va-act--danger va-tcl__retry" type="button" @click="emit('retry')">{{ t('toolCall.retry') }}</button>
         </div>
         <section v-if="argsText" class="va-tcl__sec">
-          <h4 class="va-tcl__sec-title">参数</h4>
+          <h4 class="va-tcl__sec-title">{{ t('toolCall.args') }}</h4>
           <pre
             class="va-tcl__code"
             :class="{ 'va-tcl__code--capped': isLong(argsText) && !expanded.args }"
             :style="expanded.args || !isLong(argsText) ? undefined : { maxHeight: `${props.maxCodeHeight}px` }"
           >{{ argsText }}</pre>
           <button v-if="isLong(argsText)" class="va-tcl__more" type="button" @click="expanded.args = !expanded.args">
-            {{ expanded.args ? "收起" : "显示全部" }}
+            {{ expanded.args ? t('toolCall.collapse') : t('toolCall.showAll') }}
           </button>
         </section>
         <section v-if="resultText" class="va-tcl__sec">
-          <h4 class="va-tcl__sec-title">结果</h4>
+          <h4 class="va-tcl__sec-title">{{ t('toolCall.result') }}</h4>
           <pre
             class="va-tcl__code"
             :class="{ 'va-tcl__code--capped': isLong(resultText) && !expanded.result }"
             :style="expanded.result || !isLong(resultText) ? undefined : { maxHeight: `${props.maxCodeHeight}px` }"
           >{{ resultText }}</pre>
           <button v-if="isLong(resultText)" class="va-tcl__more" type="button" @click="expanded.result = !expanded.result">
-            {{ expanded.result ? "收起" : "显示全部" }}
+            {{ expanded.result ? t('toolCall.collapse') : t('toolCall.showAll') }}
           </button>
         </section>
       </div>

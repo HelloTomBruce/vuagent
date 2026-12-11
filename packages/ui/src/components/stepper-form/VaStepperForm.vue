@@ -3,6 +3,9 @@ import { computed, ref, useTemplateRef } from "vue";
 import type { StepperFormEvents, StepperFormProps } from "./types";
 import { VaProgressTracker } from "../progress-tracker";
 import { useShake } from "../../composables/useShake";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = defineProps<StepperFormProps>();
 
@@ -82,7 +85,7 @@ defineExpose({ shake });
         type="button"
         :disabled="step <= 0"
         @click="goBack"
-      >{{ props.backLabel ?? "上一步" }}</button>
+      >{{ props.backLabel ?? t('stepperForm.back') }}</button>
       <span class="va-sf__spacer" />
       <span class="va-sf__pos">{{ step + 1 }} / {{ steps.length }}</span>
       <button
@@ -90,7 +93,7 @@ defineExpose({ shake });
         type="submit"
         :disabled="props.nextDisabled || props.submitting"
       >
-        {{ isLast ? (props.submitting ? "提交中…" : (props.finishLabel ?? "提交")) : (props.nextLabel ?? "下一步") }}
+        {{ isLast ? (props.submitting ? t('stepperForm.submitting') : (props.finishLabel ?? t('stepperForm.submit'))) : (props.nextLabel ?? t('stepperForm.next')) }}
       </button>
     </footer>
   </form>

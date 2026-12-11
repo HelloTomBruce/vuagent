@@ -27,7 +27,8 @@
     "docs:build": "pnpm --filter @vuagent/docs build",
     "example:server": "pnpm --filter @examples/server dev",
     "example:gallery": "concurrently -k -n server,client -c yellow,green \"pnpm --filter @examples/server dev\" \"pnpm --filter @examples/agent-gallery dev\"",
-    "check:console-css": "node scripts/check-console-css.mjs"
+    "check:console-css": "node scripts/check-console-css.mjs",
+    "locale:check": "node scripts/check-locale.mjs"
   },
   "repository": {
     "type": "git",

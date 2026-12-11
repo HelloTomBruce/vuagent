@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import type { PricingPlansEvents, PricingPlansProps } from "./types";
 import type { PricingTier } from "./types";
+import { useVaCopy } from "../../locale";
+
+/* 模板 v-for 迭代变量名为 t（tier），与之避开：本组件内文案函数命名为 copy */
+const { t: copy } = useVaCopy();
 
 const props = defineProps<PricingPlansProps>();
 
@@ -8,8 +12,8 @@ const emit = defineEmits<PricingPlansEvents>();
 </script>
 
 <template>
-  <section class="va-price" aria-label="定价方案">
-    <h3 v-if="props.title !== ''" class="va-price__title">{{ props.title ?? "选择适合的套餐" }}</h3>
+  <section class="va-price" :aria-label="copy('workspaceBlocks.pricingLabel')">
+    <h3 v-if="props.title !== ''" class="va-price__title">{{ props.title ?? copy('workspaceBlocks.pricingTitle') }}</h3>
     <div class="va-price__grid">
       <article
         v-for="t in props.tiers"
@@ -20,8 +24,8 @@ const emit = defineEmits<PricingPlansEvents>();
       >
         <header class="va-price__head">
           <span class="va-price__name">{{ t.name }}</span>
-          <span v-if="t.recommended && !t.current" class="va-price__flag">推荐</span>
-          <span v-if="t.current" class="va-price__flag va-price__flag--current">当前</span>
+          <span v-if="t.recommended && !t.current" class="va-price__flag">{{ copy('workspaceBlocks.recommended') }}</span>
+          <span v-if="t.current" class="va-price__flag va-price__flag--current">{{ copy('workspaceBlocks.current') }}</span>
         </header>
         <p v-if="t.description" class="va-price__desc">{{ t.description }}</p>
         <p class="va-price__price">
@@ -37,7 +41,7 @@ const emit = defineEmits<PricingPlansEvents>();
           type="button"
           :disabled="t.current"
           @click="emit('choose', t as PricingTier)"
-        >{{ t.current ? "使用中" : (t.ctaLabel ?? "选择") }}</button>
+        >{{ t.current ? copy('workspaceBlocks.inUse') : (t.ctaLabel ?? copy('workspaceBlocks.choose')) }}</button>
       </article>
     </div>
   </section>

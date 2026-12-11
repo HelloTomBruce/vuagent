@@ -2,21 +2,28 @@
 import { computed, nextTick, ref, useTemplateRef } from "vue";
 import { Check, Pen, X } from "@lucide/vue";
 import type { ConversationHeaderEvents, ConversationHeaderProps, HeaderView } from "./types";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = withDefaults(defineProps<ConversationHeaderProps>(), {
   title: "",
   running: false,
   elapsedLabel: "",
   waitingApproval: false,
-  views: () => [{ id: "chat", label: "聊天" }],
+  views: undefined,
   activeView: "",
   renamable: true,
 });
 
 const emit = defineEmits<ConversationHeaderEvents>();
 
-const activeId = computed(() => props.activeView || props.views[0]?.id || "");
-const title = computed(() => props.title || "未命名会话");
+/* 默认视图（仅「聊天」）在消费处回退，withDefaults 不能引用 setup 局部变量 */
+const views = computed<HeaderView[]>(() =>
+  props.views?.length ? props.views : [{ id: "chat", label: t("conversationHeader.viewChat") }],
+);
+const activeId = computed(() => props.activeView || views.value[0]?.id || "");
+const title = computed(() => props.title || t("conversationHeader.untitled"));
 
 /* 行内重命名 */
 const editing = ref(false);
@@ -47,21 +54,21 @@ function cancel() {
         class="va-chead__input"
         type="text"
         maxlength="60"
-        aria-label="重命名会话"
+        :aria-label="t('conversationHeader.rename')"
         @keydown.enter.prevent="commit"
         @keydown.escape.prevent="cancel"
       />
-      <button class="va-chead__op" type="button" aria-label="确认重命名" @click="commit"><Check :size="14" /></button>
-      <button class="va-chead__op" type="button" aria-label="取消重命名" @click="cancel"><X :size="14" /></button>
+      <button class="va-chead__op" type="button" :aria-label="t('conversationHeader.confirmRename')" @click="commit"><Check :size="14" /></button>
+      <button class="va-chead__op" type="button" :aria-label="t('conversationHeader.cancelRename')" @click="cancel"><X :size="14" /></button>
     </template>
     <template v-else>
       <span class="va-chead__title" :title="title">{{ title }}</span>
-      <button v-if="props.renamable" class="va-chead__op" type="button" aria-label="重命名会话" @click="startRename"><Pen :size="13" /></button>
+      <button v-if="props.renamable" class="va-chead__op" type="button" :aria-label="t('conversationHeader.rename')" @click="startRename"><Pen :size="13" /></button>
     </template>
 
-    <nav v-if="props.views.length > 1" class="va-chead__views" role="tablist" aria-label="会话视图">
+    <nav v-if="views.length > 1" class="va-chead__views" role="tablist" :aria-label="t('conversationHeader.views')">
       <button
-        v-for="v in props.views as HeaderView[]"
+        v-for="v in views"
         :key="v.id"
         class="va-chead__view"
         type="button"
@@ -74,10 +81,10 @@ function cancel() {
 
     <span class="va-chead__spacer" />
 
-    <span v-if="props.waitingApproval" class="va-chead__badge va-chead__badge--warn">待审批</span>
+    <span v-if="props.waitingApproval" class="va-chead__badge va-chead__badge--warn">{{ t('conversationHeader.pendingApproval') }}</span>
     <span v-else-if="props.running" class="va-chead__badge va-chead__badge--run">
       <span class="va-chead__run-dot" aria-hidden="true" />
-      运行中<template v-if="props.elapsedLabel"> {{ props.elapsedLabel }}</template>
+      {{ t('conversationHeader.running') }}<template v-if="props.elapsedLabel"> {{ props.elapsedLabel }}</template>
     </span>
   </header>
 </template>

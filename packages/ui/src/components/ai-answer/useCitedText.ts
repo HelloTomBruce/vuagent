@@ -1,4 +1,5 @@
 import { computed, h, type VNode } from "vue";
+import { useVaCopy } from "../../locale";
 
 /**
  * 回答正文解析：把 [1] / [2] 引用标记替换为可点击上标角标 VNode。
@@ -9,6 +10,7 @@ export function useCitedText(
   getSources: () => Array<{ id: string }>,
   onCite: (index: number) => void,
 ) {
+  const { t } = useVaCopy();
   const nodes = computed<VNode[]>(() => {
     const text = getText();
     const sources = getSources();
@@ -26,7 +28,7 @@ export function useCitedText(
             {
               class: "va-ans__cite",
               type: "button",
-              "aria-label": `查看来源 ${m[1]}`,
+              "aria-label": t("aiAnswer.viewSource", { index: m[1] }),
               onClick: () => onCite(idx),
             },
             m[1],

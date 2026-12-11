@@ -4,6 +4,9 @@ import type { CodeDiffEvents, CodeDiffProps } from "./types";
 import { useCodeDiff } from "./useCodeDiff";
 import { useCopyable } from "../../composables/useCopyable";
 import type { InlineSegment, LineDiffRow } from "../../utils/lineDiff";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = withDefaults(defineProps<CodeDiffProps>(), { wordLevel: true, layout: "unified" });
 
@@ -74,7 +77,7 @@ const sidePairs = computed<SidePair[]>(() => {
       <span v-if="props.fileName" class="va-cdiff__file">{{ props.fileName }}</span>
       <span class="va-cdiff__stats" role="status">
         <template v-if="!empty">+{{ stats.additions }} −{{ stats.deletions }}</template>
-        <template v-else>无变更</template>
+        <template v-else>{{ t("codeDiff.noChanges") }}</template>
       </span>
       <span class="va-cdiff__spacer" />
       <button
@@ -84,13 +87,13 @@ const sidePairs = computed<SidePair[]>(() => {
         :aria-pressed="expandAll"
         @click="expandAll = !expandAll"
       >
-        {{ expandAll ? "折叠上下文" : "全部展开" }}
+        {{ expandAll ? t("codeDiff.collapseContext") : t("codeDiff.expandAll") }}
       </button>
-      <button class="va-act va-act--sm va-cdiff__btn" type="button" :aria-label="copied ? '已复制' : '复制新文件内容'" @click="copy">
+      <button class="va-act va-act--sm va-cdiff__btn" type="button" :aria-label="copied ? t('messageActions.copied') : t('codeDiff.copyAria')" @click="copy">
         <!-- .va-copy 交叉结构（TASK-106 标准）：同格堆叠宽度取较宽子项，切换零跳动 -->
         <span class="va-copy" :class="{ 'va-copy--done': copied }" aria-hidden="true">
-          <span class="va-copy__idle">复制新文件</span>
-          <span class="va-copy__done">已复制 ✓</span>
+          <span class="va-copy__idle">{{ t("codeDiff.copyNewFile") }}</span>
+          <span class="va-copy__done">{{ t("codeDiff.copyDone") }}</span>
         </span>
       </button>
     </header>
@@ -100,9 +103,9 @@ const sidePairs = computed<SidePair[]>(() => {
       :style="props.maxHeight ? { maxHeight: `${props.maxHeight}px` } : undefined"
       tabindex="0"
       role="region"
-      :aria-label="`代码差异${props.fileName ? `：${props.fileName}` : ''}`"
+      :aria-label="props.fileName ? t('codeDiff.regionLabelWithFile', { fileName: props.fileName }) : t('codeDiff.regionLabel')"
     >
-      <p v-if="empty" class="va-cdiff__empty">两个版本内容一致。</p>
+      <p v-if="empty" class="va-cdiff__empty">{{ t("codeDiff.identical") }}</p>
       <!-- 并排双列（layout="side"）：无折叠，del/add 配对 -->
       <div v-if="!empty && props.layout === 'side'" class="va-cdiff__side">
         <div
@@ -149,10 +152,10 @@ const sidePairs = computed<SidePair[]>(() => {
           class="va-cdiff__expand"
           type="button"
           :aria-expanded="false"
-          :title="`展开第 ${r.from}–${r.to} 行`"
+          :title="t('codeDiff.expandRowsTitle', { from: r.from, to: r.to })"
           @click="toggleExpand(r)"
         >
-          ⋯ 展开隐藏的 {{ r.count }} 行
+          {{ t("codeDiff.expandHiddenRows", { count: r.count }) }}
         </button>
       </template>
       <!-- 渲染行预算折叠（大 diff 预览）：按需展开挂载剩余行 -->
@@ -162,7 +165,7 @@ const sidePairs = computed<SidePair[]>(() => {
           type="button"
           @click="showAllRows = true"
         >
-          差异较大，已折叠后 {{ cappedHiddenCount }} 行 · 点击展开全部
+          {{ t("codeDiff.cappedRows", { count: cappedHiddenCount }) }}
         </button>
       </div>
     </div>

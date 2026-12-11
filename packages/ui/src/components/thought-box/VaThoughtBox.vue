@@ -2,6 +2,9 @@
 import { computed } from "vue";
 import { Brain, CheckCircle2, ChevronDown } from "@lucide/vue";
 import type { ThoughtBoxEvents, ThoughtBoxProps } from "./types";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = withDefaults(defineProps<ThoughtBoxProps>(), {
   thought: "",
@@ -39,12 +42,12 @@ function expandFromSummary() {
     v-if="props.summaryMode"
     class="va-thought-box__summary va-fade-in"
     type="button"
-    title="展开过程详情"
+    :title="t('thoughtBox.expandDetails')"
     @click="expandFromSummary"
   >
     <CheckCircle2 :size="14" class="va-thought-box__summary-icon" />
     <span>
-      已完成<template v-if="props.duration != null"> · 耗时 {{ props.duration }}s</template><template v-if="props.toolCount"> · {{ props.toolCount }} 次工具调用</template>
+      {{ t("thoughtBox.completed") }}<template v-if="props.duration != null"> · {{ t("thoughtBox.duration", { duration: props.duration }) }}</template><template v-if="props.toolCount"> · {{ t("thoughtBox.toolCalls", { count: props.toolCount }) }}</template>
     </span>
     <ChevronDown :size="13" class="va-thought-box__summary-chevron" />
   </button>
@@ -54,12 +57,12 @@ function expandFromSummary() {
     <div class="va-thought-box__header" @click="toggleExpanded">
       <div class="va-thought-box__title">
         <Brain :size="15" :class="{ 'va-thought-box__pulse-icon': props.streaming }" />
-        <span>思考过程</span>
-        <span v-if="props.duration != null" class="va-thought-box__duration">· 耗时 {{ props.duration }}s</span>
-        <span v-else-if="props.streaming" class="va-thought-box__duration">· 正在深度思考…</span>
+        <span>{{ t("thoughtBox.title") }}</span>
+        <span v-if="props.duration != null" class="va-thought-box__duration">· {{ t("thoughtBox.duration", { duration: props.duration }) }}</span>
+        <span v-else-if="props.streaming" class="va-thought-box__duration">· {{ t("thoughtBox.thinking") }}</span>
       </div>
       <button class="va-thought-box__btn" type="button" :aria-expanded="isExpanded" @click.stop="toggleExpanded">
-        {{ isExpanded ? "收起" : "展开" }}
+        {{ isExpanded ? t("thoughtBox.collapse") : t("thoughtBox.expand") }}
         <ChevronDown :size="13" class="va-thought-box__btn-chev" />
       </button>
     </div>
@@ -68,7 +71,7 @@ function expandFromSummary() {
       <div class="va-thought-box__inner">
         <div class="va-thought-box__content">
           <slot>
-            {{ props.thought || (props.streaming ? "正在拆解任务意图，规划工具调用序列与沙箱执行路径…" : "暂无思考内容") }}
+            {{ props.thought || (props.streaming ? t("thoughtBox.streamingPlaceholder") : t("thoughtBox.empty")) }}
           </slot>
         </div>
       </div>

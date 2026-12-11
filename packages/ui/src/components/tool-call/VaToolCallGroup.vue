@@ -2,6 +2,9 @@
 import { computed, ref } from "vue";
 import type { ToolCallGroupProps } from "./types";
 import { useToolCallGroup } from "./useToolCallGroup";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = withDefaults(defineProps<ToolCallGroupProps>(), {
   label: undefined,
@@ -52,7 +55,7 @@ const id = `va-tclg-${Math.random().toString(36).slice(2, 8)}`;
       </svg>
     </button>
 
-    <div class="va-tclg__body" role="region" aria-label="工具调用列表">
+    <div class="va-tclg__body" role="region" :aria-label="t('toolCall.listLabel')">
       <div class="va-tclg__inner">
         <slot />
       </div>

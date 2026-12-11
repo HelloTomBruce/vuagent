@@ -3,10 +3,13 @@ import { computed, ref, watch } from "vue";
 import type { AgentRendererProps } from "./types.js";
 import { getAgentComponent } from "./registry.js";
 import { postAgentAction } from "./actionClient.js";
+import { useVaCopy } from "../locale";
 
 const props = withDefaults(defineProps<AgentRendererProps>(), {
   readonly: false,
 });
+
+const { t } = useVaCopy();
 
 const emit = defineEmits<{
   (e: "submitAction", payload: unknown): void;
@@ -19,12 +22,12 @@ const entry = computed(() => getAgentComponent(props.componentName));
 // 接入策略闸（B+）：不在许可集合的组件渲染降级卡且交互闭锁（信息可见缺省）
 const blocked = computed(() => props.allowComponent ? !props.allowComponent(props.componentName) : false);
 
-/** 徽标中文标签（done 不显示）：streaming=生成中 / executing=处理中 / error=执行失败 */
+/** 状态徽标标签（done 不显示）：streaming / executing / error */
 const statusLabel = computed(() => {
   switch (props.status) {
-    case "streaming": return "生成中";
-    case "executing": return "处理中";
-    case "error": return "执行失败";
+    case "streaming": return t("agentRenderer.streaming");
+    case "executing": return t("agentRenderer.executing");
+    case "error": return t("agentRenderer.error");
     default: return "";
   }
 });
@@ -37,7 +40,7 @@ const toError = (err: unknown): Error => (err instanceof Error ? err : new Error
 const handleAction = async (payload: unknown) => {
   if (props.apiBaseUrl) {
     try {
-      await postAgentAction(props.apiBaseUrl, props.toolCallId, payload);
+      await postAgentAction(props.apiBaseUrl, props.toolCallId, payload, t);
     } catch (err) {
       // 提交失败：emit error 并中止，不再走成功回传（避免宿主把失败误记为已决策）
       const error = toError(err);
@@ -119,6 +122,8 @@ const activeProps = computed(() => {
       onSubmitAction: submitActionHandler.value,
       // 驱动对话回调（B+）：L0 卡经此发起下一轮（策略闸拦截时为 undefined）
       ask: askHandler.value,
+      // i18n 文案插值器（i18n-plan §3.1）：propAdapter 默认值经 ctx.t 取目录
+      t,
     });
   }
   return {
@@ -153,7 +158,7 @@ const activeProps = computed(() => {
     <!-- 兜底：未注册组件 / 策略闸拦截（信息可见缺省，交互已闭锁） -->
     <div v-else class="va-agent-fallback" :data-blocked="blocked ? 'true' : 'false'">
       <div class="va-agent-fallback-head">
-        <span>{{ blocked ? "组件未启用: " : "未知组件: " }}{{ componentName }}</span>
+        <span>{{ blocked ? t("agentRenderer.blocked") : t("agentRenderer.unknown") }}{{ componentName }}</span>
         <span>({{ status }})</span>
       </div>
       <pre class="va-agent-fallback-code">{{ JSON.stringify(args, null, 2) }}</pre>

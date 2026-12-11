@@ -11,15 +11,18 @@
  */
 
 import type { UIComponentInteraction } from "./protocol-types";
+import { tDefault, type VaCopyFn } from "../locale/index.js";
 
 /** 本地校验失败错误：携带逐字段错误信息，供组件回显（不发请求、不落乐观更新） */
 export class UIActionLocalValidationError extends Error {
   readonly fieldErrors: Record<string, string>;
-  constructor(fieldErrors: Record<string, string>) {
+  constructor(fieldErrors: Record<string, string>, t: VaCopyFn = tDefault) {
     super(
-      `本地校验未通过：${Object.entries(fieldErrors)
-        .map(([field, msg]) => `${field}（${msg}）`)
-        .join("、")}`
+      t("validation.failedPrefix", {
+        details: Object.entries(fieldErrors)
+          .map(([field, msg]) => `${field}（${msg}）`)
+          .join("、"),
+      })
     );
     this.name = "UIActionLocalValidationError";
     this.fieldErrors = fieldErrors;
@@ -51,31 +54,32 @@ const PRIMITIVE_CHECKERS: Record<string, (v: unknown) => boolean> = {
   object: (v) => v !== null && typeof v === "object" && !Array.isArray(v),
 };
 
-const TYPE_LABEL: Record<string, string> = {
-  string: "字符串",
-  number: "数值",
-  integer: "整数",
-  boolean: "布尔值",
-  array: "数组",
+/** 类型标签键（i18n）：type → locale 键名 */
+const TYPE_LABEL_KEYS: Record<string, string> = {
+  string: "validation.typeString",
+  number: "validation.typeNumber",
+  integer: "validation.typeInteger",
+  boolean: "validation.typeBoolean",
+  array: "validation.typeArray",
 };
 
 /** 单值对单 schema 的子集校验；返回错误信息（null = 通过） */
-function checkValue(value: unknown, schema: SchemaView): string | null {
+function checkValue(value: unknown, schema: SchemaView, t: VaCopyFn): string | null {
   if (schema.const !== undefined && value !== schema.const) {
-    return `取值必须为 ${JSON.stringify(schema.const)}`;
+    return t("validation.mustBe", { value: JSON.stringify(schema.const) });
   }
   if (schema.enum && !schema.enum.some((option) => option === value)) {
-    return `取值不在可选范围内（${schema.enum.map((o) => JSON.stringify(o)).join(" / ")}）`;
+    return t("validation.enumRange", { options: schema.enum.map((o) => JSON.stringify(o)).join(" / ") });
   }
   if (schema.anyOf && schema.anyOf.length > 0) {
-    const pass = schema.anyOf.some((sub) => checkValue(value, asSchemaView(sub)) === null);
-    if (!pass) return "取值不满足任一允许的形态";
+    const pass = schema.anyOf.some((sub) => checkValue(value, asSchemaView(sub), t) === null);
+    if (!pass) return t("validation.anyOf");
   }
   if (schema.type) {
     const checker = PRIMITIVE_CHECKERS[schema.type];
     // 未识别的 type（如 TypeBox 组合子）本地不判，交 server 权威校验
     if (checker && !checker(value)) {
-      return `应为${TYPE_LABEL[schema.type] ?? schema.type}`;
+      return t("validation.typeExpected", { type: TYPE_LABEL_KEYS[schema.type] ? t(TYPE_LABEL_KEYS[schema.type]) : schema.type });
     }
   }
   return null;
@@ -87,14 +91,15 @@ function checkValue(value: unknown, schema: SchemaView): string | null {
  */
 export function validateValuesLocally(
   values: Record<string, unknown>,
-  resultSchema: unknown
+  resultSchema: unknown,
+  t: VaCopyFn = tDefault
 ): Record<string, string> {
   const schema = asSchemaView(resultSchema);
   const errors: Record<string, string> = {};
 
   for (const key of schema.required ?? []) {
     if (values[key] === undefined || values[key] === null) {
-      errors[key] = "必填字段未填写";
+      errors[key] = t("validation.required");
     }
   }
 
@@ -104,7 +109,7 @@ export function validateValuesLocally(
     const propSchema = properties[key];
     if (!propSchema) continue; // 未声明字段本地不判（additionalProperties 等交 server）
     if (value === undefined || value === null) continue; // 缺省未填由 required 层判定
-    const message = checkValue(value, asSchemaView(propSchema));
+    const message = checkValue(value, asSchemaView(propSchema), t);
     if (message) errors[key] = message;
   }
 

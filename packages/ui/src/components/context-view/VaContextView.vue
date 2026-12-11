@@ -4,13 +4,15 @@ import { ChevronDown, ChevronRight, Copy, Crosshair, Download, RotateCw } from "
 import { VaContextWindow } from "../context-window";
 import { formatTokens } from "../../utils/format";
 import {
-  CONTEXT_FLAG_LABEL,
   type ContextDetail,
   type ContextItem,
   type ContextViewEvents,
   type ContextViewProps,
 } from "./types";
 import { useContextView } from "./useContextView";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = withDefaults(defineProps<ContextViewProps>(), {
   selection: () => ({}),
@@ -50,7 +52,15 @@ function flagsOf(item: ContextItem | null): string[] {
 }
 
 const groupCountLabel = (group: { id: string; items: unknown[] }): string =>
-  group.id === "history" ? `${group.items.length} 轮` : `${group.items.length} 项`;
+  group.id === "history"
+    ? t("contextView.turnCount", { count: group.items.length })
+    : t("contextView.itemCount", { count: group.items.length });
+
+/** 徽标文案：经 t() 按当前 locale 取值（flag id 直接拼键，未知 flag 原样透传） */
+const KNOWN_FLAGS = new Set(["builtin", "workspace", "session", "user", "deferred", "mcp", "archived", "compacted", "image", "disabled"]);
+function flagLabel(flag: string): string {
+  return KNOWN_FLAGS.has(flag) ? t(`contextView.flag${flag[0].toUpperCase()}${flag.slice(1)}`) : flag;
+}
 
 /* ---------- 键盘漫游（roving tabindex：树内只留一个 Tab 停靠点） ---------- */
 const listEl = ref<HTMLElement | null>(null);
@@ -142,16 +152,16 @@ const detailFlags = computed(() => {
   return flags;
 });
 
-const detailTitle = computed(() => detail.value?.id ?? selectedItem.value?.label ?? "上下文详情");
+const detailTitle = computed(() => detail.value?.id ?? selectedItem.value?.label ?? t("contextView.detailTitle"));
 
 /** 空态文案：三种成因分开说，不合并成一句「暂无数据」 */
 const emptyHint = computed(() => {
   if (props.emptyReason === "no_session") {
-    return { title: "先选择一个会话", sub: "选择会话后，这里显示它的上下文窗口构成。" };
+    return { title: t("contextView.emptyNoSessionTitle"), sub: t("contextView.emptyNoSessionSub") };
   }
   return {
-    title: "还没有可重建的上下文快照",
-    sub: "发出第一条指令后，这里会按块显示窗口里到底装了什么。",
+    title: t("contextView.emptyNoHistoryTitle"),
+    sub: t("contextView.emptyNoHistorySub"),
   };
 });
 </script>
@@ -169,28 +179,28 @@ const emptyHint = computed(() => {
       />
       <div class="va-ctxv__meta">
         <span v-if="remainingTokens !== undefined" class="va-ctxv__meta-item">
-          剩余 <b>{{ formatTokens(remainingTokens) }}</b>
+          {{ t("contextView.remaining") }} <b>{{ formatTokens(remainingTokens) }}</b>
         </span>
         <span v-if="budgetPercent !== undefined" class="va-ctxv__meta-item">
-          预算 {{ budgetPercent }}%
+          {{ t("contextView.budget") }} {{ budgetPercent }}%
         </span>
         <span v-if="props.meter.usedSource" class="va-ctxv__meta-item va-ctxv__meta-item--soft">
-          主数字：{{ props.meter.usedSource === "reported" ? "服务端上报" : "按快照估算" }}
+          {{ t("contextView.usedSource", { source: props.meter.usedSource === "reported" ? t("contextView.sourceReported") : t("contextView.sourceEstimate") }) }}
         </span>
-        <span class="va-ctxv__meta-item va-ctxv__meta-item--soft">分段为估算</span>
+        <span class="va-ctxv__meta-item va-ctxv__meta-item--soft">{{ t("contextView.partsEstimated") }}</span>
         <span v-if="props.running" class="va-ctxv__meta-item va-ctxv__meta-item--live">
           <i class="va-ctxv__pulse" aria-hidden="true" />
-          运行中{{ props.samplingStep ? ` · 采样自第 ${props.samplingStep} 步` : "" }}
+          {{ t("contextView.running") }}{{ props.samplingStep ? t("contextView.sampling", { step: props.samplingStep }) : "" }}
         </span>
         <span
           v-if="props.inventory.systemDrift?.diverged"
           class="va-ctxv__meta-item va-ctxv__meta-item--warn"
-          :title="`快照里实际注入的系统提示为 ${formatTokens(props.inventory.systemDrift.snapshotTokens)} tokens，当前配置组装为 ${formatTokens(props.inventory.systemDrift.assembledTokens)} tokens（技能装/卸或指令改动会造成差异）`"
+          :title="t('contextView.systemDriftTitle', { snapshotTokens: formatTokens(props.inventory.systemDrift.snapshotTokens), assembledTokens: formatTokens(props.inventory.systemDrift.assembledTokens) })"
         >
-          系统提示与快照不一致（快照 {{ formatTokens(props.inventory.systemDrift.snapshotTokens) }}）
+          {{ t("contextView.systemDrift", { snapshotTokens: formatTokens(props.inventory.systemDrift.snapshotTokens) }) }}
         </span>
         <span v-if="props.inventory.truncated" class="va-ctxv__meta-item va-ctxv__meta-item--warn">
-          列表预览已截断
+          {{ t("contextView.listTruncated") }}
         </span>
       </div>
     </header>
@@ -201,26 +211,26 @@ const emptyHint = computed(() => {
         ref="listEl"
         class="va-ctxv__list"
         role="tree"
-        aria-label="上下文分区清单"
+        :aria-label="t('contextView.listAriaLabel')"
         @keydown="onTreeKeydown"
       >
         <div v-if="!props.loading && !isEmpty && !props.error" class="va-ctxv__list-head">
-          <span class="va-ctxv__list-sum">{{ props.inventory.groups.length }} 组 · {{ totalRows }} 项</span>
+          <span class="va-ctxv__list-sum">{{ t("contextView.listSummary", { groups: props.inventory.groups.length, items: totalRows }) }}</span>
           <button class="va-ctxv__expand-all" type="button" @click="toggleAll">
-            {{ allCollapsed ? "展开全部" : "折叠全部" }}
+            {{ allCollapsed ? t("contextView.expandAll") : t("contextView.collapseAll") }}
           </button>
         </div>
 
         <!-- 失败优先于空态：404/403/500 不能显示成「本来就没有历史」 -->
         <div v-if="props.error" class="va-ctxv__error" role="alert">
-          <b>读取上下文失败</b>
+          <b>{{ t("contextView.loadFailed") }}</b>
           <small>{{ props.error }}</small>
           <button class="va-act va-act--sm" type="button" @click="emit('retry')">
-            <RotateCw :size="12" aria-hidden="true" />重试
+            <RotateCw :size="12" aria-hidden="true" />{{ t("contextView.retry") }}
           </button>
         </div>
 
-        <p v-else-if="props.loading" class="va-ctxv__hint">正在读取上下文…</p>
+        <p v-else-if="props.loading" class="va-ctxv__hint">{{ t("contextView.loading") }}</p>
         <div v-else-if="isEmpty" class="va-ctxv__empty">
           <b>{{ emptyHint.title }}</b>
           <small>{{ emptyHint.sub }}</small>
@@ -267,7 +277,7 @@ const emptyHint = computed(() => {
                     :key="f"
                     class="va-ctxv__flag"
                     :data-flag="f"
-                  >{{ CONTEXT_FLAG_LABEL[f as keyof typeof CONTEXT_FLAG_LABEL] }}</span>
+                  >{{ flagLabel(f) }}</span>
                 </span>
                 <span v-if="row.item.preview" class="va-ctxv__row-preview">{{ row.item.preview }}</span>
               </span>
@@ -281,7 +291,7 @@ const emptyHint = computed(() => {
 
       <!-- 详情：全文/JSON 按需拉取后由父层回填 -->
       <aside v-if="!isEmpty && !props.error" class="va-ctxv__detail" role="region" :aria-label="detailTitle">
-        <div v-if="detailLoading" class="va-ctxv__detail-empty">正在读取正文…</div>
+        <div v-if="detailLoading" class="va-ctxv__detail-empty">{{ t("contextView.detailLoading") }}</div>
         <template v-else-if="detail">
           <header class="va-ctxv__detail-head">
             <span class="va-ctxv__detail-title">{{ selectedItem?.label ?? detail.id }}</span>
@@ -292,7 +302,7 @@ const emptyHint = computed(() => {
               type="button"
               @click="emit('copyItem', detail.id)"
             >
-              <Copy :size="12" aria-hidden="true" />复制
+              <Copy :size="12" aria-hidden="true" />{{ t("messageActions.copy") }}
             </button>
             <button
               v-if="(selectedItem?.turnIndex ?? -1) >= 0"
@@ -300,7 +310,7 @@ const emptyHint = computed(() => {
               type="button"
               @click="emit('locateTurn', selectedItem!.turnIndex as number)"
             >
-              <Crosshair :size="12" aria-hidden="true" />在轨迹中定位
+              <Crosshair :size="12" aria-hidden="true" />{{ t("contextView.locateInTrajectory") }}
             </button>
           </header>
 
@@ -310,16 +320,16 @@ const emptyHint = computed(() => {
           <footer class="va-ctxv__detail-foot">
             <span v-if="detailFlags.length" class="va-ctxv__detail-flags">
               <span v-for="f in detailFlags" :key="f" class="va-ctxv__flag" :data-flag="f">
-                {{ CONTEXT_FLAG_LABEL[f as keyof typeof CONTEXT_FLAG_LABEL] }}
+                {{ flagLabel(f) }}
               </span>
             </span>
-            <span v-if="detail.truncated" class="va-ctxv__detail-warn">正文已截断</span>
+            <span v-if="detail.truncated" class="va-ctxv__detail-warn">{{ t("contextView.detailTruncated") }}</span>
           </footer>
         </template>
         <div v-else class="va-ctxv__detail-empty">
-          <p class="va-ctxv__detail-tip">选择左侧任一项，查看完整正文与参数</p>
+          <p class="va-ctxv__detail-tip">{{ t("contextView.detailEmptyTip") }}</p>
           <div v-if="topItems.length > 0" class="va-ctxv__top">
-            <span class="va-ctxv__top-title">最占空间</span>
+            <span class="va-ctxv__top-title">{{ t("contextView.topTitle") }}</span>
             <button
               v-for="item in topItems"
               :key="item.id"
@@ -341,14 +351,14 @@ const emptyHint = computed(() => {
 
     <footer class="va-ctxv__foot">
       <button class="va-act va-act--sm" type="button" @click="emit('copySystemPrompt')">
-        <Copy :size="12" aria-hidden="true" />复制完整系统提示
+        <Copy :size="12" aria-hidden="true" />{{ t("contextView.copySystemPrompt") }}
       </button>
       <button class="va-act va-act--sm" type="button" @click="emit('export')">
-        <Download :size="12" aria-hidden="true" />导出快照
+        <Download :size="12" aria-hidden="true" />{{ t("contextView.exportSnapshot") }}
       </button>
       <span class="va-ctxv__spacer" />
       <span class="va-ctxv__foot-hint">
-        主数字取服务端上报 · 分段按角色计（工具结果单列）· 清单按轮次计（含其间工具结果）· 均为本地分词估算
+        {{ t("contextView.footnote") }}
       </span>
     </footer>
   </div>

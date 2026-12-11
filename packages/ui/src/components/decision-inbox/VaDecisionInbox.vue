@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import type { Decision, DecisionAnswer, DecisionInboxProps } from "./types";
 import { useDecisionInbox } from "./useDecisionInbox";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = defineProps<DecisionInboxProps>();
 const emit = defineEmits<{ decide: [decision: Decision, answer: DecisionAnswer] }>();
@@ -18,11 +21,11 @@ function choose(d: Decision, which: DecisionAnswer) {
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
         <path d="M12 9v4M12 16.5h.01M10.3 3.9 2.8 17a2 2 0 0 0 1.7 3h15a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" />
       </svg>
-      {{ pending.length ? `${pending.length} 项待你拍板` : "全部已处理" }}
+      {{ pending.length ? t('decisionInbox.pending', { count: pending.length }) : t('decisionInbox.allDone') }}
     </p>
 
     <TransitionGroup v-else name="va-dib-fade" tag="div">
-      <p key="empty" class="va-dib__empty va-fade-in">收件箱清空了，去忙别的吧。</p>
+      <p key="empty" class="va-dib__empty va-fade-in">{{ t('decisionInbox.empty') }}</p>
     </TransitionGroup>
 
     <TransitionGroup name="va-dib" tag="div" class="va-dib__list">
@@ -52,7 +55,7 @@ function choose(d: Decision, which: DecisionAnswer) {
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
               <path d="M5.5 12.5l4 4L18.5 8" />
             </svg>
-            已选择「{{ states[d.id]?.answered === "primary" ? (d.primary ?? "") : (d.secondary ?? "") }}」
+            {{ t('decisionInbox.chosen', { choice: states[d.id]?.answered === "primary" ? (d.primary ?? "") : (d.secondary ?? "") }) }}
           </div>
           <!-- 无按钮形态（primary/secondary 均缺省）：非决策型挂起（如 L2 表单待填写），detail 承载指引 -->
           <p v-else-if="!d.primary && !d.secondary && d.detail" class="va-dib__detail">{{ d.detail }}</p>

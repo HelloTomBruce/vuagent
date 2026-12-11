@@ -1,5 +1,6 @@
 import { computed, ref, watch, type Ref } from "vue";
 import type { ComboboxOption, ComboboxProps } from "./types";
+import { useVaCopy } from "../../locale";
 
 /**
  * VaCombobox：可输入过滤 + 可创建的下拉选择。
@@ -14,6 +15,7 @@ export function useCombobox(
     select: (o: ComboboxOption) => void;
   },
 ) {
+  const { t } = useVaCopy();
   const query = ref("");
   const open = ref(false);
   const activeIdx = ref(0);
@@ -27,7 +29,7 @@ export function useCombobox(
       ? props.options.filter((o) => o.label.toLowerCase().includes(q) || o.value.toLowerCase().includes(q))
       : props.options;
     if (props.creatable && q && !base.some((o) => o.value.toLowerCase() === q)) {
-      return [...base, { value: query.value.trim(), label: `创建「${query.value.trim()}」` }];
+      return [...base, { value: query.value.trim(), label: t("combobox.create", { value: query.value.trim() }) }];
     }
     return base;
   });

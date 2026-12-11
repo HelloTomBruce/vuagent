@@ -2,6 +2,9 @@
 import { computed, useTemplateRef } from "vue";
 import type { ComboboxEvents, ComboboxProps } from "./types";
 import { useCombobox } from "./useCombobox";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = defineProps<ComboboxProps>();
 
@@ -33,8 +36,8 @@ const displayValue = computed(() => selected.value?.label ?? props.modelValue ??
       :aria-expanded="open"
       aria-controls="va-cbx-list"
       :aria-activedescendant="open && items[activeIdx] ? `va-cbx-opt-${activeIdx}` : undefined"
-      :aria-label="props.label ?? '组合选择'"
-      :placeholder="props.placeholder ?? '输入搜索或选择…'"
+      :aria-label="props.label ?? t('combobox.label')"
+      :placeholder="props.placeholder ?? t('combobox.placeholder')"
       autocomplete="off"
       @input="query = ($event.target as HTMLInputElement).value"
       @focus="openMenu"
@@ -84,10 +87,10 @@ const displayValue = computed(() => selected.value?.label ?? props.modelValue ??
     </Transition>
     <Transition name="va-cbx-pop">
       <div v-if="open && !items.length" class="va-cbx__empty va-fade-in" @mousedown.prevent>
-        {{ props.emptyLabel ?? "没有匹配项" }}
+        {{ props.emptyLabel ?? t('combobox.empty') }}
       </div>
     </Transition>
-    <p v-if="selected && !open" class="va-cbx__sr">当前选中：{{ selected.label }}</p>
+    <p v-if="selected && !open" class="va-cbx__sr">{{ t('combobox.currentSelection', { label: selected.label }) }}</p>
   </div>
 </template>
 

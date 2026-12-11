@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
 import type { FilterMenuEvents, FilterMenuProps, FilterValue } from "./types";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = defineProps<FilterMenuProps>();
 
@@ -107,12 +110,12 @@ const checked = (groupId: string, opt: string) => {
       @click="toggle"
       @keydown.escape.prevent="open = false"
     >
-      {{ props.triggerLabel ?? "筛选" }}
+      {{ props.triggerLabel ?? t('filterMenu.trigger') }}
       <span v-if="activeCount" class="va-fm__count">{{ activeCount }}</span>
     </button>
 
     <Transition name="va-fm-pop">
-      <div v-if="open" ref="panel" class="va-fm__panel" :data-align="resolvedAlign" role="group" :aria-label="props.triggerLabel ?? '筛选'">
+      <div v-if="open" ref="panel" class="va-fm__panel" :data-align="resolvedAlign" role="group" :aria-label="props.triggerLabel ?? t('filterMenu.trigger')">
       <section v-for="g in props.groups" :key="g.id" class="va-fm__group">
         <h4 class="va-fm__label">{{ g.label }}</h4>
         <div class="va-fm__opts">
@@ -129,7 +132,7 @@ const checked = (groupId: string, opt: string) => {
         </div>
       </section>
       <footer class="va-fm__foot">
-        <button class="va-act va-act--ghost va-act--sm va-fm__clear" type="button" :disabled="!activeCount" @click="clearAll">清除全部</button>
+        <button class="va-act va-act--ghost va-act--sm va-fm__clear" type="button" :disabled="!activeCount" @click="clearAll">{{ t('filterMenu.clearAll') }}</button>
       </footer>
     </div>
     </Transition>

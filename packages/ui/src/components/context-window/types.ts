@@ -26,8 +26,8 @@ export interface ContextWindowEvents {
 }
 
 export const CONTEXT_KIND_LABEL: Record<ContextKind, string> = {
-  system: "系统提示",
-  file: "文件",
-  history: "对话历史",
-  tools: "工具结果",
+  system: "系统提示", // va-i18n-allow: 公开导出兼容值；运行时渲染已走 locale t()，此常量仅作 API 兼容保留
+  file: "文件", // va-i18n-allow: 公开导出兼容值；运行时渲染已走 locale t()，此常量仅作 API 兼容保留
+  history: "对话历史", // va-i18n-allow: 公开导出兼容值；运行时渲染已走 locale t()，此常量仅作 API 兼容保留
+  tools: "工具结果", // va-i18n-allow: 公开导出兼容值；运行时渲染已走 locale t()，此常量仅作 API 兼容保留
 };

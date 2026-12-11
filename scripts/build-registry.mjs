@@ -251,12 +251,16 @@ function inlineSharedIntoFile(fileName, content) {
 function detectCrossComponentDeps(files, selfName) {
   const slugs = new Set();
   for (const f of files) {
+    // 解析后匹配（而非裸说明符正则）：同时覆盖 ../<slug>/、../locale（i18n 共享条目）、
+    // 携带 runtime 对 ../ui/components/<slug>/ 的引用（0a 归一后同型）与 skeletons 两级上跳
+    const dirOf = f.target.split("/").slice(0, -1).join("/");
     for (const m of f.content.matchAll(NAMED_IMPORT_RE)) {
-      let mm = m[2].match(/^\.\.\/([a-z0-9-]+)\//);
-      // B+ 携带的 runtime 文件（位于 components/runtime/）：../ui/components/<slug>/ 形态
-      const uiNested = m[2].match(/^\.\.\/ui\/components\/([a-z0-9-]+)\//);
-      if (uiNested) mm = uiNested;
-      if (mm && mm[1] !== selfName && mm[1] !== "ui") slugs.add(mm[1]);
+      if (!m[2].startsWith("..")) continue;
+      let resolved = normalizeJoin(dirOf, m[2]).replace(/\.js$/, ".ts");
+      const nested = resolved.match(/^(.*)\/ui\/components\/([a-z0-9-]+)\/(.*)$/);
+      if (nested) resolved = `${nested[1]}/ui/${nested[2]}/${nested[3]}`;
+      const rm = resolved.match(/^components\/ui\/([a-z0-9-]+)(?:\/|$)/);
+      if (rm && rm[1] !== selfName && rm[1] !== "ui") slugs.add(rm[1]);
     }
   }
   return [...slugs];
@@ -279,6 +283,13 @@ for (const c of components) {
     const full = path.join(dir, f);
     let content = fs.readFileSync(full, "utf8");
     content = inlineSharedIntoFile(f, content); // 共享 composables/utils 内联（TASK-009）
+    // locale（i18n 共享条目）说明符按目标布局改写：src/components/<dir>/VaXxx.vue 的
+    // "../../locale" 在拷贝布局（components/ui/<slug>/）下解析为 ../locale（components/ui/locale/）。
+    // 不内联（目录含 zh/en 两份全量文案，每组件内联将膨胀 ~31KB × 80 条目）；由 locale
+    // 条目独立分发，registryDependencies 自动并入（detectCrossComponentDeps 解析后匹配）。
+    // 带定界匹配（裸 `"../../locale"` 或路径前缀 `"../../locale/`），避免误伤 "../../localeXyz" 类形状
+    content = content.replaceAll('"../../locale"', '"../locale"');
+    content = content.replaceAll('"../../locale/', '"../locale/');
     if (f.endsWith(".vue")) content = inlineCss(content, dir);
     files.push({
       path: `components/ui/${c.slug}/${f}`,
@@ -325,6 +336,11 @@ for (const c of components) {
         if (cm) carriedComponentDeps.add(cm[1]);
       }
       content = content.replaceAll('"../components/', '"../ui/components/');
+      // locale 引用同口径改写：../locale[/...] → ../ui/locale[/...]、../../locale/ → ../../ui/locale/
+      //（skeletons 多一层目录；改写后从 components/runtime[/skeletons]/ 解析到 locale 条目 target）
+      content = content.replaceAll('"../locale"', '"../ui/locale"');
+      content = content.replaceAll('"../locale/', '"../ui/locale/');
+      content = content.replaceAll('"../../locale/', '"../../ui/locale/');
       content = inlineSharedIntoFile(path.basename(srcRel), content);
       if (srcRel.endsWith(".vue")) content = inlineCss(content, path.dirname(full));
       files.push({ path: target, type: "registry:ui", target, content });
@@ -336,7 +352,11 @@ for (const c of components) {
   // registryDependencies = meta 声明 ∪ 自动检测的组件间 import
   const detected = detectCrossComponentDeps(files, c.slug);
   const declared = c.deps ?? [];
-  const missingInMeta = detected.filter((d) => !declared.includes(d));
+  // locale 是共享基建条目（非组件），依赖自动并入即可，不提示同步 meta；
+  // runtime 携带闭包引入的组件依赖（carriedComponentDeps）历史上不走 meta 声明，同样不提示
+  const missingInMeta = detected.filter(
+    (d) => !declared.includes(d) && d !== "locale" && !carriedComponentDeps.has(d)
+  );
   if (missingInMeta.length) {
     console.warn(`⚠ ${c.slug}：检测到 meta deps 未声明的组件间依赖 ${missingInMeta.join(", ")}（已自动写入 registryDependencies，建议同步 meta/components.mjs）`);
   }
@@ -388,6 +408,34 @@ const tokensItem = {
 fs.writeFileSync(path.join(OUT_DIR, "tokens.json"), `${JSON.stringify(tokensItem, null, 2)}\n`);
 items.push({ name: tokensItem.name, title: tokensItem.title, description: tokensItem.description, type: tokensItem.type });
 console.log("✓ registry/tokens.json（2 个文件）");
+
+/* i18n 共享条目（i18n-plan §3.1）：locale 目录独立分发，组件条目经 registryDependencies 引用。
+ * 不做每组件内联（zh/en 两份全量目录 ~48KB，×80 条目将膨胀数 MB）；单条目分发零膨胀。 */
+const localeFiles = ["index.ts", "useVaCopy.ts", "VaLocaleProvider.ts", "zh-CN.ts", "en-US.ts"].map((f) => {
+  const content = fs.readFileSync(path.join(UI_SRC, "locale", f), "utf8");
+  return { path: `components/ui/locale/${f}`, type: "registry:ui", target: `components/ui/locale/${f}`, content };
+});
+const localeItem = {
+  $schema: "https://shadcn-vue.com/schema/registry-item.json",
+  name: "locale",
+  title: "Locale (i18n)",
+  description: "文案目录与 VaLocaleProvider/useVaCopy 基建：默认 zh-CN，宿主可整体切换 en-US 或按键覆盖；缺失键回退 zh-CN。",
+  type: "registry:ui",
+  dependencies: [],
+  registryDependencies: [],
+  docs: "拷贝本条目后在应用根节点挂载 <VaLocaleProvider :messages=\"enUS\"> 切换语言；组件内经 useVaCopy().t(key, params) 取词，支持 {name} 命名占位符。",
+  files: localeFiles,
+};
+{
+  const problems = checkItemSelfContainment(localeItem);
+  if (problems.length) {
+    console.error(`✗ locale.json 自包含校验失败：\n` + problems.map((p) => `    ${p}`).join("\n"));
+    process.exit(1);
+  }
+}
+fs.writeFileSync(path.join(OUT_DIR, "locale.json"), `${JSON.stringify(localeItem, null, 2)}\n`);
+items.push({ name: localeItem.name, title: localeItem.title, description: localeItem.description, type: localeItem.type });
+console.log(`✓ registry/locale.json（${localeFiles.length} 个文件）`);
 
 const index = {
   $schema: "https://shadcn-vue.com/schema/registry.json",

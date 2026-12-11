@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { ModelWheelProps } from "./types";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = defineProps<ModelWheelProps>();
 
@@ -15,7 +18,7 @@ const initials = (name: string) => name.slice(0, 1).toUpperCase();
     class="va-wheel"
     :style="{ width: `${size}px`, height: `${size}px` }"
     role="img"
-    :aria-label="`模型轮盘：${props.models.map((m) => m.name).join('、')}`"
+    :aria-label="t('illustrations.modelWheel', { names: props.models.map((m) => m.name).join('、') })"
   >
     <div class="va-wheel__ring" :class="{ 'va-wheel__ring--spin': props.spinning !== false }">
       <span

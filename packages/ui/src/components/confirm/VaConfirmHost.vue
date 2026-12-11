@@ -8,6 +8,9 @@ import {
   unregisterConfirmHost,
   vaConfirm,
 } from "./confirm";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 /**
  * VaConfirmHost — 命令式确认框宿主（挂在应用根节点一次即可）。
@@ -156,7 +159,7 @@ onBeforeUnmount(() => {
     <div class="va-confirm__body">
       <label v-if="display.requireText" class="va-confirm__field">
         <span class="va-confirm__hint">
-          请输入 <code class="va-confirm__need">{{ display.requireText }}</code> 以确认
+          {{ t('confirm.requirePrefix') }} <code class="va-confirm__need">{{ display.requireText }}</code> {{ t('confirm.requireSuffix') }}
         </span>
         <input
           v-model="typed"
@@ -181,7 +184,7 @@ onBeforeUnmount(() => {
         class="va-act va-confirm__btn va-confirm__btn--cancel"
         @click="finish(false)"
       >
-        {{ display.cancelText }}
+        {{ display.cancelText ?? t('confirm.cancel') }}
       </button>
       <button
         type="button"
@@ -194,7 +197,7 @@ onBeforeUnmount(() => {
         :disabled="!canConfirm"
         @click="finish(true)"
       >
-        {{ display.confirmText }}
+        {{ display.confirmText ?? t('confirm.confirm') }}
       </button>
     </template>
   </VaDialog>

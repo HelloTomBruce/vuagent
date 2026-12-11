@@ -1,7 +1,7 @@
 import { computed, ref, type Ref } from "vue";
 import type { FeedbackKind, MessageActionsProps } from "./types";
-import { DEFAULT_FEEDBACK_REASONS } from "./types";
 import { useCopyable } from "../../composables/useCopyable";
+import { useVaCopy } from "../../locale";
 
 /**
  * VaMessageActions 的状态逻辑：复制 / 再生成 / 反馈（含原因面板）/ 版本切换。
@@ -19,6 +19,8 @@ export function useMessageActions(
     feedback: (kind: FeedbackKind | null, reason?: string) => void;
   },
 ) {
+  const { t } = useVaCopy();
+
   /* ---------- 复制（useCopyable：剪贴板写入 + copied 1.5s 置真） ---------- */
   const { copied, copy } = useCopyable(
     () => props.text ?? "",
@@ -28,7 +30,11 @@ export function useMessageActions(
   /* ---------- 反馈 ---------- */
   const chosen = ref<FeedbackKind | null>(null);
   const panelOpen = ref(false);
-  const reasons = computed(() => props.reasons ?? DEFAULT_FEEDBACK_REASONS);
+  const reasons = computed(() => props.reasons ?? [
+    t("messageActions.reasonInaccurate"),
+    t("messageActions.reasonVerbose"),
+    t("messageActions.reasonUnclear"),
+  ]);
   const customReason = ref("");
 
   function thumb(kind: FeedbackKind) {

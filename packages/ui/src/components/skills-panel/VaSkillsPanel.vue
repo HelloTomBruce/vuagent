@@ -6,7 +6,10 @@
  */
 import { computed, ref } from "vue";
 import { Sparkles } from "@lucide/vue";
-import type { SkillItem, SkillSourceMeta, SkillsPanelEvents, SkillsPanelProps } from "./types";
+import type { SkillItem, SkillsPanelEvents, SkillsPanelProps } from "./types";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = withDefaults(defineProps<SkillsPanelProps>(), {
   loading: false,
@@ -16,14 +19,18 @@ const props = withDefaults(defineProps<SkillsPanelProps>(), {
 
 const emit = defineEmits<SkillsPanelEvents>();
 
-/** 来源徽标展示元数据（未知来源回退 user 行） */
-const SOURCE_META: Record<string, SkillSourceMeta> = {
-  project: { label: "项目", className: "va-skp__badge--accent" },
-  user: { label: "用户", className: "va-skp__badge--neutral" },
-  bundled: { label: "内置", className: "va-skp__badge--neutral" },
+/** 来源徽标样式修饰类（未知来源回退 user 行）；徽标文案经 t() 按 locale 取值 */
+const SOURCE_CLASS: Record<string, string> = {
+  project: "va-skp__badge--accent",
+  user: "va-skp__badge--neutral",
+  bundled: "va-skp__badge--neutral",
 };
-function sourceMetaOf(source: string): SkillSourceMeta {
-  return SOURCE_META[source] ?? SOURCE_META.user;
+function sourceClassOf(source: string): string {
+  return SOURCE_CLASS[source] ?? SOURCE_CLASS.user;
+}
+function sourceLabelOf(source: string): string {
+  const key = source === "project" || source === "bundled" ? source : "user";
+  return t(`skillsPanel.source${key[0].toUpperCase()}${key.slice(1)}`);
 }
 
 /** 搜索过滤：按技能名或描述子串（大小写不敏感；组件内部展示态） */
@@ -45,31 +52,30 @@ function onToggle(skill: SkillItem) {
 </script>
 
 <template>
-  <section class="va-skp" aria-label="技能管理">
+  <section class="va-skp" :aria-label="t('skillsPanel.ariaLabel')">
     <!-- 拉取失败态 -->
     <p v-if="props.loadError" class="va-skp__hint va-skp__hint--danger">{{ props.loadError }}</p>
 
     <!-- 加载态 -->
-    <p v-else-if="props.loading" class="va-skp__hint">正在加载技能目录…</p>
+    <p v-else-if="props.loading" class="va-skp__hint">{{ t("skillsPanel.loading") }}</p>
 
     <!-- 空态 -->
     <p v-else-if="props.skills.length === 0" class="va-skp__hint">
-      暂无可用技能。将 SKILL.md 放入工作区 `.vuagent/skills/`（或生态通用的
-      `.agents/skills/`）、用户目录 `~/.vuagent/skills/`（或 `~/.agents/skills/`）即可被发现。
+      {{ t("skillsPanel.empty") }}
     </p>
 
     <template v-else>
       <header class="va-skp__head">
         <h3 class="va-skp__title">
           <Sparkles :size="14" aria-hidden="true" />
-          技能目录
+          {{ t("skillsPanel.title") }}
         </h3>
         <p class="va-skp__scope">
           <template v-if="props.workspaceName">
-            当前展示工作区「{{ props.workspaceName }}」的合并目录（项目 + 用户层）；
+            {{ t("skillsPanel.scopeWorkspace", { name: props.workspaceName }) }}
           </template>
-          <template v-else> 未选择工作区，仅展示用户级与内置技能； </template>
-          停用后下一轮对话生效。
+          <template v-else> {{ t("skillsPanel.scopeGlobal") }} </template>
+          {{ t("skillsPanel.scopeNote") }}
         </p>
       </header>
 
@@ -78,24 +84,24 @@ function onToggle(skill: SkillItem) {
         v-model="query"
         class="va-skp__search"
         type="text"
-        placeholder="搜索技能（名称或描述）…"
-        aria-label="搜索技能"
+        :placeholder="t('skillsPanel.searchPlaceholder')"
+        :aria-label="t('skillsPanel.searchAriaLabel')"
       />
 
-      <div class="va-skp__list" role="listbox" aria-label="技能列表">
+      <div class="va-skp__list" role="listbox" :aria-label="t('skillsPanel.listAriaLabel')">
         <div v-for="skill in filteredSkills" :key="skill.name" class="va-skp__row" role="option">
           <div class="va-skp__text">
             <div class="va-skp__headline">
               <span class="va-skp__name">{{ skill.name }}</span>
-              <span class="va-skp__badge" :class="sourceMetaOf(skill.source).className">
-                {{ sourceMetaOf(skill.source).label }}
+              <span class="va-skp__badge" :class="sourceClassOf(skill.source)">
+                {{ sourceLabelOf(skill.source) }}
               </span>
               <span
                 v-if="skill.fileDisabled"
                 class="va-skp__badge va-skp__badge--danger"
-                title="SKILL.md 的 disable-model-invocation 声明禁用；移除声明后可在此启用"
+                :title="t('skillsPanel.fileDisabledTip')"
               >
-                文件禁用
+                {{ t("skillsPanel.fileDisabled") }}
               </span>
             </div>
             <span class="va-skp__desc" :title="skill.description">{{ skill.description }}</span>
@@ -106,10 +112,10 @@ function onToggle(skill: SkillItem) {
             type="button"
             role="switch"
             :aria-checked="skill.enabled"
-            :aria-label="`启用 ${skill.name}`"
+            :aria-label="t('skillsPanel.enable', { name: skill.name })"
             :disabled="skill.fileDisabled"
             :aria-disabled="skill.fileDisabled ? 'true' : undefined"
-            :title="skill.fileDisabled ? '由 SKILL.md 声明禁用，不可在此启用' : undefined"
+            :title="skill.fileDisabled ? t('skillsPanel.fileDisabledSwitchTip') : undefined"
             @click="onToggle(skill)"
           >
             <span class="va-skp__knob" />
@@ -117,11 +123,11 @@ function onToggle(skill: SkillItem) {
         </div>
 
         <p v-if="filteredSkills.length === 0" class="va-skp__hint">
-          无匹配技能（按名称或描述过滤）。
+          {{ t("skillsPanel.noMatch") }}
         </p>
       </div>
 
-      <footer class="va-skp__footer">已启用 {{ enabledCount }} / {{ props.skills.length }} 个技能。</footer>
+      <footer class="va-skp__footer">{{ t("skillsPanel.enabledSummary", { enabled: enabledCount, total: props.skills.length }) }}</footer>
     </template>
   </section>
 </template>

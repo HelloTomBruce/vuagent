@@ -2,6 +2,9 @@
 import { computed, watch, ref } from "vue";
 import { useStagger } from "../../composables/useStagger";
 import type { SetupGuideEvents, SetupGuideProps } from "./types";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = defineProps<SetupGuideProps>();
 
@@ -31,9 +34,9 @@ const { delayStyle } = useStagger();
 </script>
 
 <template>
-  <section class="va-sg" :aria-label="props.title ?? '开始准备'">
+  <section class="va-sg" :aria-label="props.title ?? t('setupGuide.title')">
     <header class="va-sg__head">
-      <h3 class="va-sg__title">{{ props.title ?? "开始准备" }}</h3>
+      <h3 class="va-sg__title">{{ props.title ?? t('setupGuide.title') }}</h3>
       <span class="va-sg__progress" role="status">{{ progress }}/{{ steps.length }}</span>
     </header>
 
@@ -55,16 +58,16 @@ const { delayStyle } = useStagger();
         </div>
         <div v-if="!s.status" class="va-sg__ops">
           <button class="va-act va-act--sm va-act--primary va-sg__btn" type="button" @click="emit('complete', s.id)">
-            {{ s.actionLabel ?? "完成" }}
+            {{ s.actionLabel ?? t('setupGuide.done') }}
           </button>
-          <button v-if="s.optional" class="va-act va-act--sm va-sg__btn" type="button" @click="emit('skip', s.id)">跳过</button>
+          <button v-if="s.optional" class="va-act va-act--sm va-sg__btn" type="button" @click="emit('skip', s.id)">{{ t('setupGuide.skip') }}</button>
         </div>
-        <span v-else class="va-sg__state">{{ s.status === "done" ? "已完成" : "已跳过" }}</span>
+        <span v-else class="va-sg__state">{{ s.status === "done" ? t('setupGuide.statusDone') : t('setupGuide.statusSkipped') }}</span>
       </li>
     </ol>
 
     <p v-if="!pending.length" class="va-sg__done va-enter-up">
-      {{ props.finishLabel ?? "全部就绪，开始使用吧！" }}
+      {{ props.finishLabel ?? t('setupGuide.finishLabel') }}
     </p>
   </section>
 </template>

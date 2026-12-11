@@ -3,6 +3,9 @@ import { computed, ref, watch } from "vue";
 import { ChevronLeft, ChevronRight } from "@lucide/vue";
 import type { AppShellEvents, AppShellProps } from "./types";
 import type { NavItem } from "./types";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = withDefaults(defineProps<AppShellProps>(), {
   nav: () => [],
@@ -75,7 +78,7 @@ function pick(item: NavItem) {
       class="va-shell__burger"
       type="button"
       :aria-expanded="drawerOpen"
-      aria-label="打开导航"
+      :aria-label="t('appShell.openNav')"
       @click="toggleDrawer"
     >≡</button>
     <div
@@ -85,15 +88,15 @@ function pick(item: NavItem) {
       @click="toggleDrawer"
     />
 
-    <aside class="va-shell__side" :aria-label="`导航：${$props.brand ?? '应用'}`">
+    <aside class="va-shell__side" :aria-label="t('appShell.nav', { brand: $props.brand ?? t('appShell.defaultBrand') })">
       <div class="va-shell__brand-row">
         <span class="va-shell__brand"><span class="va-shell__dot" aria-hidden="true" /><span class="va-shell__brand-text">{{ $props.brand ?? "Vuagent" }}</span></span>
         <button
           v-if="$props.collapsible"
           class="va-shell__collapse"
           type="button"
-          :aria-label="$props.collapsed ? '展开侧栏' : '折叠侧栏'"
-          :title="$props.collapsed ? '展开（⌘B）' : '折叠（⌘B）'"
+          :aria-label="$props.collapsed ? t('appShell.expandSidebar') : t('appShell.collapseSidebar')"
+          :title="$props.collapsed ? t('appShell.expand') : t('appShell.collapse')"
           @click="toggleCollapse"
         >
           <ChevronLeft v-if="!$props.collapsed" :size="15" aria-hidden="true" />

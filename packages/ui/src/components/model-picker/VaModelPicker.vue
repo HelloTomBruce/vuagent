@@ -2,11 +2,14 @@
 import { computed, useTemplateRef } from "vue";
 import type { ModelItem, ModelPickerProps } from "./types";
 import { useModelPicker } from "./useModelPicker";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = withDefaults(defineProps<ModelPickerProps>(), {
   models: undefined,
   align: "left",
-  ariaLabel: "选择模型",
+  ariaLabel: undefined,
 });
 
 const selected = defineModel<string>("selected", { default: "" });
@@ -32,7 +35,7 @@ const groups = computed<ModelPickerGroup[]>(() => {
     if (!prov && m.tag && m.tag.includes("·")) {
       prov = m.tag.split("·")[0].trim();
     }
-    const groupKey = prov || "默认";
+    const groupKey = prov || t("modelPicker.defaultGroup");
 
     let grp = map.get(groupKey);
     if (!grp) {
@@ -48,7 +51,7 @@ const groups = computed<ModelPickerGroup[]>(() => {
 
 /** 判定是否启用分组展示 */
 const hasGroups = computed(() => {
-  return groups.value.length > 1 || (groups.value.length === 1 && groups.value[0].provider !== "默认");
+  return groups.value.length > 1 || (groups.value.length === 1 && groups.value[0].provider !== t("modelPicker.defaultGroup"));
 });
 
 /** 计算右侧展示标签（展示真实模型标识） */
@@ -67,10 +70,10 @@ function displayTag(m: ModelItem, grouped: boolean): string {
         class="va-mpk__btn"
         type="button"
         :aria-expanded="open"
-        :aria-label="props.ariaLabel"
+        :aria-label="props.ariaLabel ?? t('modelPicker.ariaLabel')"
         @click="onTriggerClick"
       >
-        {{ current?.name ?? "选择模型" }}
+        {{ current?.name ?? t('modelPicker.ariaLabel') }}
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
           <path d="m7 9.5 5 5 5-5" />
         </svg>

@@ -2,6 +2,9 @@
 import type { AiAnswerEvents, AiAnswerProps } from "./types";
 import type { AnswerSource } from "./types";
 import { useCitedText } from "./useCitedText";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = defineProps<AiAnswerProps>();
 
@@ -28,11 +31,11 @@ const { nodes } = useCitedText(
         <component :is="n" />
       </template>
       <span v-if="props.streaming" class="va-ans__cursor" aria-hidden="true" />
-      <span v-if="props.streaming" class="va-ans__sr">{{ props.streamingLabel ?? "正在生成回答" }}</span>
+      <span v-if="props.streaming" class="va-ans__sr">{{ props.streamingLabel ?? t('aiAnswer.streamingLabel') }}</span>
     </div>
 
     <footer v-if="props.sources.length" class="va-ans__sources">
-      <h4 class="va-ans__src-title">来源</h4>
+      <h4 class="va-ans__src-title">{{ t('aiAnswer.sources') }}</h4>
       <ol class="va-ans__list">
         <li v-for="(s, i) in props.sources" :key="s.id">
           <button class="va-ans__src" type="button" @click="emit('source', s as AnswerSource)">

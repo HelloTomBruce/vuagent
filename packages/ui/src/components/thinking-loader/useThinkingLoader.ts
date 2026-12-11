@@ -1,11 +1,18 @@
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import type { ThinkingLoaderProps } from "./types";
-
-const DEFAULT_PHASES = ["思考中", "检索资料", "整理要点", "撰写回答"];
+import { useVaCopy } from "../../locale";
 
 /** VaThinkingLoader 的状态逻辑：阶段轮播 + 完成态 */
 export function useThinkingLoader(props: ThinkingLoaderProps) {
-  const phases = computed(() => (props.phases?.length ? props.phases : DEFAULT_PHASES));
+  const { t } = useVaCopy();
+  const DEFAULT_PHASES = computed(() => [
+    t("thinkingLoader.phaseThinking"),
+    t("thinkingLoader.phaseSearching"),
+    t("thinkingLoader.phaseOrganizing"),
+    t("thinkingLoader.phaseWriting"),
+  ]);
+  const doneLabel = computed(() => props.doneLabel ?? t("thinkingLoader.doneLabel"));
+  const phases = computed(() => (props.phases?.length ? props.phases : DEFAULT_PHASES.value));
   const step = ref(0);
   let timer: number | undefined;
 
@@ -50,8 +57,8 @@ export function useThinkingLoader(props: ThinkingLoaderProps) {
    * 文案长短不一的轮播不再引起胶囊宽度抖动（CJK 1 字 ≈ 1em）。
    */
   const maxPhaseChars = computed(() =>
-    Math.max(1, ...phases.value.map((p) => p.length), props.doneLabel?.length ?? 0),
+    Math.max(1, ...phases.value.map((p) => p.length), doneLabel.value.length),
   );
 
-  return { current, maxPhaseChars, stop };
+  return { current, doneLabel, maxPhaseChars, stop };
 }

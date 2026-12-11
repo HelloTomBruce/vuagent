@@ -4,6 +4,7 @@
  */
 
 import { setFormFieldErrors } from "./form-errors";
+import { tDefault, type VaCopyFn } from "../locale/index.js";
 
 /**
  * 提交互信封到服务端。apiBaseUrl-only 宿主路径（不经 useAgentChat）下，
@@ -14,6 +15,7 @@ export async function postAgentAction(
   apiBaseUrl: string,
   toolCallId: string,
   payload: unknown,
+  t: VaCopyFn = tDefault
 ): Promise<void> {
   const res = await fetch(`${apiBaseUrl}/api/action/${toolCallId}`, {
     method: "POST",
@@ -28,9 +30,11 @@ export async function postAgentAction(
       if (body?.fieldErrors && Object.keys(body.fieldErrors).length > 0) {
         setFormFieldErrors(toolCallId, body.fieldErrors);
         throw new Error(
-          `表单校验未通过：${Object.entries(body.fieldErrors)
-            .map(([k, v]) => `${k}（${v}）`)
-            .join("、")}`
+          t("runtime.formValidationFailed", {
+            details: Object.entries(body.fieldErrors)
+              .map(([k, v]) => `${k}（${v}）`)
+              .join("、"),
+          })
         );
       }
     }

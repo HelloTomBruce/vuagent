@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { UsageMeterEvents, UsageMeterProps } from "./types";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = defineProps<UsageMeterProps>();
 
@@ -41,7 +44,7 @@ const segStyle = (i: number, used: number) => ({
       :aria-valuemin="0"
       :aria-valuemax="props.limit"
       :aria-valuenow="total"
-      :aria-label="`已用 ${fmt(total)} / ${fmt(props.limit)} ${props.unit ?? ''}`"
+      :aria-label="t('usageMeter.usage', { used: fmt(total), limit: fmt(props.limit), unit: props.unit ?? '' })"
       :style="{ height: `${props.barHeight ?? 10}px` }"
     >
       <span
@@ -53,9 +56,9 @@ const segStyle = (i: number, used: number) => ({
     </div>
 
     <p v-if="level !== 'ok'" class="va-usage__alert" role="status">
-      <template v-if="level === 'exceeded'">已超出限额，新任务将被限流</template>
-      <template v-else>已用 {{ Math.round(ratio * 100) }}%，接近本期限额</template>
-      <button class="va-act va-act--sm va-usage__manage" type="button" @click="emit('manage')">管理额度</button>
+      <template v-if="level === 'exceeded'">{{ t('usageMeter.exceeded') }}</template>
+      <template v-else>{{ t('usageMeter.warning', { percent: Math.round(ratio * 100) }) }}</template>
+      <button class="va-act va-act--sm va-usage__manage" type="button" @click="emit('manage')">{{ t('usageMeter.manage') }}</button>
     </p>
 
     <ul v-else class="va-usage__legend">

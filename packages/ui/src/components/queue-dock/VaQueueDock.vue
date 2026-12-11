@@ -2,6 +2,9 @@
 import { nextTick, ref, useTemplateRef } from "vue";
 import { Check, Pen, Send, X, Zap } from "@lucide/vue";
 import type { QueueDockEvents, QueueDockProps } from "./types";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = withDefaults(defineProps<QueueDockProps>(), {
   disabled: false,
@@ -37,13 +40,13 @@ function cancelEdit() {
     tag="div"
     class="va-queuedock"
     role="list"
-    aria-label="排队消息"
+    :aria-label="t('queueDock.listLabel')"
     enter-active-class="va-enter-up"
     leave-active-class="va-exit-left"
     move-class="va-queuedock-move"
   >
     <div v-for="(item, i) in props.items" :key="item.id" class="va-queuedock__row" role="listitem">
-      <span class="va-queuedock__tag">排队 {{ i + 1 }}</span>
+      <span class="va-queuedock__tag">{{ t('queueDock.tag', { n: i + 1 }) }}</span>
 
       <template v-if="editingIndex === i">
         <input
@@ -55,19 +58,19 @@ function cancelEdit() {
           @keydown.enter.prevent="commitEdit(i)"
           @keydown.escape.prevent="cancelEdit"
         />
-        <button class="va-queuedock__op" type="button" aria-label="确认编辑" @click="commitEdit(i)"><Check :size="13" /></button>
-        <button class="va-queuedock__op" type="button" aria-label="取消编辑" @click="cancelEdit"><X :size="13" /></button>
+        <button class="va-queuedock__op" type="button" :aria-label="t('queueDock.confirmEdit')" @click="commitEdit(i)"><Check :size="13" /></button>
+        <button class="va-queuedock__op" type="button" :aria-label="t('queueDock.cancelEdit')" @click="cancelEdit"><X :size="13" /></button>
       </template>
       <template v-else>
         <span class="va-queuedock__text" :title="item.text">{{ item.text }}</span>
-        <button class="va-queuedock__op" type="button" :aria-label="`插队：将第 ${i + 1} 条移到队首，run 结束后自动下发`" title="插队：移到队首，不打断当前运行，run 结束后自动下发" :disabled="props.disabled" @click="emit('sendNow', i)">
+        <button class="va-queuedock__op" type="button" :aria-label="t('queueDock.jumpAria', { n: i + 1 })" :title="t('queueDock.jumpTitle')" :disabled="props.disabled" @click="emit('sendNow', i)">
           <Zap :size="13" />
         </button>
-        <button class="va-queuedock__op va-queuedock__op--danger" type="button" :aria-label="`立即发送：中止当前运行，立即下发第 ${i + 1} 条`" title="立即发送：中止当前运行并立即下发这条" :disabled="props.disabled" @click="emit('sendImmediately', i)">
+        <button class="va-queuedock__op va-queuedock__op--danger" type="button" :aria-label="t('queueDock.sendNowAria', { n: i + 1 })" :title="t('queueDock.sendNowTitle')" :disabled="props.disabled" @click="emit('sendImmediately', i)">
           <Send :size="12" />
         </button>
-        <button class="va-queuedock__op" type="button" aria-label="编辑" :disabled="props.disabled" @click="startEdit(i, item.text)"><Pen :size="12" /></button>
-        <button class="va-queuedock__op" type="button" aria-label="移除排队" :disabled="props.disabled" @click="emit('remove', i)"><X :size="13" /></button>
+        <button class="va-queuedock__op" type="button" :aria-label="t('queueDock.edit')" :disabled="props.disabled" @click="startEdit(i, item.text)"><Pen :size="12" /></button>
+        <button class="va-queuedock__op" type="button" :aria-label="t('queueDock.remove')" :disabled="props.disabled" @click="emit('remove', i)"><X :size="13" /></button>
       </template>
     </div>
   </TransitionGroup>

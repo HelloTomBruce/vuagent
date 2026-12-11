@@ -2,6 +2,9 @@
 import { computed, reactive, ref, watch } from "vue";
 import { Archive, ArchiveRestore, Check, ChevronDown, ChevronRight, FolderClosed, Pen, Pin, PinOff, Plus, Search, Trash2, X } from "@lucide/vue";
 import type { SessionTreeEvents, SessionTreeProps, TreeSession } from "./types";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = withDefaults(defineProps<SessionTreeProps>(), {
   disabled: false,
@@ -39,7 +42,7 @@ function onNewSession() {
 
 /* 会话搜索（G9）：组件内按标题过滤，隐藏无匹配分组 */
 const keyword = ref("");
-const matched = (s: TreeSession) => !keyword.value.trim() || (s.title || "未命名会话").toLowerCase().includes(keyword.value.trim().toLowerCase());
+const matched = (s: TreeSession) => !keyword.value.trim() || (s.title || t("conversationHeader.untitled")).toLowerCase().includes(keyword.value.trim().toLowerCase());
 const searching = computed(() => keyword.value.trim().length > 0);
 
 /* 新建工作区：input=行内输入框（Enter 创建 / Esc 取消）；picker=「＋」直接触发 createWorkspacePick */
@@ -69,7 +72,7 @@ const draft = ref("");
 function startRename(s: TreeSession) {
   if (props.disabled) return;
   editingId.value = s.id;
-  draft.value = s.title || "未命名会话";
+  draft.value = s.title || t("conversationHeader.untitled");
 }
 function commitRename() {
   if (editingId.value) {
@@ -129,13 +132,13 @@ function knownWorkspace(s: TreeSession): boolean {
 /* 已归档分区折叠态 */
 const archivedOpen = ref(false);
 
-const titleOf = (s: TreeSession) => s.title || "未命名会话";
+const titleOf = (s: TreeSession) => s.title || t("conversationHeader.untitled");
 function fmtTime(ts: number): string {
   const diff = Date.now() - ts;
-  if (diff < 60_000) return "刚刚";
-  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)} 分钟前`;
-  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)} 小时前`;
-  if (diff < 7 * 86_400_000) return `${Math.floor(diff / 86_400_000)} 天前`;
+  if (diff < 60_000) return t("sessionTree.justNow");
+  if (diff < 3_600_000) return t("sessionTree.minutesAgo", { count: Math.floor(diff / 60_000) });
+  if (diff < 86_400_000) return t("sessionTree.hoursAgo", { count: Math.floor(diff / 3_600_000) });
+  if (diff < 7 * 86_400_000) return t("sessionTree.daysAgo", { count: Math.floor(diff / 86_400_000) });
   return new Date(ts).toLocaleDateString("zh-CN");
 }
 
@@ -157,9 +160,9 @@ function onCreate(wId: string) {
       class="va-stree__new-session"
       type="button"
       :disabled="props.disabled || !props.currentWorkspaceId"
-      :title="props.currentWorkspaceId ? `在「${props.workspaces.find((w) => w.id === props.currentWorkspaceId)?.name ?? ''}」新建会话` : '先选择或新建工作区'"
+      :title="props.currentWorkspaceId ? t('sessionTree.newSessionIn', { name: props.workspaces.find((w) => w.id === props.currentWorkspaceId)?.name ?? '' }) : t('sessionTree.pickWorkspaceFirst')"
       @click="onNewSession"
-    ><Plus :size="15" aria-hidden="true" />新建会话</button>
+    ><Plus :size="15" aria-hidden="true" />{{ t("sessionTree.newSession") }}</button>
 
     <Transition name="va-stree-pop">
       <div v-if="creatingWs" class="va-stree__ws-create">
@@ -167,13 +170,13 @@ function onCreate(wId: string) {
         v-model="wsDraft"
         class="va-stree__input"
         type="text"
-        placeholder="本地文件夹路径，如 ~/code/my-proj"
+        :placeholder="t('sessionTree.workspacePathPlaceholder')"
         maxlength="60"
         @keydown.enter.prevent="commitCreateWs"
         @keydown.escape.prevent="cancelCreateWs"
       />
-      <button class="va-stree__op" type="button" aria-label="确认创建" @click="commitCreateWs"><Check :size="14" /></button>
-      <button class="va-stree__op" type="button" aria-label="取消" @click="cancelCreateWs"><X :size="14" /></button>
+      <button class="va-stree__op" type="button" :aria-label="t('sessionTree.confirmCreate')" @click="commitCreateWs"><Check :size="14" /></button>
+      <button class="va-stree__op" type="button" :aria-label="t('sessionTree.cancel')" @click="cancelCreateWs"><X :size="14" /></button>
     </div>
     </Transition>
     <button
@@ -182,12 +185,12 @@ function onCreate(wId: string) {
       type="button"
       :disabled="props.disabled"
       @click="startCreateWs"
-    ><Plus :size="15" aria-hidden="true" />新建工作区</button>
+    ><Plus :size="15" aria-hidden="true" />{{ t("sessionTree.newWorkspace") }}</button>
 
     <!-- 会话搜索（G9） -->
     <label v-if="props.searchable" class="va-stree__search">
       <Search :size="13" aria-hidden="true" />
-      <input v-model="keyword" type="text" placeholder="搜索会话" aria-label="搜索会话" />
+      <input v-model="keyword" type="text" :placeholder="t('sessionTree.search')" :aria-label="t('sessionTree.search')" />
     </label>
 
     <section
@@ -201,7 +204,7 @@ function onCreate(wId: string) {
           v-if="props.collapsible"
           class="va-stree__toggle"
           type="button"
-          :aria-label="wsOpen(g.workspace.id) ? `收起 ${g.workspace.name} 的会话` : `展开 ${g.workspace.name} 的会话`"
+          :aria-label="wsOpen(g.workspace.id) ? t('sessionTree.collapseSessions', { name: g.workspace.name }) : t('sessionTree.expandSessions', { name: g.workspace.name })"
           @click.stop="toggleWs(g.workspace.id)"
         >
           <ChevronDown v-if="wsOpen(g.workspace.id)" :size="13" aria-hidden="true" />
@@ -211,17 +214,17 @@ function onCreate(wId: string) {
           <span class="va-stree__ws-icon" aria-hidden="true"><FolderClosed :size="14" /></span>
           <span class="va-stree__ws-name">{{ g.workspace.name }}</span>
           <span class="va-stree__count">{{ g.sessions.length }}</span>
-          <span v-if="g.workspace.id === props.currentWorkspaceId" class="va-stree__tag">当前</span>
+          <span v-if="g.workspace.id === props.currentWorkspaceId" class="va-stree__tag">{{ t("sessionTree.current") }}</span>
         </span>
-        <button class="va-stree__op" type="button" aria-label="在此工作区新建会话" :disabled="props.disabled" @click.stop="onCreate(g.workspace.id)"><Plus :size="14" /></button>
+        <button class="va-stree__op" type="button" :aria-label="t('sessionTree.newSessionHere')" :disabled="props.disabled" @click.stop="onCreate(g.workspace.id)"><Plus :size="14" /></button>
         <button
           class="va-stree__op"
           type="button"
           :data-danger="confirmWsId === g.workspace.id || undefined"
-          :aria-label="confirmWsId === g.workspace.id ? '确认删除工作区' : '删除工作区'"
+          :aria-label="confirmWsId === g.workspace.id ? t('sessionTree.confirmRemoveWorkspace') : t('sessionTree.removeWorkspace')"
           :disabled="props.disabled"
           @click.stop="askRemoveWorkspace(g.workspace.id)"
-        ><span v-if="confirmWsId === g.workspace.id" class="va-stree__confirm">确认?</span><Trash2 v-else :size="13" /></button>
+        ><span v-if="confirmWsId === g.workspace.id" class="va-stree__confirm">{{ t("sessionTree.confirmPrompt") }}</span><Trash2 v-else :size="13" /></button>
       </div>
 
       <Transition name="va-stree-fold">
@@ -241,8 +244,8 @@ function onCreate(wId: string) {
               @keydown.enter.prevent="commitRename"
               @keydown.escape.prevent="cancelRename"
             />
-            <button class="va-stree__op" type="button" aria-label="确认重命名" @click="commitRename"><Check :size="14" /></button>
-            <button class="va-stree__op" type="button" aria-label="取消" @click="cancelRename"><X :size="14" /></button>
+            <button class="va-stree__op" type="button" :aria-label="t('conversationHeader.confirmRename')" @click="commitRename"><Check :size="14" /></button>
+            <button class="va-stree__op" type="button" :aria-label="t('sessionTree.cancel')" @click="cancelRename"><X :size="14" /></button>
           </template>
           <template v-else>
             <button class="va-stree__session-main" type="button" :title="titleOf(s)" @click="pickSession(s)">
@@ -250,38 +253,38 @@ function onCreate(wId: string) {
               <span v-else-if="s.running" class="va-stree__dot va-stree__dot--run" aria-hidden="true" />
               <Pin v-else-if="s.pinned" class="va-stree__pin" :size="11" aria-hidden="true" />
               <span class="va-stree__session-title">{{ titleOf(s) }}</span>
-              <span v-if="s.waitingApproval" class="va-stree__warn-tag">待审批</span>
+              <span v-if="s.waitingApproval" class="va-stree__warn-tag">{{ t("sessionTree.pendingApproval") }}</span>
               <span class="va-stree__time">{{ fmtTime(s.updatedAt) }}</span>
             </button>
-            <button class="va-stree__op" type="button" :aria-label="s.pinned ? '取消置顶' : '置顶'" :disabled="props.disabled" @click.stop="emit('togglePin', s.id)">
+            <button class="va-stree__op" type="button" :aria-label="s.pinned ? t('sessionTree.unpin') : t('sessionTree.pin')" :disabled="props.disabled" @click.stop="emit('togglePin', s.id)">
               <PinOff v-if="s.pinned" :size="13" /><Pin v-else :size="13" />
             </button>
-            <button class="va-stree__op" type="button" aria-label="重命名" :disabled="props.disabled" @click.stop="startRename(s)"><Pen :size="13" /></button>
-            <button class="va-stree__op" type="button" aria-label="归档" :disabled="props.disabled" @click.stop="emit('archive', s.id, true)"><Archive :size="13" /></button>
+            <button class="va-stree__op" type="button" :aria-label="t('sessionTree.rename')" :disabled="props.disabled" @click.stop="startRename(s)"><Pen :size="13" /></button>
+            <button class="va-stree__op" type="button" :aria-label="t('sessionTree.archive')" :disabled="props.disabled" @click.stop="emit('archive', s.id, true)"><Archive :size="13" /></button>
             <button
               class="va-stree__op"
               type="button"
               :data-danger="confirmId === s.id || undefined"
-              :aria-label="confirmId === s.id ? '确认删除' : '删除'"
+              :aria-label="confirmId === s.id ? t('sessionTree.confirmDelete') : t('sessionTree.delete')"
               :disabled="props.disabled"
               @click.stop="askRemove(s.id)"
-            ><span v-if="confirmId === s.id" class="va-stree__confirm">确认?</span><Trash2 v-else :size="13" /></button>
+            ><span v-if="confirmId === s.id" class="va-stree__confirm">{{ t("sessionTree.confirmPrompt") }}</span><Trash2 v-else :size="13" /></button>
           </template>
         </div>
-        <p v-if="g.sessions.length === 0" class="va-stree__empty va-fade-in">{{ searching ? "无匹配会话" : "暂无会话" }}</p>
+        <p v-if="g.sessions.length === 0" class="va-stree__empty va-fade-in">{{ searching ? t("sessionTree.noMatchInGroup") : t("sessionTree.emptyGroup") }}</p>
           </div>
         </div>
       </Transition>
     </section>
 
     <p v-if="searching && groups.every((g) => g.sessions.length === 0) && orphans.length === 0" class="va-stree__empty va-stree__search-empty va-fade-in">
-      没有匹配「{{ keyword.trim() }}」的会话
+      {{ t("sessionTree.searchEmpty", { keyword: keyword.trim() }) }}
     </p>
 
     <section v-if="orphans.length" class="va-stree__group">
       <div class="va-stree__head">
         <span class="va-stree__ws">
-          <span class="va-stree__ws-name">未分组</span>
+          <span class="va-stree__ws-name">{{ t("sessionTree.ungrouped") }}</span>
           <span class="va-stree__count">{{ orphans.length }}</span>
         </span>
       </div>
@@ -301,8 +304,8 @@ function onCreate(wId: string) {
                 @keydown.enter.prevent="commitRename"
                 @keydown.escape.prevent="cancelRename"
               />
-              <button class="va-stree__op" type="button" aria-label="确认重命名" @click="commitRename"><Check :size="14" /></button>
-              <button class="va-stree__op" type="button" aria-label="取消" @click="cancelRename"><X :size="14" /></button>
+              <button class="va-stree__op" type="button" :aria-label="t('conversationHeader.confirmRename')" @click="commitRename"><Check :size="14" /></button>
+              <button class="va-stree__op" type="button" :aria-label="t('sessionTree.cancel')" @click="cancelRename"><X :size="14" /></button>
             </template>
             <template v-else>
               <button class="va-stree__session-main" type="button" :title="titleOf(s)" @click="pickSession(s)">
@@ -310,22 +313,22 @@ function onCreate(wId: string) {
                 <span v-else-if="s.running" class="va-stree__dot va-stree__dot--run" aria-hidden="true" />
                 <Pin v-else-if="s.pinned" class="va-stree__pin" :size="11" aria-hidden="true" />
                 <span class="va-stree__session-title">{{ titleOf(s) }}</span>
-                <span v-if="s.waitingApproval" class="va-stree__warn-tag">待审批</span>
+                <span v-if="s.waitingApproval" class="va-stree__warn-tag">{{ t("sessionTree.pendingApproval") }}</span>
                 <span class="va-stree__time">{{ fmtTime(s.updatedAt) }}</span>
               </button>
-              <button class="va-stree__op" type="button" :aria-label="s.pinned ? '取消置顶' : '置顶'" :disabled="props.disabled" @click.stop="emit('togglePin', s.id)">
+              <button class="va-stree__op" type="button" :aria-label="s.pinned ? t('sessionTree.unpin') : t('sessionTree.pin')" :disabled="props.disabled" @click.stop="emit('togglePin', s.id)">
                 <PinOff v-if="s.pinned" :size="13" /><Pin v-else :size="13" />
               </button>
-              <button class="va-stree__op" type="button" aria-label="重命名" :disabled="props.disabled" @click.stop="startRename(s)"><Pen :size="13" /></button>
-              <button class="va-stree__op" type="button" aria-label="归档" :disabled="props.disabled" @click.stop="emit('archive', s.id, true)"><Archive :size="13" /></button>
+              <button class="va-stree__op" type="button" :aria-label="t('sessionTree.rename')" :disabled="props.disabled" @click.stop="startRename(s)"><Pen :size="13" /></button>
+              <button class="va-stree__op" type="button" :aria-label="t('sessionTree.archive')" :disabled="props.disabled" @click.stop="emit('archive', s.id, true)"><Archive :size="13" /></button>
               <button
                 class="va-stree__op"
                 type="button"
                 :data-danger="confirmId === s.id || undefined"
-                :aria-label="confirmId === s.id ? '确认删除' : '删除'"
+                :aria-label="confirmId === s.id ? t('sessionTree.confirmDelete') : t('sessionTree.delete')"
                 :disabled="props.disabled"
                 @click.stop="askRemove(s.id)"
-              ><span v-if="confirmId === s.id" class="va-stree__confirm">确认?</span><Trash2 v-else :size="13" /></button>
+              ><span v-if="confirmId === s.id" class="va-stree__confirm">{{ t("sessionTree.confirmPrompt") }}</span><Trash2 v-else :size="13" /></button>
             </template>
           </div>
         </div>
@@ -334,7 +337,7 @@ function onCreate(wId: string) {
 
     <div v-if="props.archived.length && !searching" class="va-stree__archived">
       <button class="va-stree__archived-toggle" type="button" @click="archivedOpen = !archivedOpen">
-        已归档（{{ props.archived.length }}）
+        {{ t("sessionTree.archived", { count: props.archived.length }) }}
         <ChevronDown v-if="archivedOpen" :size="14" aria-hidden="true" />
         <ChevronRight v-else :size="14" aria-hidden="true" />
       </button>
@@ -346,15 +349,15 @@ function onCreate(wId: string) {
             <span class="va-stree__session-title">{{ titleOf(s) }}</span>
             <span class="va-stree__time">{{ fmtTime(s.updatedAt) }}</span>
           </span>
-          <button class="va-stree__op" type="button" aria-label="恢复" :disabled="props.disabled" @click.stop="emit('archive', s.id, false)"><ArchiveRestore :size="13" /></button>
+          <button class="va-stree__op" type="button" :aria-label="t('sessionTree.restore')" :disabled="props.disabled" @click.stop="emit('archive', s.id, false)"><ArchiveRestore :size="13" /></button>
           <button
             class="va-stree__op"
             type="button"
             :data-danger="confirmId === s.id || undefined"
-            :aria-label="confirmId === s.id ? '确认删除' : '删除'"
+            :aria-label="confirmId === s.id ? t('sessionTree.confirmDelete') : t('sessionTree.delete')"
             :disabled="props.disabled"
             @click.stop="askRemove(s.id)"
-          ><span v-if="confirmId === s.id" class="va-stree__confirm">确认?</span><Trash2 v-else :size="13" /></button>
+          ><span v-if="confirmId === s.id" class="va-stree__confirm">{{ t("sessionTree.confirmPrompt") }}</span><Trash2 v-else :size="13" /></button>
         </div>
           </div>
         </div>

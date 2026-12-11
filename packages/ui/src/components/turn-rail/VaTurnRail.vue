@@ -16,6 +16,9 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { TurnRailEvents, TurnRailProps, TurnRailItem } from "./types";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = withDefaults(defineProps<TurnRailProps>(), {
   items: () => [],
@@ -27,7 +30,7 @@ const props = withDefaults(defineProps<TurnRailProps>(), {
   preview: true,
   floating: true,
   activeId: "",
-  ariaLabel: "对话轮次快速跳转",
+  ariaLabel: undefined,
 });
 
 const emit = defineEmits<TurnRailEvents>();
@@ -62,7 +65,7 @@ const progress = computed(() => {
 
 function labelOf(item: TurnRailItem, index: number) {
   const text = (item.label ?? "").replace(/\s+/g, " ").trim();
-  return text || `第 ${index + 1} 轮`;
+  return text || t("turnRail.turnLabel", { n: index + 1 });
 }
 
 /* ---------------- 锚点查找与几何 ---------------- */
@@ -370,7 +373,7 @@ defineExpose({
     ref="rootRef"
     class="va-turn-rail"
     :class="{ 'va-turn-rail--floating': props.floating }"
-    :aria-label="props.ariaLabel"
+    :aria-label="props.ariaLabel ?? t('turnRail.ariaLabel')"
     @keydown="onKeydown"
   >
     <div class="va-turn-rail__track" aria-hidden="true">
@@ -392,7 +395,7 @@ defineExpose({
             },
           ]"
           :aria-current="item.id === activeId ? 'true' : undefined"
-          :aria-label="`跳到${labelOf(item, index)}`"
+          :aria-label="t('turnRail.jumpTo', { label: labelOf(item, index) })"
           @click="select(item, index)"
           @mouseenter="hoverId = item.id"
           @mouseleave="hoverId = ''"

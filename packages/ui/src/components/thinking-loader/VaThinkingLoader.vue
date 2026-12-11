@@ -7,14 +7,14 @@ const props = withDefaults(defineProps<ThinkingLoaderProps>(), {
   phases: undefined,
   interval: 1600,
   done: false,
-  doneLabel: "已完成",
+  doneLabel: undefined,
   loop: false,
   size: "md",
 });
 
-const { current, maxPhaseChars } = useThinkingLoader(props);
+const { current, doneLabel, maxPhaseChars } = useThinkingLoader(props);
 
-const labelText = computed(() => (props.done ? props.doneLabel : current.value));
+const labelText = computed(() => (props.done ? doneLabel.value : current.value));
 /** key 驱动阶段切换过渡；done 与轮播文案共用一条切换通道 */
 const labelKey = computed(() => (props.done ? "__done" : current.value));
 /** 最长文案定宽：轮播不再因文案长短变化引起胶囊宽度抖动（CJK 1 字 ≈ 1em） */

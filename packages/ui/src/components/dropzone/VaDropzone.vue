@@ -2,6 +2,9 @@
 import { useTemplateRef } from "vue";
 import type { DropzoneEvents, DropzoneProps } from "./types";
 import { useDropzone } from "./useDropzone";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = defineProps<DropzoneProps>();
 
@@ -37,7 +40,7 @@ function onZoneKeydown(e: KeyboardEvent) {
       :class="{ 'va-drop__zone--over': dragging, 'va-drop__zone--busy': props.busy }"
       role="button"
       tabindex="0"
-      :aria-label="props.label ?? '点击或拖入文件上传'"
+      :aria-label="props.label ?? t('dropzone.label')"
       :aria-disabled="props.busy"
       @click="openPicker"
       @keydown="onZoneKeydown"
@@ -47,10 +50,10 @@ function onZoneKeydown(e: KeyboardEvent) {
       @drop="onDrop"
     >
       <span class="va-drop__arrow" aria-hidden="true">↑</span>
-      <p class="va-drop__label">{{ props.label ?? (props.multiple ? "拖入或点击选择文件" : "拖入或点击选择文件") }}</p>
+      <p class="va-drop__label">{{ props.label ?? t('dropzone.hint') }}</p>
       <p class="va-drop__hint">
-        {{ props.accept ? `支持 ${props.accept}` : "任意文件类型" }}
-        {{ props.maxSizeMb ? ` · 单个 ≤ ${props.maxSizeMb}MB` : "" }}
+        {{ props.accept ? t('dropzone.accept', { accept: props.accept }) : t('dropzone.anyType') }}
+        {{ props.maxSizeMb ? t('dropzone.maxSize', { size: props.maxSizeMb }) : "" }}
       </p>
       <input
         ref="input"
@@ -90,7 +93,7 @@ function onZoneKeydown(e: KeyboardEvent) {
         <button
           class="va-drop__remove"
           type="button"
-          :aria-label="`移除 ${f.name}`"
+          :aria-label="t('dropzone.remove', { name: f.name })"
           @click="emit('remove', f.id)"
         >×</button>
       </li>

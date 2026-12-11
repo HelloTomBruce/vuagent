@@ -3,6 +3,9 @@ import { computed } from "vue";
 import type { NotificationStackEvents, NotificationStackProps } from "./types";
 import { formatRelative } from "../checkpoint-list/useCheckpointList";
 import { useNow } from "../../composables/useNow";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = withDefaults(defineProps<NotificationStackProps>(), { relativeTime: true });
 
@@ -30,10 +33,10 @@ function onOpen(id: string) {
 </script>
 
 <template>
-  <section class="va-ns" :aria-label="props.title ?? '通知'">
+  <section class="va-ns" :aria-label="props.title ?? t('notificationStack.title')">
     <header class="va-ns__head">
       <h3 class="va-ns__title">
-        {{ props.title ?? "通知" }}
+        {{ props.title ?? t('notificationStack.title') }}
         <span v-if="unread" class="va-ns__count">{{ unread }}</span>
       </h3>
       <button
@@ -41,10 +44,10 @@ function onOpen(id: string) {
         class="va-ns__allread"
         type="button"
         @click="emit('allRead')"
-      >全部已读</button>
+      >{{ t('notificationStack.markAllRead') }}</button>
     </header>
 
-    <p v-if="!props.notifications.length" class="va-ns__empty va-fade-in">{{ props.emptyLabel ?? "没有新通知" }}</p>
+    <p v-if="!props.notifications.length" class="va-ns__empty va-fade-in">{{ props.emptyLabel ?? t('notificationStack.empty') }}</p>
     <TransitionGroup
       v-else
       tag="ul"
@@ -65,11 +68,11 @@ function onOpen(id: string) {
             <span class="va-ns__t">{{ n.title }}</span>
             <span v-if="n.body" class="va-ns__b">{{ n.body }}</span>
             <span v-if="n.createdAt && props.relativeTime" class="va-ns__time">
-              {{ formatRelative(n.createdAt, now) }}
+              {{ formatRelative(n.createdAt, now, t) }}
             </span>
           </span>
         </button>
-        <span v-if="n.unread" class="va-ns__dot" aria-label="未读" />
+        <span v-if="n.unread" class="va-ns__dot" :aria-label="t('notificationStack.unread')" />
       </li>
     </TransitionGroup>
   </section>

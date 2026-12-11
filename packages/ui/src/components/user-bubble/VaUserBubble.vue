@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { User } from "@lucide/vue";
 import type { UserBubbleProps } from "./types";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = withDefaults(defineProps<UserBubbleProps>(), {
   content: "",
   attachments: () => [],
-  avatar: "你",
+  avatar: undefined,
   time: undefined,
 });
 </script>
@@ -26,7 +29,7 @@ const props = withDefaults(defineProps<UserBubbleProps>(), {
                 target="_blank"
                 rel="noopener"
                 class="va-user-bubble__att-img-link"
-                :title="`${att.name}（点击查看原图）`"
+                :title="t('userBubble.viewImage', { name: att.name })"
               >
                 <img :src="att.dataUrl || att.url" :alt="att.name" class="va-user-bubble__att-img" />
               </a>
@@ -52,7 +55,7 @@ const props = withDefaults(defineProps<UserBubbleProps>(), {
         <div class="va-user-bubble__avatar">
           <img v-if="props.avatar && props.avatar.startsWith('http')" :src="props.avatar" alt="User" />
           <User v-else-if="props.avatar === 'icon'" :size="16" />
-          <span v-else>{{ props.avatar || "你" }}</span>
+          <span v-else>{{ props.avatar || t('userBubble.avatar') }}</span>
         </div>
       </slot>
     </div>

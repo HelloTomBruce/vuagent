@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { FolderClosed, Plus, Sparkles } from "@lucide/vue";
 import type { EmptyHeroEvents, EmptyHeroProps } from "./types";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = withDefaults(defineProps<EmptyHeroProps>(), {
   workspaces: () => [],
   creating: false,
-  title: "开始一个任务",
-  description: "选择一个工作区开启会话；agent 的文件读写都限定在其目录内。",
+  title: undefined,
+  description: undefined,
 });
 
 const emit = defineEmits<EmptyHeroEvents>();
@@ -21,8 +24,8 @@ const emit = defineEmits<EmptyHeroEvents>();
         <Sparkles :size="20" class="va-hero__icon" />
       </slot>
     </div>
-    <h3 class="va-hero__title">{{ props.title }}</h3>
-    <p class="va-hero__desc">{{ props.description }}</p>
+    <h3 class="va-hero__title">{{ props.title ?? t('emptyHero.title') }}</h3>
+    <p class="va-hero__desc">{{ props.description ?? t('emptyHero.description') }}</p>
     <div class="va-hero__cards">
       <button
         v-for="w in props.workspaces"
@@ -39,8 +42,8 @@ const emit = defineEmits<EmptyHeroEvents>();
       </button>
       <button class="va-hero__card va-hero__card--new" type="button" :disabled="props.creating" @click="emit('createWorkspace')">
         <Plus :size="18" aria-hidden="true" />
-        <span class="va-hero__card-name">新建工作区</span>
-        <span class="va-hero__card-path">弹出系统文件夹选择框</span>
+        <span class="va-hero__card-name">{{ t('emptyHero.newWorkspace') }}</span>
+        <span class="va-hero__card-path">{{ t('emptyHero.newWorkspaceHint') }}</span>
       </button>
     </div>
   </div>

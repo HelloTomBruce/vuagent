@@ -1,6 +1,7 @@
 import { computed, ref, watch } from "vue";
 import type { ApprovalCardProps, ApprovalResult, DenyReason } from "./types";
 import { useCountdown } from "../../composables/useCountdown";
+import { useVaCopy } from "../../locale";
 
 /**
  * VaApprovalCard 的状态逻辑：
@@ -10,6 +11,8 @@ export function useApprovalCard(
   props: ApprovalCardProps,
   emit: { approve: () => void; deny: (reason?: DenyReason) => void },
 ) {
+  const { t } = useVaCopy();
+
   const initialResult =
     props.status === "approved" ||
     props.status === "denied" ||
@@ -57,7 +60,14 @@ export function useApprovalCard(
   const countdownSeconds = computed(() => (result.value ? 0 : props.countdown ?? 0));
   const { remaining, start, stop } = useCountdown(countdownSeconds, paused, () => resolve("denied", "timeout"));
 
-  const riskLabel = computed(() => ({ low: "低风险", medium: "中风险", high: "高风险" })[props.risk ?? "medium"]);
+  const riskLabel = computed(
+    () =>
+      ({
+        low: t("approvalCard.riskLow"),
+        medium: t("approvalCard.riskMedium"),
+        high: t("approvalCard.riskHigh"),
+      })[props.risk ?? "medium"],
+  );
   const percent = computed(() =>
     countdownSeconds.value > 0 ? (remaining.value / countdownSeconds.value) * 100 : 0,
   );

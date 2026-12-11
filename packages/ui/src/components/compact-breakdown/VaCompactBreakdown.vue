@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, withDefaults } from "vue";
 import type { CompactBreakdownProps } from "./types";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = withDefaults(defineProps<CompactBreakdownProps>(), { legend: true });
 
@@ -21,7 +24,7 @@ const summary = computed(() =>
 </script>
 
 <template>
-  <div class="va-cbd" role="img" :aria-label="`占比分布：${summary}`">
+  <div class="va-cbd" role="img" :aria-label="t('compactBreakdown.label', { summary })">
     <div
       class="va-cbd__bar"
       :style="{ height: `${props.height ?? 8}px` }"

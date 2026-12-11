@@ -1,5 +1,6 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch, type Ref } from "vue";
 import type { DateRangePreset, DateRangePickerProps } from "./types";
+import { useVaCopy } from "../../locale";
 
 /** 当日 00:00（本地时区） */
 export function dayStart(ts: number): number {
@@ -37,10 +38,11 @@ export function monthGrid(year: number, month: number): DayCell[] {
   });
 }
 
-const DEFAULT_PRESETS: DateRangePreset[] = [
-  { id: "today", label: "今天", from: 0, to: 0 },
-  { id: "7d", label: "近 7 天", from: -6, to: 0 },
-  { id: "30d", label: "近 30 天", from: -29, to: 0 },
+/** 默认预设（label 在 composable 内经 t() 解析，模块级常量只留 id 与偏移） */
+const DEFAULT_PRESET_DEFS: Array<Omit<DateRangePreset, "label"> & { labelKey: string }> = [
+  { id: "today", labelKey: "dateRangePicker.presetToday", from: 0, to: 0 },
+  { id: "7d", labelKey: "dateRangePicker.preset7d", from: -6, to: 0 },
+  { id: "30d", labelKey: "dateRangePicker.preset30d", from: -29, to: 0 },
 ];
 
 interface RangeEmitter {
@@ -54,6 +56,7 @@ interface RangeEmitter {
  * 预设快捷 + 悬停预览；SSR 安全（document 监听在 onMounted 挂）。
  */
 export function useDateRange(props: DateRangePickerProps, rootEl: Ref<HTMLElement | null>) {
+  const { t } = useVaCopy();
   const open = ref(false);
 
   /** 左侧展示月 [年, 月]：初始停在 end/start 所在月或当月 */
@@ -63,7 +66,10 @@ export function useDateRange(props: DateRangePickerProps, rootEl: Ref<HTMLElemen
     return [d.getFullYear(), d.getMonth()];
   })());
 
-  const presets = computed(() => [...DEFAULT_PRESETS, ...(props.presets ?? [])]);
+  const presets = computed<DateRangePreset[]>(() => [
+    ...DEFAULT_PRESET_DEFS.map(({ labelKey, ...rest }) => ({ ...rest, label: t(labelKey) })),
+    ...(props.presets ?? []),
+  ]);
 
   const leftGrid = computed(() => monthGrid(anchor.value[0], anchor.value[1]));
   const rightGrid = computed(() => {
@@ -75,7 +81,7 @@ export function useDateRange(props: DateRangePickerProps, rootEl: Ref<HTMLElemen
     const [y, m] = anchor.value;
     const nm = m + offset;
     const ny = nm < 0 ? y - 1 : nm > 11 ? y + 1 : y;
-    return `${ny} 年 ${(((nm % 12) + 12) % 12) + 1} 月`;
+    return t("dateRangePicker.monthLabel", { year: ny, month: (((nm % 12) + 12) % 12) + 1 });
   };
 
   function shiftMonth(delta: number) {
@@ -86,7 +92,7 @@ export function useDateRange(props: DateRangePickerProps, rootEl: Ref<HTMLElemen
 
   const summary = computed(() => {
     if (props.start !== undefined && props.end !== undefined) return `${fmtDate(props.start)} → ${fmtDate(props.end)}`;
-    return props.placeholder ?? "选择日期范围";
+    return props.placeholder ?? t("dateRangePicker.placeholder");
   });
 
   /** 半选起点：起点已点、终点未点（悬停预览区间） */

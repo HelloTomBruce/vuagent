@@ -4,6 +4,9 @@ import type { CheckpointListEvents, CheckpointListProps } from "./types";
 import type { Checkpoint } from "./types";
 import { formatRelative, useConfirmArmed } from "./useCheckpointList";
 import { useNow } from "../../composables/useNow";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = defineProps<CheckpointListProps>();
 
@@ -14,12 +17,12 @@ const alive = computed(() => props.checkpoints.length > 0);
 const now = useNow(30_000, alive);
 const { armed, arm } = useConfirmArmed();
 
-const timeOf = (c: Checkpoint) => (c.createdAt ? formatRelative(c.createdAt, now.value) : "");
+const timeOf = (c: Checkpoint) => (c.createdAt ? formatRelative(c.createdAt, now.value, t) : "");
 
 const summaryOf = (c: Checkpoint) => {
   if (c.summary) return c.summary;
   const parts: string[] = [];
-  if (c.files) parts.push(`${c.files} 个文件`);
+  if (c.files) parts.push(t("checkpointList.files", { count: c.files }));
   if (c.additions) parts.push(`+${c.additions}`);
   if (c.deletions) parts.push(`−${c.deletions}`);
   return parts.join(" · ");
@@ -46,7 +49,7 @@ function onRestore(id: string) {
       class="va-ckpt__list"
       :style="props.maxHeight ? { maxHeight: `${props.maxHeight}px` } : undefined"
     >
-      <p v-if="!props.checkpoints.length" class="va-ckpt__empty va-fade-in">还没有检查点。</p>
+      <p v-if="!props.checkpoints.length" class="va-ckpt__empty va-fade-in">{{ t('checkpointList.empty') }}</p>
       <div
         v-for="c in props.checkpoints"
         :key="c.id"
@@ -57,7 +60,7 @@ function onRestore(id: string) {
         <div class="va-ckpt__main">
           <div class="va-ckpt__line">
             <span class="va-ckpt__label">{{ c.label }}</span>
-            <span v-if="c.current" class="va-ckpt__badge">当前</span>
+            <span v-if="c.current" class="va-ckpt__badge">{{ t('checkpointList.current') }}</span>
           </div>
           <div class="va-ckpt__meta">
             <span v-if="summaryOf(c)" class="va-ckpt__sum">{{ summaryOf(c) }}</span>
@@ -74,9 +77,9 @@ function onRestore(id: string) {
             :data-armed="armed === c.id"
             @click="onRestore(c.id)"
           >
-            <template v-if="props.restoring === c.id">恢复中…</template>
-            <template v-else-if="armed === c.id">{{ props.confirmLabel || "确认恢复？" }}</template>
-            <template v-else>恢复</template>
+            <template v-if="props.restoring === c.id">{{ t('checkpointList.restoring') }}</template>
+            <template v-else-if="armed === c.id">{{ props.confirmLabel || t('checkpointList.confirmRestore') }}</template>
+            <template v-else>{{ t('checkpointList.restore') }}</template>
           </button>
         </div>
       </div>

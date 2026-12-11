@@ -3,6 +3,9 @@ import { computed, ref } from "vue";
 import { useStagger } from "../../composables/useStagger";
 import type { SettingsBillingEvents, SettingsBillingProps } from "./types";
 import type { BillingPlan } from "./types";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = defineProps<SettingsBillingProps>();
 
@@ -31,7 +34,7 @@ const { delayStyle } = useStagger();
 
 <template>
   <div class="va-bill">
-    <aside v-if="props.nav?.length" class="va-bill__nav" :aria-label="`设置导航`">
+    <aside v-if="props.nav?.length" class="va-bill__nav" :aria-label="t('settingsBilling.navLabel')">
       <h3 v-if="props.title" class="va-bill__title">{{ props.title }}</h3>
       <button
         v-for="n in props.nav"
@@ -49,8 +52,8 @@ const { delayStyle } = useStagger();
     <main class="va-bill__main">
       <slot name="usage" />
 
-      <section class="va-bill__plans" aria-label="订阅套餐">
-        <h3 class="va-bill__section-title">套餐</h3>
+      <section class="va-bill__plans" :aria-label="t('settingsBilling.plansLabel')">
+        <h3 class="va-bill__section-title">{{ t('settingsBilling.plansTitle') }}</h3>
         <slot name="plans">
           <div v-if="props.plans?.length" class="va-bill__grid">
             <article
@@ -63,8 +66,8 @@ const { delayStyle } = useStagger();
             >
               <header class="va-bill__plan-head">
                 <span class="va-bill__plan-name">{{ p.name }}</span>
-                <span v-if="p.recommended && !p.current" class="va-bill__flag">推荐</span>
-                <span v-if="p.current" class="va-bill__flag va-bill__flag--current">当前</span>
+                <span v-if="p.recommended && !p.current" class="va-bill__flag">{{ t('settingsBilling.recommended') }}</span>
+                <span v-if="p.current" class="va-bill__flag va-bill__flag--current">{{ t('settingsBilling.current') }}</span>
               </header>
               <strong class="va-bill__price">{{ p.price }}</strong>
               <ul class="va-bill__features">
@@ -76,7 +79,7 @@ const { delayStyle } = useStagger();
                 type="button"
                 :disabled="p.current"
                 @click="emit('choosePlan', p as BillingPlan)"
-              >{{ p.current ? "使用中" : "切换到此套餐" }}</button>
+              >{{ p.current ? t('settingsBilling.currentPlan') : t('settingsBilling.switchPlan') }}</button>
             </article>
           </div>
         </slot>

@@ -2,6 +2,9 @@
 import { computed, useTemplateRef } from "vue";
 import type { OtpInputEvents, OtpInputProps } from "./types";
 import { useShake } from "../../composables/useShake";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = defineProps<OtpInputProps>();
 
@@ -87,7 +90,7 @@ defineExpose({ shake });
     ref="root"
     class="va-otp"
     role="group"
-    :aria-label="props.label ?? '验证码输入'"
+    :aria-label="props.label ?? t('otpInput.label')"
     @paste="onPaste"
   >
     <input
@@ -102,7 +105,7 @@ defineExpose({ shake });
       :value="chars[i]"
       :placeholder="props.placeholder ?? ''"
       :disabled="props.disabled"
-      :aria-label="`第 ${i + 1} 位`"
+      :aria-label="t('otpInput.digit', { n: i + 1 })"
       @input="onInput(i, $event)"
       @keydown="onKeydown(i, $event)"
       @focus="(($event.target) as HTMLInputElement).select()"

@@ -28,8 +28,7 @@ export interface ConfirmOptions {
 export interface ConfirmItem extends ConfirmOptions {
   id: number;
   tone: ConfirmTone;
-  confirmText: string;
-  cancelText: string;
+  /** confirmText / cancelText 缺省时不落字面量，由宿主按当前文案目录回退（i18n） */
   icon: boolean;
 }
 

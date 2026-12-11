@@ -2,6 +2,9 @@
 import { Lightbulb } from "@lucide/vue";
 import { useStagger } from "../../composables/useStagger";
 import type { TipsPanelEvents, TipsPanelProps } from "./types";
+import { useVaCopy } from "../../locale";
+
+const { t } = useVaCopy();
 
 const props = defineProps<TipsPanelProps>();
 
@@ -16,28 +19,28 @@ const { delayStyle } = useStagger();
 </script>
 
 <template>
-  <aside v-if="tips.length" class="va-tips" aria-label="使用技巧">
+  <aside v-if="tips.length" class="va-tips" :aria-label="t('tipsPanel.label')">
     <header class="va-tips__head">
       <span class="va-tips__icon" aria-hidden="true"><Lightbulb :size="14" /></span>
-      <span class="va-tips__title">{{ props.title ?? "使用技巧" }}</span>
+      <span class="va-tips__title">{{ props.title ?? t('tipsPanel.label') }}</span>
     </header>
     <ul class="va-tips__list">
       <li
-        v-for="(t, i) in tips"
-        :key="t.id"
+        v-for="(tip, i) in tips"
+        :key="tip.id"
         class="va-tips__item va-enter-up"
         :style="delayStyle(i)"
       >
         <div class="va-tips__main">
-          <span class="va-tips__t">{{ t.title }}</span>
-          <span class="va-tips__b">{{ t.body }}</span>
+          <span class="va-tips__t">{{ tip.title }}</span>
+          <span class="va-tips__b">{{ tip.body }}</span>
         </div>
         <button
           v-if="props.dismissible"
           class="va-tips__close"
           type="button"
-          :aria-label="`关闭技巧：${t.title}`"
-          @click="emit('dismiss', t.id)"
+          :aria-label="t('tipsPanel.dismiss', { title: tip.title })"
+          @click="emit('dismiss', tip.id)"
         >×</button>
       </li>
     </ul>
