@@ -6,7 +6,7 @@
   "type": "registry:ui",
   "dependencies": [],
   "registryDependencies": [],
-  "docs": "- `threshold` (number，默认 64)：距底部多少 px 视为贴底（终端等密集内容可传 32）\n- `maxHeight` (number，默认 -)：内容区最大高度；不设则由外层 flex 约束\n- `autoFollow` (boolean，默认 true)：内容高度增长时自动跟随（false = 纯容器）\n- `behavior` (\"auto\"|\"smooth\"，默认 \"auto\")：回底滚动行为；smooth 为一次性，不参与逐帧收敛\n- `update:pinned / scoped-slot isPinned+scrollToBottom` (-，默认 -)：钉底状态与编程回底（「回到底部」按钮等产品控件由宿主渲染）",
+  "docs": "- `threshold` (number，默认 64)：距底部多少 px 视为贴底（终端等密集内容可传 32）\n- `maxHeight` (number，默认 -)：内容区最大高度；不设则由外层 flex 约束\n- `autoFollow` (boolean，默认 true)：内容高度增长时自动跟随（false = 纯容器）\n- `behavior` (\"auto\"|\"smooth\"，默认 \"auto\")：回底滚动行为；smooth 为一次性，不参与逐帧收敛\n- `update:pinned / 插槽作用域 isPinned+scrollToBottom` (-，默认 -)：钉底状态与编程回底（「回到底部」按钮等产品控件由宿主渲染）",
   "files": [
     {
       "path": "components/ui/scroll-follow/VaScrollFollow.vue",
