@@ -70,6 +70,8 @@ export const WIN_SANDBOX_DIRNAME = "sandbox";
 
 /** runner 专用退出码：凭据 blob 解密失败（与子进程业务退出码区分） */
 export const WIN_RUNNER_EXIT_CRED_FAIL = 70;
+/** runner 专用退出码：以沙箱账户启动进程失败（凭据有效但登录被拒等） */
+export const WIN_RUNNER_EXIT_START_FAIL = 71;
 
 /** 密码字符集：避开批处理/PowerShell 双料元字符（含于生成脚本内，不落明文出脚本文件） */
 const PW_UPPER = "ABCDEFGHJKLMNPQRSTUVWXYZ";
@@ -152,8 +154,14 @@ export function renderProvisioningScript(input: WindowsProvisioningInput): strin
     `$pw = ([Convert]::ToBase64String($bytes) -replace '[^A-Za-z0-9]', '').Substring(0, 16) + 'aZ9!'`,
     ``,
     `# 建户或重置密码（仅 Users 组；不过期、不可自改）`,
-    `net user $acct $pw 2>$null | Out-Null`,
-    `if ($LASTEXITCODE -ne 0) {`,
+    `# EAP 临时降级：PS 5.1 下原生命令 stderr 在 EAP=Stop 时会抛 RemoteException——`,
+    `# 账户不存在时第一条 net user 的 stderr "user not found" 会崩掉脚本，`,
+    `# 永远走不到 /add 分支（CI 首轮实证抓出）。退出码判定经 $LASTEXITCODE，可靠。`,
+    `$ErrorActionPreference = 'Continue'`,
+    `net user $acct $pw 2>&1 | Out-Null`,
+    `$rc = $LASTEXITCODE`,
+    `$ErrorActionPreference = 'Stop'`,
+    `if ($rc -ne 0) {`,
     `  net user $acct $pw /add /active:yes /passwordchg:no /expires:never | Out-Null`,
     `  if ($LASTEXITCODE -ne 0) { Write-Error "net user /add failed ($LASTEXITCODE)" }`,
     `}`,
@@ -376,8 +384,13 @@ export function renderRunnerScript(input: WindowsRunnerInput): string {
     `  exit ${WIN_RUNNER_EXIT_CRED_FAIL}`,
     `}`,
     `$psc = New-Object System.Management.Automation.PSCredential(${psQuote(account)}, $secure)`,
-    // cmd 只认双引号路径（单引号会被当成文件名一部分）——带空格路径经双引号包裹传参
-    `$p = Start-Process -FilePath 'cmd.exe' -ArgumentList '/d','/c',${psQuote(`"${input.childFile}"`)} -Credential $psc -Wait -PassThru -RedirectStandardOutput ${psQuote(input.outFile)} -RedirectStandardError ${psQuote(input.errFile)}`,
+    `try {`,
+    `  # cmd 只认双引号路径（单引号会被当成文件名一部分）——带空格路径经双引号包裹传参`,
+    `  $p = Start-Process -FilePath 'cmd.exe' -ArgumentList '/d','/c',${psQuote(`"${input.childFile}"`)} -Credential $psc -Wait -PassThru -RedirectStandardOutput ${psQuote(input.outFile)} -RedirectStandardError ${psQuote(input.errFile)}`,
+    `} catch {`,
+    `  [Console]::Error.Write("vuagent sandbox: 以沙箱账户启动进程失败：" + $_.Exception.Message)`,
+    `  exit ${WIN_RUNNER_EXIT_START_FAIL}`,
+    `}`,
     `$code = $p.ExitCode`,
     `try { if (Test-Path -LiteralPath ${psQuote(input.outFile)}) { [Console]::Out.Write((Get-Content -LiteralPath ${psQuote(input.outFile)} -Raw)) } } catch { }`,
     `try { if (Test-Path -LiteralPath ${psQuote(input.errFile)}) { [Console]::Error.Write((Get-Content -LiteralPath ${psQuote(input.errFile)} -Raw)) } } catch { }`,
