@@ -1394,6 +1394,11 @@
    注意滚动链：dlg-body 归零 min-height + overflow hidden，内部 nav/panel 各自滚动 */
 .va-dlg:has(.va-settings__dlg-body) {
   max-width: 880px;
+  /* 固定高度（而非仅 max-height）：base .va-dlg 的高度由内容撑开，设置页各 tab
+     面板高矮不一 → 切换时弹窗一跳一跳。此处钉死外框高度，面板内容多寡只影响
+     内部滚动区（nav 与 panel 各自滚动），外框尺寸恒定。
+     上限仍由 va-dlg 的 max-height（100vh-32px）兜底，窄视口自动收缩 */
+  height: min(760px, calc(100vh - 32px));
 }
 .va-dlg:has(.va-settings__dlg-body) .va-dlg__body {
   padding: 0;
