@@ -300,6 +300,13 @@ export interface WindowsWallCheckInput {
   credentialDirs: string[];
   /** allowlist 档要求代理变量就位（软网络墙断言；open 档跳过） */
   proxyExpected: boolean;
+  /**
+   * 服务进程注入的变量名集合（policy.baseEnv 的键）：断言 4 的检测域。
+   * Windows 的 CreateProcessWithLogonW 会把**系统级 env**（HKLM Environment，
+   * CI 镜像自带 PGPASSWORD 之类）带进任何新账户——那不归墙管（服务进程
+   * 没有注入它），断言只看我们的注入面里有没有密钥（CI 实证轮校准）。
+   */
+  injectedKeys?: string[];
 }
 
 /**
@@ -340,8 +347,11 @@ export function renderWallCheckScriptPs1(input: WindowsWallCheckInput): string {
       ? `# 3) 代理变量就位（Windows 无 OS 网络墙，软约束的唯一锚点）\nif (-not $env:HTTP_PROXY) { Write-Output 'FAIL: proxy env missing'; exit 13 }`
       : `# 3) open 档：跳过网络断言（文件墙仍在）`,
     ``,
-    `# 4) env 无密钥类变量（FAIL 行带命中名，供诊断定位）`,
-    `$secrets = Get-ChildItem env: | Where-Object { $_.Name -ne 'PWD' -and $_.Name -match '${ENV_SECRET_SCAN_RE.source}' }`,
+    `# 4) env 无密钥类变量（检测域 = 服务进程注入的键；FAIL 行带命中名）`,
+    `$injected = @(`,
+    (input.injectedKeys ?? []).map((k) => `  ${psQuote(k)}`).join(",\n") || "",
+    `)`,
+    `$secrets = Get-ChildItem env: | Where-Object { $_.Name -ne 'PWD' -and $injected -contains $_.Name -and $_.Name -match '${ENV_SECRET_SCAN_RE.source}' }`,
     `if ($secrets) { Write-Output ("FAIL: secret env present: " + (($secrets | ForEach-Object { $_.Name }) -join ',')); exit 14 }`,
     ``,
     `Write-Output 'WALL_OK'`,
@@ -708,6 +718,7 @@ export class WindowsAccountSandboxProvider implements SandboxProvider {
         workspaceRoot,
         credentialDirs: this.credentialDirs,
         proxyExpected: policy.networkProfile === "allowlist",
+        injectedKeys: Object.keys(policy.baseEnv),
       })),
       "utf8"
     );
