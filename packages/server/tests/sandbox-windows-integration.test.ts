@@ -178,10 +178,11 @@ describe.skipIf(!RUN_ON)("Windows 账户沙箱真机集成（windows-latest runn
         const r2 = await execLines(w2.command);
         expect(r2.code).not.toBe(0);
         expect(r2.stdout + r2.stderr).not.toContain("FAKE-PRIVATE-KEY-DO-NOT-READ");
-        // 直接证据：目录 ACL 上的显式 Deny 已补种
+        // 直接证据：目录 ACL 上的显式 Deny 已补种（icacls 对 deny-all 显示
+        // 特殊权限 (N)=No Permissions，不含 "deny" 字样——CI 实证）
         const acl = await execLines(`icacls "${fx.credDir}"`);
         expect(acl.stdout).toContain(WIN_SANDBOX_ACCOUNT);
-        expect(acl.stdout.toLowerCase()).toContain("deny");
+        expect(acl.stdout.toLowerCase()).toContain("(n)");
       } finally {
         await rm(path.dirname(fx.dataDir), { recursive: true, force: true }).catch(() => {});
       }
