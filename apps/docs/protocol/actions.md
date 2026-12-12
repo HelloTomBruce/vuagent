@@ -109,6 +109,13 @@ Content-Type: application/json
   "meta": { "editedFields": ["environment"], "clientValidated": true }
 }
 
+// submit + 自主权阶梯：L1 审批卡的第三选项「本会话总是允许」——批准本次并把工具名
+// 写入会话白名单；服务端写前复判硬底线，危险命令即使伪造 scope=session 也不入表
+{
+  "kind": "submit",
+  "values": { "approved": true, "scope": "session" }
+}
+
 // cancel：用户主动取消/放弃——一等公民而非错误，模型感知「用户放弃」而非报错重试
 {
   "kind": "cancel",
@@ -125,7 +132,14 @@ Content-Type: application/json
 * **`values`**：提交的键值集合，形状由组件 `interaction.resultSchema` 约束（L2/L3 必过服务端边界校验）；
 * **`meta.editedFields`**：用户**亲自修改过**的字段 key（预填默认值透传不计入）——模型据此区分「用户确认过」与「默认值照抄」；
 * **`meta.clientValidated`**：前端本地预校验已通过的标记（服务端仍必须复核）；
+* **`values.scope`**（仅 L1 审批决策）：`"once"`（缺省，只批准本次）或 `"session"`（本会话总是允许）。`session` 把本次 `toolName` 写入会话级 `approvalAllowlist`，后续同类调用直接免挂起，会话结束即失效；
 * **超时不进信封**：超时由服务端 ActionHub 裁决生成，不允许客户端伪造。
+
+`scope: "session"` 要真正写进白名单，必须同时过三道闸（否则**决策照常送达、白名单不写**，并落一条 `ALLOWLIST_REJECTED` 运维事件）：
+
+1. **工具类型**：只有未声明 `interaction` 的执行类工具可入表——`ui_approval_card` / `ui_form` 这类契约型挂起是「展示/收集」语义，写白名单无意义，也防止模型用伪造的 `toolName` 把自己的卡片塞进白名单；
+2. **硬底线复判**：服务端在写前再跑一次 `evaluateHardFloor`，命中即拒绝（客户端伪造 `scope=session` 无效）——UI 不给入口只是第二道防线；
+3. **UI 侧**：`VaApprovalCard` 需显式传 `allowSessionApprove` 才渲染该按钮，硬底线卡恒不渲染。
 
 **旧形态兼容**（无 `kind` 的审批卡历史载荷，解析器自动映射为 L1 submit 信封）：
 

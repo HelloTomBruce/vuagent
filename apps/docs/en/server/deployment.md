@@ -57,8 +57,15 @@ ANTHROPIC_API_KEY=sk-ant-xxxxxx
 LOG_LEVEL=info                          # error | warn | info | debug
 VUAGENT_ALLOW_PRIVATE_FETCH=1           # allow web tools to reach intranet addresses (denied by default)
 VUAGENT_BASH_ENV_POLICY=allowlist       # bash subprocess environment policy
+# Command sandbox (opt-in, macOS only today; semantics in "Permissions & HITL")
+VUAGENT_SANDBOX_PROVIDER=seatbelt          # direct (default, run unwrapped) | seatbelt
+VUAGENT_SANDBOX_NETWORK_PROFILE=allowlist  # allowlist (default, hosts below only) | open
+VUAGENT_SANDBOX_NETWORK_HOSTS=registry.npmjs.org:443,github.com:443  # comma-separated host:port; empty = no network
+VUAGENT_SANDBOX_EXTRA_READ_PATHS=~/.nvm,~/.cargo  # readable, not writable, inside the sandbox
 ```
 
+| Variable | Description |
+|---|---|
 | `VUAGENT_USER_AGENT` | Override the entire `User-Agent` string for all provider requests (used when a gateway allows by UA whitelist) |
 | `VUAGENT_USER_AGENT_SUFFIX` | Append a product suffix after the default `vuagent/<version> (+repo)` |
 | `VUAGENT_CHECKPOINT_STORE=inline` | Fall back to inline checkpoint storage (removed in 0.8.0) |

@@ -533,7 +533,7 @@ function handleCtxvLocateTurn(turnIndex: number) {
 
 ## 1. VaApprovalCard — HITL approval gate
 
-When an agent triggers a high-risk tool (running a shell command, writing files, an online refund), the server suspends the coroutine and pushes an approval card down to the frontend. Supports countdown auto-deny (circuit breaking), risk-level badges, shortcut hints, and a decision receipt; final states include `approved / denied / cancelled` (a user-initiated give-up is a first-class final state — rendered as Cancelled rather than conflated with Denied).
+When an agent triggers a high-risk tool (running a shell command, writing files, an online refund), the server suspends the coroutine and pushes an approval card down to the frontend. Supports countdown auto-deny (circuit breaking), risk-level badges, shortcut hints, and a decision receipt; final states include `approved / denied / cancelled / error` (a user-initiated give-up is a first-class final state — rendered as Cancelled rather than conflated with Denied; `error` means "approved, but the tool then failed" and is not a user decision). When the suspension comes from a tool approval gate and no hard floor was hit, a third option, "Always allow this session", can be offered.
 
 ### Interactive preview
 
@@ -585,6 +585,38 @@ function onDeny(reason?: string) {
   />
 </template>
 ```
+
+### Props
+
+| Prop | Type | Default | Description |
+|---|---|---|---|
+| `title` | `string` | `-` | Request copy; derived from `toolName` when omitted |
+| `toolName` | `string` | `-` | Name of the suspended tool (source of the default title) |
+| `detail` | `string` | `-` | Extra explanation (renders the raw args JSON when the gate suspends without one) |
+| `risk` | `'low' \| 'medium' \| 'high'` | `'medium'` | Risk level, drives the card's coloring |
+| `preview` | `string` | `-` | Command / code preview (monospace block) |
+| `confirmLabel` / `denyLabel` | `string` | locale | Override the button labels |
+| `countdown` | `number` | `-` | Countdown seconds; auto-denies at 0. `0` or omitted = no limit |
+| `shortcuts` | `boolean` | `true` | Show the shortcut hints |
+| `approveShortcut` | `boolean` | `false` | Safe by default: Enter maps to approve only when explicitly `true` |
+| `status` | `'pending' \| ApprovalResult` | `-` | External status rehydration (restore the final state after reconnect / refresh) |
+| `reason` | `string` | `-` | External decision reason (e.g. `timeout`) |
+| `collapsible` | `boolean` | `true` | Whether the card can collapse |
+| `defaultCollapsed` | `boolean` | `true` once decided | Initial collapsed state |
+| `allowSessionApprove` | `boolean` | `false` | Render the third "Always allow this session" button; **always `false` on hard-floor cards** |
+| `sessionApproveLabel` | `string` | locale | Override the third button's label |
+
+### Events
+
+| Event | Payload | Description |
+|---|---|---|
+| `approve` | `[]` | Approve this call only → `POST /api/action/:id` with `values` carrying no `scope` |
+| `deny` | `[reason?: 'manual' \| 'timeout']` | Denied / auto-denied on timeout |
+| `approveSession` | `[]` | "Always allow this session" → post `values: { approved: true, scope: 'session' }`; the server re-checks the hard floor, then writes the session allowlist. The final state reads "Approved and added to this session's allowlist" |
+
+::: tip Why `approve` and `approveSession` are two events
+Only one of them may fire: an earlier implementation emitted `approve` and then `approveSession`, the server's in-flight dedup dropped the second, and the result was "the allowlist never gets written + the user sees an error". The component now routes by scope internally — the host just handles each separately.
+:::
 
 ---
 

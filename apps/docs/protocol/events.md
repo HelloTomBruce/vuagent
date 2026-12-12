@@ -82,6 +82,9 @@
   "toolName": "order_refund",
   "args": { "orderId": "ORD-123", "amount": 100 },
   "timeoutMs": 60000,
+  "riskLevel": "high",        // 可选：low | medium | high，审批卡据此着色
+  "enforcement": "seatbelt",  // 可选：本次调用的隔离强度 direct | seatbelt | windows-account
+  "floor": "hard-floor",      // 可选：硬底线命中标记——任何权限模式都不可放行
   "seq": 14
 }
 
@@ -93,6 +96,12 @@
   "seq": 15
 }
 ```
+
+**审计面字段（M5，全部可选；旧服务端不下发，前端按 `direct` / 无命中呈现）**：
+
+* `riskLevel`：风险等级，审批卡按它着色；
+* `enforcement`：该调用实际所处的隔离强度——`direct`＝无 OS 沙箱（默认）、`seatbelt`＝macOS 系统沙箱、`windows-account`＝预留；
+* `floor`：存在即「**硬底线命中**」——危险命令或敏感路径，**任何权限模式（含 `auto`）都不能放行**，前端也不为该卡渲染「本会话总是允许」入口。
 
 ### `aborted`（任务中断）
 取代了以往通过假文本输出的中断方式，具有明确的机器可读原因：
@@ -145,7 +154,7 @@ tool_call_start ──▶ tool_call_args_delta ──▶ tool_call_executing ─
 1. **`tool_call_start`**：声明工具调用的唯一标识与名称；
 2. **`tool_call_args_delta`**：服务端将模型流式吐出的残缺 JSON 修补为安全合法的局部对象下发，前端可渐进填充卡片表单；
 3. **`tool_call_executing`**：入参已完整闭合，工具正式进入执行状态；
-4. **`tool_call_result`**：执行完毕，下发结果或错误信息：
+4. **`tool_call_result`**：执行完毕，下发结果或错误信息（尾部同样回带审计面 `enforcement` / `floor`，便于逐调用标注隔离强度与强制挂起原因）：
 ```json
 {
   "type": "tool_call_result",
@@ -153,6 +162,8 @@ tool_call_start ──▶ tool_call_args_delta ──▶ tool_call_executing ─
   "toolName": "query_database",
   "status": "done",
   "data": { "rowCount": 15 },
+  "enforcement": "direct",  // 可选：direct | seatbelt | windows-account
+  "floor": "hard-floor",    // 可选：仅当本次调用曾被硬底线强制挂起
   "seq": 10
 }
 ```

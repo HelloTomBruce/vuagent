@@ -533,7 +533,7 @@ function handleCtxvLocateTurn(turnIndex: number) {
 
 ## 1. VaApprovalCard — 人机协同审批门
 
-当 Agent 触发高风险工具（如执行 Shell、写文件、线上退款）时，通过挂起协程向前端下发审批卡片。支持倒计时熔断、风险等级标识、快捷键提示与审批结果回执；终态含 `approved / denied / cancelled`（用户主动放弃是一等终态——呈现「已放弃」而非混为「已拒绝」）。
+当 Agent 触发高风险工具（如执行 Shell、写文件、线上退款）时，通过挂起协程向前端下发审批卡片。支持倒计时熔断、风险等级标识、快捷键提示与审批结果回执；终态含 `approved / denied / cancelled / error`（用户主动放弃是一等终态——呈现「已放弃」而非混为「已拒绝」；`error` 表示「已批准但工具执行失败」，不属于用户决策）。当挂起来自工具审批闸且未命中硬底线时，还可提供「本会话总是允许」第三选项。
 
 ### 交互效果预览
 
@@ -585,6 +585,38 @@ function onDeny(reason?: string) {
   />
 </template>
 ```
+
+### Props
+
+| Prop | 类型 | 默认 | 说明 |
+|---|---|---|---|
+| `title` | `string` | `-` | 请求文案；缺省由 `toolName` 派生默认标题 |
+| `toolName` | `string` | `-` | 被挂起的工具名（默认标题来源） |
+| `detail` | `string` | `-` | 补充说明（审批闸兜底挂起时缺省渲染原始参数 JSON） |
+| `risk` | `'low' \| 'medium' \| 'high'` | `'medium'` | 风险等级，决定卡片配色 |
+| `preview` | `string` | `-` | 命令 / 代码预览（等宽块） |
+| `confirmLabel` / `denyLabel` | `string` | locale | 覆盖按钮文案 |
+| `countdown` | `number` | `-` | 倒计时秒数，到 0 自动拒绝；`0` 或不传 = 不限时 |
+| `shortcuts` | `boolean` | `true` | 是否显示快捷键提示 |
+| `approveShortcut` | `boolean` | `false` | 安全默认关闭：仅显式 `true` 时 Enter 映射为批准 |
+| `status` | `'pending' \| ApprovalResult` | `-` | 外部状态回灌（重连 / 刷新后恢复终态） |
+| `reason` | `string` | `-` | 外部决策原因（如 `timeout`） |
+| `collapsible` | `boolean` | `true` | 是否支持折叠展开 |
+| `defaultCollapsed` | `boolean` | 已决策时 `true` | 初始折叠态 |
+| `allowSessionApprove` | `boolean` | `false` | 是否渲染「本会话总是允许」第三按钮；**硬底线卡恒为 `false`** |
+| `sessionApproveLabel` | `string` | locale | 覆盖第三按钮文案 |
+
+### 事件
+
+| 事件 | 载荷 | 说明 |
+|---|---|---|
+| `approve` | `[]` | 仅本次批准 → `POST /api/action/:id`，载荷 `values` 不带 `scope` |
+| `deny` | `[reason?: 'manual' \| 'timeout']` | 拒绝 / 超时自动拒绝 |
+| `approveSession` | `[]` | 「本会话总是允许」→ 回传 `values: { approved: true, scope: 'session' }`；服务端复判硬底线后写入会话白名单，终态显示「已批准，并加入本会话白名单」 |
+
+::: tip 为什么 `approve` 与 `approveSession` 是两个事件
+二者只能发一个：早期实现先发 `approve` 再补发 `approveSession`，服务端在途去重会拦下第二次，结果是「白名单写不进去 + 用户看到报错」。组件内部已按作用域分流，宿主分别处理即可。
+:::
 
 ---
 

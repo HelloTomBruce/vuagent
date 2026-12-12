@@ -45,7 +45,9 @@ const COPY = {
     guideLink: "Integration guide",
   },
 } as const;
-const { copy, localePath } = useDocsLocale();
+const { copy: resolveCopy, localePath } = useDocsLocale();
+/** copy() 是取词函数、不是对象：漏调即整页文案 undefined（见 useDocsLocale 注释） */
+const copy = resolveCopy(COPY);
 
 /**
  * 演示视频注册表：视频就绪后把 src 置为 withBase("/videos/<name>.mp4")

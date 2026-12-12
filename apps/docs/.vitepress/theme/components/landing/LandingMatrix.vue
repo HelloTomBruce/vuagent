@@ -38,7 +38,9 @@ const COPY = {
     categoryIllustrations: "Illustrations",
   },
 } as const;
-const { copy, localePath } = useDocsLocale();
+const { copy: resolveCopy, localePath } = useDocsLocale();
+/** copy() 是取词函数、不是对象：漏调即整页文案 undefined（见 useDocsLocale 注释） */
+const copy = resolveCopy(COPY);
 
 /** meta 分类 → 展示命名（随页面语言） */
 const CATEGORY_LABEL: Record<string, string> = {

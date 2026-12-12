@@ -39,14 +39,27 @@ Intersection and deny-wins decide *whether* approval is needed; the hard floor d
 
 ---
 
-## Command sandbox & egress allowlist (opt-in, macOS)
+## Command sandbox & egress allowlist (opt-in, macOS today)
 
 With `security.sandboxProvider = seatbelt`, every `bash_run` command executes inside the macOS system sandbox (`sandbox-exec`); the default `direct` keeps zero regression.
 
+All four knobs live in the `security` namespace and are **server-level** (workspace / session cannot override them, so a cloned repo cannot lower its own fence); each has a deployment-level env lock:
+
+| Setting | Env lock | Values | Notes |
+|---|---|---|---|
+| `security.sandboxProvider` | `VUAGENT_SANDBOX_PROVIDER` | `direct` (default) / `seatbelt` | Off (run unwrapped) / on (macOS system sandbox) |
+| `security.sandboxNetworkProfile` | `VUAGENT_SANDBOX_NETWORK_PROFILE` | `allowlist` (default) / `open` | Restricted: hosts in the allowlist only; open: full network, file limits still apply |
+| `security.sandboxNetworkHosts` | `VUAGENT_SANDBOX_NETWORK_HOSTS` | comma-separated `host:port` | Empty = no network at all; takes effect on the next command |
+| `security.sandboxExtraReadPaths` | `VUAGENT_SANDBOX_EXTRA_READ_PATHS` | comma-separated absolute paths | **Readable, not writable** inside the sandbox; without `~/.nvm` / `~/.cargo` the sandbox fences off node / git toolchains themselves |
+
+With the sandbox on, `bashEnvPolicy = inherit` is forced down to `safe` — otherwise the parent environment is a jailbreak channel on its own.
+
 * **Three fail-closed gates**: probe (availability + nesting) → wall check (four assertions before the first command: workspace readable / credential dirs unreadable / direct egress blocked / no secrets in env) → kernel enforcement;
-* **If the wall cannot be raised, the call is refused** with a multi-line diagnosis — never downgraded to unsandboxed execution;
+* **If the wall cannot be raised, the call is refused** with a multi-line diagnosis (carrying a `sandboxRefused` marker) — never downgraded to unsandboxed execution;
 * **bash only**: `fs_*` path fences remain at the application layer;
 * **Egress**: in allowlist mode the network goes only through a local proxy, gated per host by `security.sandboxNetworkHosts` (hot reload); denials name the host and emit an `EGRESS_DENIED` ops event.
+
+**Platform support**: macOS (`sandbox-exec`) is implemented; Linux / Windows have no OS-level sandbox yet. Windows lacks a system network wall — that residual risk is stated, not papered over; on that platform rely on the three layers "hard floor + human approval + audit". `vuagent sandbox status` reports the live picture (config source `env > DB setting > default`, platform support, system sandbox self-check).
 
 ---
 

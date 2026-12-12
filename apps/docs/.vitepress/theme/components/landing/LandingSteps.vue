@@ -91,7 +91,9 @@ registerCardComponent("ui_cluster_health", ClusterHealthCard);`,
     guideLabel: "Read the integration guide",
   },
 } as const;
-const { copy, localePath } = useDocsLocale();
+const { copy: resolveCopy, localePath } = useDocsLocale();
+/** copy() 是取词函数、不是对象：漏调即整页文案 undefined（见 useDocsLocale 注释） */
+const copy = resolveCopy(COPY);
 
 const installCmd = "npm i @vuagent/ui @vuagent/server @vuagent/protocol";
 const copied = ref(false);

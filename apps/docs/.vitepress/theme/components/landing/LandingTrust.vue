@@ -64,7 +64,9 @@ const COPY = {
     footerMeta: "3 component packages · {total} components · MIT License · fixed lockstep versioning",
   },
 } as const;
-const { copy, localePath } = useDocsLocale();
+const { copy: resolveCopy, localePath } = useDocsLocale();
+/** copy() 是取词函数、不是对象：漏调即整页文案 undefined（见 useDocsLocale 注释） */
+const copy = resolveCopy(COPY);
 
 const total = computed(() => components.length);
 const installCmd = "npm i @vuagent/ui @vuagent/server @vuagent/protocol";

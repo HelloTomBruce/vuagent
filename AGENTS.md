@@ -49,6 +49,6 @@
 
 - monorepo（pnpm workspace）：`packages/{protocol,server,ui,console(console-app 源码库),cli}` + `apps/{console(=@vuagent/console 生产薄壳),playground(私有 dev 壳),docs}` + `examples/*`
 - 本地调试（改完立刻看见，不发布）：`pnpm console`（console HMR）｜`pnpm dev`（组件展示壳 6995，不含 console）｜`pnpm cli:dev`（CLI 源码直跑）｜`pnpm cli:smoke`（发布前的用户视角冒烟，含样式自足性）｜`pnpm smoke:published --version <v>`（发布后验证 registry 产物）——详见 [docs/contributing/local-debugging.md](./docs/contributing/local-debugging.md)
-- 门禁：`pnpm typecheck` → `pnpm test` → `pnpm build` → **`pnpm check:console-css`**（产物样式自足）→ **`pnpm gallery:smoke`**（宿主集成视角：runtime 导出面 / Harness 词表链路 / 挂起面+信封）→ **`pnpm locale:check`**（i18n 目录一致 + ui 裸中文守卫）→ `pnpm registry`/`llms` 后 `git diff` 工件新鲜度 → `pnpm registry:check` → `node scripts/check-pack.mjs` → `pnpm cli:smoke`（发布前）
+- 门禁：`pnpm typecheck` → `pnpm test` → `pnpm build` → **`pnpm check:console-css`**（产物样式自足）→ **`pnpm gallery:smoke`**（宿主集成视角：runtime 导出面 / Harness 词表链路 / 挂起面+信封）→ **`pnpm locale:check`**（i18n 目录一致 + ui 裸中文守卫）→ **`pnpm docs:build`**（文档站构建；VitePress 会吞掉页面渲染异常仍 exit 0，`scripts/build-docs.mjs` 把渲染期异常变成红灯）→ `pnpm registry`/`llms` 后 `git diff` 工件新鲜度 → `pnpm registry:check` → `node scripts/check-pack.mjs` → `pnpm cli:smoke`（发布前）
 - 发布链：`Release`（version PR，人工合并）→ 打 tag `v<version>` → `Publish`（门禁→发布→推包级 tag）→ `Smoke`（validate 结束后验证 registry 产物；npm validate 可达数小时，故与发布解耦）。详见 `.github/workflows/publish.yml` / `.github/workflows/smoke.yml` 头注释
 - 本地任务日志：`tasks/todo.md`（gitignore，不进 commit）

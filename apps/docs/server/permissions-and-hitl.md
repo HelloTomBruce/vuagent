@@ -39,14 +39,27 @@
 
 ---
 
-## 命令沙箱与出口白名单（opt-in，macOS）
+## 命令沙箱与出口白名单（opt-in，当前仅 macOS）
 
 `security.sandboxProvider = seatbelt` 时，`bash_run` 的每条命令都在 macOS 系统沙箱（`sandbox-exec`）内执行；默认 `direct` 保持零回归。
 
+四项配置都在 `security` 命名空间、均为**服务器级**（工作区 / 会话不可覆盖，防被 clone 的仓库自降围栏），并各带一个部署级 env 锁：
+
+| 配置项 | env 锁 | 取值 | 说明 |
+|---|---|---|---|
+| `security.sandboxProvider` | `VUAGENT_SANDBOX_PROVIDER` | `direct`（默认）/ `seatbelt` | 关（直接执行）/ 开（macOS 系统沙箱） |
+| `security.sandboxNetworkProfile` | `VUAGENT_SANDBOX_NETWORK_PROFILE` | `allowlist`（默认）/ `open` | 受限：只放行白名单；放开：网络全通，但文件限制仍然生效 |
+| `security.sandboxNetworkHosts` | `VUAGENT_SANDBOX_NETWORK_HOSTS` | 逗号分隔 `host:port` | 留空＝完全断网；改完下一条命令即生效 |
+| `security.sandboxExtraReadPaths` | `VUAGENT_SANDBOX_EXTRA_READ_PATHS` | 逗号分隔绝对路径 | 沙箱内**可读不可写**；`~/.nvm`、`~/.cargo` 不开，node / git 这类工具链会被自己挡在门外 |
+
+开启后 `bashEnvPolicy = inherit` 会被强制降为 `safe`——否则父进程环境本身就是一条越狱通道。
+
 * **三道 fail-closed 闸**：probe（可用性 + 嵌套检测）→ 墙体验证（首个命令前四项断言：工作区可读 / 凭据目录不可读 / 直连外网失败 / 环境无密钥）→ 内核强制；
-* **立不起来就拒绝**：诊断多行返回，绝不降级为无沙箱执行；
+* **立不起来就拒绝**：诊断多行返回（含 `sandboxRefused` 标记），绝不降级为无沙箱执行；
 * **只包 bash**：`fs_*` 的路径围栏仍是应用层；
 * **出口**：allowlist 档下网络只经本地代理，按 `security.sandboxNetworkHosts` 逐主机放行（热更新），拒绝时报出主机名并写 `EGRESS_DENIED` 运维事件。
+
+**平台支持**：macOS（`sandbox-exec`）已实现；Linux / Windows 尚未接入 OS 级沙箱。Windows 没有系统级网络墙这一残余风险如实披露——在该平台请依赖「硬底线 + 人工审批 + 审计」三层。`vuagent sandbox status` 可现场体检（配置来源 `env > 库内设置 > 默认`、平台支持、系统沙箱自检）。
 
 ---
 

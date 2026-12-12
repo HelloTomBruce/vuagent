@@ -51,7 +51,9 @@ const COPY = {
     stepProbeTitle: "Probe readiness check",
   },
 } as const;
-const { copy, localePath } = useDocsLocale();
+const { copy: resolveCopy, localePath } = useDocsLocale();
+/** copy() 是取词函数、不是对象：漏调即整页文案 undefined（见 useDocsLocale 注释） */
+const copy = resolveCopy(COPY);
 
 const planSteps = [
   { id: "h1", title: copy.stepCallTitle, detail: copy.stepCallDetail, status: "done", duration: 420 },

@@ -82,6 +82,9 @@ Sent when a high-risk tool (e.g. writing files, running bash, issuing a refund) 
   "toolName": "order_refund",
   "args": { "orderId": "ORD-123", "amount": 100 },
   "timeoutMs": 60000,
+  "riskLevel": "high",        // optional: low | medium | high, drives the card's coloring
+  "enforcement": "seatbelt",  // optional: isolation level of this call — direct | seatbelt | windows-account
+  "floor": "hard-floor",      // optional: hard-floor hit — no permission mode can wave it through
   "seq": 14
 }
 
@@ -93,6 +96,12 @@ Sent when a high-risk tool (e.g. writing files, running bash, issuing a refund) 
   "seq": 15
 }
 ```
+
+**Audit fields (M5, all optional; older servers omit them and the frontend reads them as `direct` / no hit)**:
+
+* `riskLevel`: risk level, used for the card's coloring;
+* `enforcement`: the isolation level this call actually ran under — `direct` = no OS sandbox (default), `seatbelt` = macOS system sandbox, `windows-account` = reserved;
+* `floor`: present means a **hard-floor hit** — a dangerous command or sensitive path that **no permission mode (including `auto`) can approve**; the frontend also hides the "always allow this session" entry for such cards.
 
 ### `aborted` (task aborted)
 Replaces the older approach of signaling interruption through fake text output, with a clear machine-readable reason:
@@ -145,7 +154,7 @@ tool_call_start ──▶ tool_call_args_delta ──▶ tool_call_executing ─
 1. **`tool_call_start`**: declares the unique identifier and name of the tool call;
 2. **`tool_call_args_delta`**: the server repairs the fragmentary JSON streamed from the model into a safe, valid partial object and sends it down, so the frontend can progressively fill in the card form;
 3. **`tool_call_executing`**: the arguments are fully closed and the tool officially enters the executing state;
-4. **`tool_call_result`**: execution finished; the result or error information is delivered:
+4. **`tool_call_result`**: execution finished; the result or error information is delivered (the trailer also carries the audit fields `enforcement` / `floor`, so each call can be labeled with its isolation strength and the reason it was force-suspended):
 ```json
 {
   "type": "tool_call_result",
@@ -153,6 +162,8 @@ tool_call_start ──▶ tool_call_args_delta ──▶ tool_call_executing ─
   "toolName": "query_database",
   "status": "done",
   "data": { "rowCount": 15 },
+  "enforcement": "direct",  // optional: direct | seatbelt | windows-account
+  "floor": "hard-floor",    // optional: only when this call was force-suspended by the hard floor
   "seq": 10
 }
 ```

@@ -55,8 +55,15 @@ ANTHROPIC_API_KEY=sk-ant-xxxxxx
 LOG_LEVEL=info                          # error | warn | info | debug
 VUAGENT_ALLOW_PRIVATE_FETCH=1           # 允许 web 工具访问内网地址（默认禁止）
 VUAGENT_BASH_ENV_POLICY=allowlist       # bash 子进程环境策略
+# 命令沙箱（opt-in，当前仅 macOS；语义见「权限模型与 HITL」命令沙箱一节）
+VUAGENT_SANDBOX_PROVIDER=seatbelt          # direct（默认，直接执行）| seatbelt
+VUAGENT_SANDBOX_NETWORK_PROFILE=allowlist  # allowlist（默认，只放行白名单）| open
+VUAGENT_SANDBOX_NETWORK_HOSTS=registry.npmjs.org:443,github.com:443  # 逗号分隔 host:port，留空=完全断网
+VUAGENT_SANDBOX_EXTRA_READ_PATHS=~/.nvm,~/.cargo  # 沙箱内可读不可写（node/git 工具链靠它）
 ```
 
+| 环境变量 | 说明 |
+|---|---|
 | `VUAGENT_USER_AGENT` | 覆盖所有供应商请求的 `User-Agent` 整串（网关按 UA 白名单放行时用） |
 | `VUAGENT_USER_AGENT_SUFFIX` | 在默认 `vuagent/<version> (+repo)` 后追加产品后缀 |
 | `VUAGENT_CHECKPOINT_STORE=inline` | 回退 checkpoint 内联存储（0.8.0 移除） |
