@@ -44,10 +44,14 @@ export function resolveSuspensionMaterialization(input: {
   timeoutMs: number;
   /** 事件透传的工具声明风险级别（老 server 缺省 → fallback 策略保守回退 high） */
   riskLevel?: "low" | "medium" | "high";
+  /** M5 审计面：硬底线命中标记——透传到卡 args，registry 据此隐藏「本会话总是允许」 */
+  floor?: "hard-floor";
+  /** M5 审计面：执行环境级别（卡上展示隔离强度；缺省 direct） */
+  enforcement?: "direct" | "seatbelt" | "windows-account";
   now: number;
   lookupInteractionLevel: (toolName: string) => InteractionLevel | undefined;
 }): SuspensionMaterializationPlan {
-  const { toolName, args = {}, timeoutMs, riskLevel, now, lookupInteractionLevel } = input;
+  const { toolName, args = {}, timeoutMs, riskLevel, floor, enforcement, now, lookupInteractionLevel } = input;
   const level = lookupInteractionLevel(toolName);
 
   // ---- 策略表（唯一的规则声明处）----
@@ -63,7 +67,7 @@ export function resolveSuspensionMaterialization(input: {
     return {
       strategy: "declared",
       componentName: toolName,
-      args: { ...args, timeoutMs },
+      args: { ...args, timeoutMs, ...(floor ? { floor } : {}), ...(enforcement ? { enforcement } : {}) },
     };
   }
   return {
@@ -76,6 +80,12 @@ export function resolveSuspensionMaterialization(input: {
       timeoutMs,
       expiresAt: now + timeoutMs,
       originalArgs: { ...args },
+      // 审批闸兜底挂起标记（评审 O1）：只有本策略表（服务端挂起事件驱动）会写它——
+      // 前端据此才提供「本会话总是允许」入口，模型自声明的审批卡拿不到该标记
+      suspensionGate: true,
+      // M5 审计面：硬底线命中 → 卡上不提供「本会话总是允许」；enforcement 供展示
+      ...(floor ? { floor } : {}),
+      ...(enforcement ? { enforcement } : {}),
     },
   };
 }

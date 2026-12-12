@@ -3,6 +3,7 @@ import { composeMiddleware, runGuards } from "../src/core/pipeline.js";
 import {
   TOOL_GUARDS,
   createToolGuardState,
+  hardFloorGuard,
   runToolGuards,
   type ToolGuardContext,
 } from "../src/core/tool-guards.js";
@@ -213,8 +214,10 @@ describe("工具守卫链（TOOL_GUARDS 顺序裁决）", () => {
     expect(state.effectiveParsedArgs).toEqual({}); // timeoutPolicy 未运行
   });
 
-  it("TOOL_GUARDS 链的顺序即契约：启停最前、超时策略最后", () => {
-    expect(TOOL_GUARDS).toHaveLength(6);
+  it("TOOL_GUARDS 链的顺序即契约：硬底线最前、启停次之、超时策略最后", () => {
+    // M1 硬底线（sandbox-hardfloor-plan §4.2）：hardFloorGuard 插入头部，守卫数 6→7
+    expect(TOOL_GUARDS).toHaveLength(7);
+    expect(TOOL_GUARDS[0]).toBe(hardFloorGuard);
   });
 });
 

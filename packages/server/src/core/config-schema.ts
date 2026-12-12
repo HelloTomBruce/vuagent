@@ -290,7 +290,7 @@ export const CONFIG_SCHEMA: ConfigNamespaceSchema[] = [
   {
     id: "security",
     title: "安全",
-    description: "默认权限模式与网络边界；环境变量锁定项不可在此修改",
+    description: "默认权限模式、Bash 沙箱与网络边界；环境变量锁定项不可在此修改",
     fields: [
       {
         key: "defaultPermissionMode",
@@ -321,6 +321,55 @@ export const CONFIG_SCHEMA: ConfigNamespaceSchema[] = [
         default: false,
         risk: "high",
         envLock: "VUAGENT_ALLOW_BYO_PROVIDER",
+      },
+      {
+        // 沙箱（sandbox-hardfloor-plan §5.4）：服务器级配置（工作区/会话不可覆盖，
+        // 防被 clone 的仓库自降围栏）；默认 direct 零回归；墙立不起来=拒绝而非降级
+        key: "sandboxProvider",
+        title: "Bash 沙箱",
+        description:
+          "用系统沙箱隔离 bash 命令（目前仅 macOS 支持）：命令只能读写工作区，读不到 ~/.ssh 等敏感目录，网络按「沙箱网络访问」放行。沙箱建不起来时命令会被拒绝，不会降级直跑。开启后「Bash 环境变量策略」的 inherit 会被强制改为 safe。",
+        type: "select",
+        default: "direct",
+        options: [
+          { value: "direct", label: "关闭（直接执行）" },
+          { value: "seatbelt", label: "开启（macOS 系统沙箱）" },
+        ],
+        risk: "high",
+        envLock: "VUAGENT_SANDBOX_PROVIDER",
+      },
+      {
+        key: "sandboxNetworkProfile",
+        title: "沙箱网络访问",
+        description:
+          "沙箱内命令能否访问网络：受限=只能访问白名单里的地址，其余一律不通（默认）；放开=网络全通，但文件限制仍然生效。",
+        type: "select",
+        default: "allowlist",
+        options: [
+          { value: "allowlist", label: "受限（只放行白名单）" },
+          { value: "open", label: "放开（网络全通）" },
+        ],
+        envLock: "VUAGENT_SANDBOX_NETWORK_PROFILE",
+      },
+      {
+        key: "sandboxNetworkHosts",
+        title: "沙箱网络白名单",
+        description:
+          "逗号分隔的 host:port（如 registry.npmjs.org:443）；留空表示完全断网。修改后下一次命令即生效。",
+        type: "string",
+        default: "",
+        maxLength: 2000,
+        envLock: "VUAGENT_SANDBOX_NETWORK_HOSTS",
+      },
+      {
+        key: "sandboxExtraReadPaths",
+        title: "沙箱额外可读目录",
+        description:
+          "逗号分隔的绝对路径（如 ~/.nvm、~/.cargo）：沙箱内可读不可写，用于让 node、git 等工具链正常工作。修改后下一次命令即生效。",
+        type: "string",
+        default: "",
+        maxLength: 4000,
+        envLock: "VUAGENT_SANDBOX_EXTRA_READ_PATHS",
       },
     ],
   },

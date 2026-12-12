@@ -21,6 +21,7 @@ import { acquireLock, type LockInfo } from "./lib/lock.js";
 import { resolveConsoleDir } from "./lib/console-resolve.js";
 import { openBrowser, shouldAutoOpen } from "./lib/open.js";
 import { runDoctor, printDoctorReport } from "./commands/doctor.js";
+import { runSandboxStatus } from "./commands/sandbox-status.js";
 import { runBackup } from "./commands/backup.js";
 import { runExport, runImport } from "./commands/export-import.js";
 import { runMigrate } from "./commands/migrate.js";
@@ -41,7 +42,7 @@ const EXIT_LOCK_HELD = 3;
 /* ------------------------------------------------------------------ 参数 */
 
 interface CliArgs {
-  command: "start" | "paths" | "version" | "help" | "doctor" | "backup" | "export" | "import" | "migrate" | "prune";
+  command: "start" | "paths" | "version" | "help" | "doctor" | "backup" | "export" | "import" | "migrate" | "prune" | "sandbox";
   port: number;
   host: string;
   dataDir?: string;
@@ -161,6 +162,7 @@ function parseArgs(argv: string[]): CliArgs {
     if (cmd === "start") args.command = "start";
     else if (cmd === "paths") args.command = "paths";
     else if (cmd === "doctor") args.command = "doctor";
+    else if (cmd === "sandbox") args.command = "sandbox";
     else if (cmd === "backup") args.command = "backup";
     else if (cmd === "export") args.command = "export";
     else if (cmd === "import") {
@@ -369,6 +371,13 @@ async function main(): Promise<void> {
       const checks = await runDoctor(paths, { json: args.json, fixLock: args.fixLock, port: args.port }, t);
       const ok = printDoctorReport(checks, args.json, t);
       process.exit(ok ? 0 : 1);
+      return;
+    }
+    case "sandbox": {
+      // 沙箱可用性体检（sandbox-hardfloor-plan §5.4，对齐 vuagent paths 风格）：
+      // 配置来源 = 环境变量 > 库内设置 > 默认，故需解析数据路径读库
+      const paths = resolveDataPaths({ dataDir: args.dataDir, dbPath: args.dbPath });
+      process.exit(await runSandboxStatus({ json: args.json, dbPath: paths.dbPath.path }, t));
       return;
     }
     case "backup": {

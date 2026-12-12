@@ -37,6 +37,10 @@ export type HarnessOpsCode =
   | "TURN_LEASE_HEARTBEAT_FAILED"
   | "TURN_LEASE_LOST"
   | "RECOVERED_LEASES"
+  // 沙箱出口（M3 / sandbox-hardfloor-plan §6）
+  | "EGRESS_DENIED"
+  // 审批阶梯（M5 / §8）：拒绝把硬底线工具写入会话白名单
+  | "ALLOWLIST_REJECTED"
   // 准入与恢复
   | "SESSION_RUNNING_REJECTED"
   | "CONCURRENCY_REJECTED"

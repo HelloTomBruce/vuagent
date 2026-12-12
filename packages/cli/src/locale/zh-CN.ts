@@ -21,6 +21,8 @@ export const cliZhCN = {
   vuagent doctor [--fix-lock] [--json]
                              数据目录体检：库完整性/体积、WAL 阈值、最大 turn 行与
                              top sessions（W2 指标）、锁、端口、凭据、console 资源
+  vuagent sandbox status [--json]
+                             沙箱可用性体检：是否开启、平台是否支持、系统沙箱自检结果
   vuagent backup [--out <path>] [--json]
                              VACUUM INTO 安全快照（写中可执行）→ exports/，产物自证 integrity
   vuagent export [--out <path>] [--json]
@@ -121,7 +123,31 @@ export const cliZhCN = {
   "c.doctor.mcpParseFailed": "mcp.json 解析失败：{message}",
   "c.doctor.mcpParseHint": "修复 JSON 语法或暂时移走该文件（服务会跳过 MCP 初始化）",
   "c.doctor.reportHasError": "\n✗ 存在 error 项",
+  // ⑪ sandbox 检查项（M2 / sandbox-hardfloor-plan §5.3）
+  "c.doctor.sandboxNonDarwin": "非 macOS（{platform}）——暂无系统级沙箱；危险命令仍需人工审批，密钥环境变量仍会剥离",
+  "c.doctor.sandboxSeatbeltEnabled": "沙箱已开启，自检通过（可用、未嵌套）",
+  "c.doctor.sandboxSeatbeltAvailable": "系统沙箱可用（当前未开启，自检通过）",
+  "c.doctor.sandboxEnableHint": "可开启：设置 → 安全 → Bash 沙箱",
+  "c.doctor.sandboxProbeFailed": "沙箱已开启但自检失败：{reason}（每次 bash 调用都会被拒绝，不会降级直跑）",
+  "c.doctor.sandboxProbeDegraded": "系统沙箱自检未通过（不可用或处于嵌套环境）；未开启沙箱时不受影响",
   "c.doctor.reportNoError": "\n✓ 无 error 项（warn 为建议项）",
+
+  // ---------------------------------------------------------- commands/sandbox-status.ts
+  // 沙箱体检（sandbox-hardfloor-plan §5.4）：面向使用者的表述，不出现里程碑编号
+  "c.sandbox.title": "Bash 沙箱状态",
+  "c.sandbox.labelOn": "已开启",
+  "c.sandbox.labelOff": "未开启",
+  "c.sandbox.state": "  状态：{label}",
+  "c.sandbox.impl": "  实现：macOS 系统沙箱（{provider}）",
+  "c.sandbox.sourceEnv": "  来源：环境变量 VUAGENT_SANDBOX_PROVIDER",
+  "c.sandbox.sourceDefault": "  来源：默认设置（可在 设置 → 安全 → Bash 沙箱 中修改）",
+  "c.sandbox.sourceDb": "  来源：设置页（已保存到本地库）",
+  "c.sandbox.platformUnsupported": "  ⚠ 当前平台 {platform} 不支持系统级沙箱——若开启，每次 bash 调用都会被拒绝（不会降级直跑）",
+  "c.sandbox.probeOk": "  自检：✓ 系统沙箱可用（未处于嵌套环境）",
+  "c.sandbox.probeFail": "  自检：✗ {reason}",
+  "c.sandbox.directHint": "  当前未开启沙箱：命令可访问任意文件与网络（密钥环境变量仍会剥离，危险命令仍会强制人工审批）",
+  "c.sandbox.darwinEnableHint": "  提示：开启后命令只能读写工作区，读不到 ~/.ssh 等敏感目录",
+  "c.sandbox.platformNote": "  Windows 暂无系统级沙箱支持；网络白名单只对沙箱内的命令生效",
 
   // ---------------------------------------------------------- commands/backup.ts
   "c.backup.errDbMissing": "✗ 库不存在：{path}（先 vuagent start 创建）",

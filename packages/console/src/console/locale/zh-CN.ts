@@ -474,7 +474,7 @@ export const consoleZhCN = {
   "console.settings.tabs.models.title": "模型与 API",
   "console.settings.tabs.prompt.description": "系统提示组装块与全局自定义指令",
   "console.settings.tabs.prompt.title": "提示词",
-  "console.settings.tabs.security.description": "默认权限模式与网络边界",
+  "console.settings.tabs.security.description": "权限模式、Bash 沙箱与网络边界",
   "console.settings.tabs.security.title": "安全",
   "console.settings.tabs.skills.description": "技能目录的启用与停用（下一轮对话生效）",
   "console.settings.tabs.skills.title": "技能",

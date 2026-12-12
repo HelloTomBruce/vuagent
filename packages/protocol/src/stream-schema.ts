@@ -129,6 +129,22 @@ export const UiMetricChartEventSchema = Type.Object({
   ),
 });
 
+/**
+ * 执行环境级别（M5 审计面 / sandbox-hardfloor-plan §8）：该调用实际所处的
+ * 隔离强度——direct=无 OS 沙箱（现状默认）；seatbelt=macOS 沙箱；
+ * windows-account=Windows 隐藏账户沙箱（M4 预留）。可选字段，旧服务端缺省。
+ */
+export const EnforcementSchema = Type.Optional(
+  Type.Union([
+    Type.Literal("direct"),
+    Type.Literal("seatbelt"),
+    Type.Literal("windows-account"),
+  ])
+);
+
+/** 硬底线命中标记（M5 审计面）：存在即该调用被强制挂起人工审批，任何模式不可跳过 */
+export const HardFloorMarkSchema = Type.Optional(Type.Literal("hard-floor"));
+
 export const ToolCallStartEventSchema = Type.Object({
   type: Type.Literal("tool_call_start"),
   seq: SeqField,
@@ -160,6 +176,10 @@ export const ToolCallResultEventSchema = Type.Object({
   status: Type.Union([Type.Literal("done"), Type.Literal("error")]),
   data: Type.Optional(Type.Unknown()),
   error: Type.Optional(Type.String()),
+  /** M5 审计面：执行环境级别（旧服务端缺省，前端按 direct 呈现） */
+  enforcement: EnforcementSchema,
+  /** M5 审计面：硬底线命中标记 */
+  floor: HardFloorMarkSchema,
 });
 
 export const UsageEventSchema = Type.Object({
@@ -197,6 +217,10 @@ export const SuspendedEventSchema = Type.Object({
   riskLevel: Type.Optional(
     Type.Union([Type.Literal("low"), Type.Literal("medium"), Type.Literal("high")])
   ),
+  /** M5 审计面：执行环境级别（旧服务端缺省） */
+  enforcement: EnforcementSchema,
+  /** M5 审计面：硬底线命中标记——前端据此隐藏「本会话总是允许」入口 */
+  floor: HardFloorMarkSchema,
 });
 
 export const TrajStreamEnvelopeSchema = Type.Object({

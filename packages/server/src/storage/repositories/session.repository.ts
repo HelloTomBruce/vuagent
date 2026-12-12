@@ -62,6 +62,7 @@ export class SessionRepository {
     activeModelProfileId?: string;
     permission?: string;
     systemContext?: string;
+    approvalAllowlist?: string[];
   }): Promise<SessionEntity> {
     const id = data.id || `sess-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const now = Date.now();
@@ -73,12 +74,26 @@ export class SessionRepository {
       activeModelProfileId: data.activeModelProfileId,
       permission: data.permission,
       systemContext: data.systemContext,
+      ...(data.approvalAllowlist?.length ? { approvalAllowlist: data.approvalAllowlist } : {}),
       turns: [],
       createdAt: now,
       updatedAt: now,
     };
     await this.driver.set(COLLECTION, id, entity);
     return entity;
+  }
+
+  /**
+   * 追加会话级审批白名单条目（M5 自主权阶梯）：幂等去重，返回更新后的实体。
+   * 服务端在审批路由写前已复判硬底线（evaluateHardFloor）——本方法不做安全判定，
+   * 只负责存储语义（单一职责：安全裁决归守卫/路由）。
+   */
+  async addApprovalAllowlistEntry(id: string, toolName: string): Promise<SessionEntity | null> {
+    const session = await this.get(id);
+    if (!session) return null;
+    const current = session.approvalAllowlist ?? [];
+    if (current.includes(toolName)) return session;
+    return this.update(id, { approvalAllowlist: [...current, toolName] });
   }
 
   /** 主文档是否仍是旧格式：无 turnsSplit 标记且内联非空 turns（C2：标记在则恒 false） */

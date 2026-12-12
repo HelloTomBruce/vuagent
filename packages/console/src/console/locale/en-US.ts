@@ -473,7 +473,7 @@ export const consoleEnUS: Record<keyof typeof consoleZhCN, string> = {
   "console.settings.tabs.models.title": "Models & API",
   "console.settings.tabs.prompt.description": "System prompt blocks and global custom instructions",
   "console.settings.tabs.prompt.title": "Prompt",
-  "console.settings.tabs.security.description": "Default permission mode and network boundaries",
+  "console.settings.tabs.security.description": "Permission mode, Bash sandbox and network boundaries",
   "console.settings.tabs.security.title": "Security",
   "console.settings.tabs.skills.description": "Enable or disable skills (takes effect on the next turn)",
   "console.settings.tabs.skills.title": "Skills",

@@ -70,6 +70,8 @@ describe("resolveSuspensionMaterialization 策略表", () => {
           timeoutMs: TIMEOUT,
           expiresAt: NOW + TIMEOUT,
           originalArgs: { command: "kubectl apply" },
+          // 审批闸兜底标记（评审 O1）：前端据此才给「本会话总是允许」入口
+          suspensionGate: true,
         });
       }
     }

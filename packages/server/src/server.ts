@@ -152,6 +152,8 @@ import { createContextMaterialBuilder } from "./core/context-material.js";
 import { resolveLatestSnapshot } from "./core/context-snapshot.js";
 import { ActionHub } from "./core/action-hub.js";
 import { AgentLoop } from "./core/agent-loop.js";
+// M5 自主权阶梯：审批路由写会话白名单前复判硬底线（服务端纵深防御）
+import { evaluateHardFloor } from "./core/tool-guards.js";
 import {
   ContextCompactor,
   sanitizeMessagesForCheckpoint,
@@ -164,6 +166,8 @@ import type { IModelDriver } from "./adapters/model-driver.js";
 import { OpenAICompatibleDriver } from "./adapters/openai-driver.js";
 import { FsEditTool, FsReadTool, FsWriteTool } from "./tools/system/fs-tools.js";
 import { BashRunTool, createBashRunTool } from "./tools/system/bash-tool.js";
+import { SeatbeltSandboxProvider } from "./core/sandbox/seatbelt-provider.js";
+import { EgressProxy } from "./core/sandbox/egress-proxy.js";
 import { GlobTool, GrepTool } from "./tools/system/search-tools.js";
 import { FinishTaskTool } from "./tools/system/finish-task-tool.js";
 import {
@@ -299,6 +303,14 @@ export interface ServerOptions {
    * Redis 形态（多副本共享/重启可还原）留作后续任务尾巴——实现同一契约即可替换。
    */
   secretStore?: SecretStore;
+  /**
+   * 沙箱 provider 注入（M2 / sandbox-hardfloor-plan §2，对齐 SecretStore 先例）：
+   * 宿主显式注入时优先于配置中心 security.sandboxProvider（服务器级配置，
+   * 工作区/会话不可覆盖——防被 clone 的仓库自降围栏）。缺省按配置中心解析：
+   * seatbelt（仅 darwin）→ SeatbeltSandboxProvider，direct → 不包装（零回归）。
+   * 墙立不起来 = 沙箱拒绝该次调用（多行诊断），绝不降级 direct 直跑。
+   */
+  sandboxProvider?: import("./core/sandbox/types.js").SandboxProvider;
 }
 
 export const defaultSceneComponents: UIComponentDefinition[] = [
@@ -599,12 +611,62 @@ export function createHarnessServer(options: ServerOptions = {}) {
     }
     registerBuiltIn(t);
   }
+  // M2 沙箱（sandbox-hardfloor-plan §2/§5.4）：resolveSandbox 闭包按配置中心逐次解析
+  // provider 与策略（workspace 根 + 额外只读路径 + 网络档位），运行中改档即次生效；
+  // 联动校验（§9 不变式 4）：sandboxProvider ≠ direct 时 bashEnvPolicy=inherit 强制降
+  // safe——否则密钥被显式传进墙内，与沙箱语义矛盾。
+  const seatbeltProvider = new SeatbeltSandboxProvider();
+  // M3 出口代理（sandbox-hardfloor-plan §6）：服务进程内单例；被拒主机走 eventSink
+  // 运维日志（可 grep 的 EGRESS_DENIED 码）——诊断同时经 403 响应体喂回模型 stderr
+  const egressProxy = new EgressProxy({
+    onDenied: ({ host, port }) => {
+      eventSink.emit({
+        type: "warn",
+        at: Date.now(),
+        code: "EGRESS_DENIED",
+        detail: `sandbox egress denied: ${host}:${port}（不在 sandboxNetworkHosts 白名单）`,
+      });
+    },
+  });
+  const splitCsvPaths = (raw: unknown): string[] =>
+    typeof raw === "string"
+      ? raw.split(",").map((s) => s.trim()).filter((s) => s.length > 0)
+      : [];
   registerBuiltIn(
     createBashRunTool(async () => {
       // envLock 的 env 值不经选项校验直通（config-resolver 口径），此处防御性归一：非法值 fail-closed 回落 safe
       const tools = await configResolver.resolve("tools");
+      const security = await configResolver.resolve("security");
+      // 联动校验：inherit 与沙箱互斥（强制降 safe，fail-closed 语义）。
+      // 沙箱开关在「安全」命名空间（与权限模式/网络边界同页），环境变量策略仍在「工具策略」
+      if (security?.sandboxProvider === "seatbelt" && tools?.bashEnvPolicy === "inherit") return "safe";
       const raw = tools?.bashEnvPolicy;
       return raw === "inherit" || raw === "strict" ? raw : "safe";
+    }, async (workspaceRootPath) => {
+      const security = await configResolver.resolve("security");
+      const configuredSeatbelt = security?.sandboxProvider === "seatbelt";
+      const provider = options.sandboxProvider ?? (configuredSeatbelt ? seatbeltProvider : undefined);
+      if (!provider || provider.name === "direct") return undefined;
+      const networkProfile = security?.sandboxNetworkProfile === "open" ? "open" : "allowlist";
+      // M3 出口代理（§6）：allowlist 档惰性起本地代理（随机端口），env 注入 +
+      // SBPL 端口子句都由此驱动；sandboxNetworkHosts 热更新（逐次生效，无需重启）
+      let proxyPort = 0;
+      let proxyEnabled = false;
+      if (networkProfile === "allowlist") {
+        proxyPort = await egressProxy.ensureStarted();
+        egressProxy.setAllowlist(splitCsvPaths(security?.sandboxNetworkHosts));
+        proxyEnabled = true;
+      }
+      return {
+        provider,
+        policy: {
+          writableRoots: [workspaceRootPath],
+          extraReadPaths: splitCsvPaths(security?.sandboxExtraReadPaths),
+          networkProfile,
+          proxyPort,
+          proxyEnabled,
+        },
+      };
     })
   );
   registerBuiltIn(GlobTool);
@@ -1814,6 +1876,40 @@ export function createHarnessServer(options: ServerOptions = {}) {
     // TASK-005：命中挂起索引时按 sessionId 直达目标会话，免除全库 O(N) 扫描
     const indexedSessionId = actionHub.getSessionIdForAction(actionId);
     const ok = actionHub.resolveAction(actionId, response);
+
+    // M5 自主权阶梯（sandbox-hardfloor-plan §8）：用户选「本会话总是允许」（scope=session）
+    // 时写会话级 allowlist——只对工具审批闸生效，且**服务端复判硬底线**：
+    // 即使客户端伪造 scope=session，危险命令也不会进白名单（纵深防御，UI 不给入口
+    // 是第二道防线而非唯一防线）。写入失败不影响本次决策送达（fail-open 于存储）。
+    if (
+      ok &&
+      response.approved &&
+      envelope.kind === "submit" &&
+      envelope.values.scope === "session" &&
+      suspendedInfo?.toolName &&
+      suspendedInfo.sessionId
+    ) {
+      const floorHit = evaluateHardFloor(suspendedInfo.toolName, suspendedInfo.args ?? {});
+      // 只对「执行类工具」生效：声明了 interaction 的 UI 契约工具（ui_approval_card /
+      // ui_form …）的挂起是展示/收集语义，写白名单无意义——也防模型用伪造的 toolName
+      // 把自己的卡片塞进白名单（评审 O1）
+      const gatedTool = toolRegistry.get(suspendedInfo.toolName);
+      const allowlistable = gatedTool !== undefined && gatedTool.interaction === undefined;
+      if (!floorHit && allowlistable) {
+        await sessionRepo
+          .addApprovalAllowlistEntry(suspendedInfo.sessionId, suspendedInfo.toolName)
+          .catch(() => {});
+      } else {
+        eventSink.emit({
+          type: "warn",
+          at: Date.now(),
+          code: "ALLOWLIST_REJECTED",
+          detail: floorHit
+            ? `拒绝将硬底线工具加入会话白名单：${suspendedInfo.toolName}（${floorHit.reason}）`
+            : `拒绝将非执行类工具加入会话白名单：${suspendedInfo.toolName}`,
+        });
+      }
+    }
 
     // TASK-091：送达路径同步落账决策（Redis 形态，24h TTL）——幂等契约化
     // （设计文档 §3「幂等键 = actionId」）覆盖送达场景：重复同体 POST 返回已落账决策
@@ -3154,6 +3250,8 @@ export function createHarnessServer(options: ServerOptions = {}) {
      *  关停路径 fail-open——单个 server 关闭失败不阻断其余。 */
     close: async () => {
       await agentLoop.flushInFlightPersistence();
+      // M3 出口代理：本地监听句柄随停机回收（懒启动，未启用时为空操作）
+      await egressProxy.stop().catch(() => {});
       terminalHub.killAll(); // node-pty 子进程树随停机回收（fail-open）
       if (mcpHost) await mcpHost.shutdown().catch(() => {});
       const closable = driver as unknown as { close?: () => void };

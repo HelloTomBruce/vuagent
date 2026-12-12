@@ -142,6 +142,21 @@ export function setupDefaultAgentRegistry(): void {
         shortcuts: asBoolean(args.shortcuts) ?? (ctx.status === "executing" && !expired),
         // 绑定事件到 onSubmitAction 回调（产出信封；ctx.status 自查保留为双保险，
         // 第一道防线是 VaAgentRenderer 渲染层守卫：非 executing 态只透传 no-op）
+        // M5 自主权阶梯：本会话总是允许——同一 approved 语义 + scope=session，
+        // 服务端写会话级 allowlist；硬底线卡不渲染此按钮（floor 标记透传自事件）
+        onApproveSession: () => {
+          if (ctx.onSubmitAction && ctx.status === "executing") {
+            ctx.onSubmitAction({
+              kind: "submit",
+              values: { approved: true, scope: "session" },
+              meta: { editedFields: [] },
+            });
+          }
+        },
+        // 仅「审批闸兜底挂起」（suspensionGate，由物化策略表写入）且非硬底线时提供
+        // 第三按钮——模型自声明的 ui_approval_card 拿不到该标记，避免被模型 args 操纵
+        // （评审 O1；服务端写入侧还有一道 interaction 闸门，双保险）
+        allowSessionApprove: args.suspensionGate === true && args.floor !== "hard-floor",
         onApprove: () => {
           if (ctx.onSubmitAction && ctx.status === "executing") {
             ctx.onSubmitAction({

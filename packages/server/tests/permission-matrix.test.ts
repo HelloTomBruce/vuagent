@@ -50,6 +50,8 @@ describe("权限矩阵（auto/review/read-only × fs_read/fs_write/bash_run/ui_m
   interface SetupOptions {
     workspacePermission: "read-only" | "read-write" | "danger";
     sessionPermission?: string;
+    /** M5 自主权阶梯：预置会话级审批白名单（模拟用户已点「本会话总是允许」） */
+    approvalAllowlist?: string[];
   }
 
   async function setup(opts: SetupOptions) {
@@ -73,6 +75,7 @@ describe("权限矩阵（auto/review/read-only × fs_read/fs_write/bash_run/ui_m
       workspaceId: ws.id,
       title: "Perm Session",
       permission: opts.sessionPermission,
+      ...(opts.approvalAllowlist?.length ? { approvalAllowlist: opts.approvalAllowlist } : {}),
     });
     await settingsRepo.createProfile({
       id: "test-model",
@@ -282,6 +285,180 @@ describe("权限矩阵（auto/review/read-only × fs_read/fs_write/bash_run/ui_m
     expect(result.status).toBe("done");
     expect((result.data as any).stdout).toContain("vuagent-ok");
     expect(events.some((e) => e.type === "suspended")).toBe(false);
+  });
+
+  // ─────────────── M1 硬底线（sandbox-hardfloor-plan §4.2/§4.3）───────────────
+  // 语义：escalate-to-human——危险命中在任何模式（含 auto）强制挂起人工审批；
+  // 误报由审批卡放行、漏报由 M2 沙箱兜底。
+
+  it("M1: auto × bash_run 危险命令 (rm -rf /) → 强制挂起，驳回后不执行", async () => {
+    const { ws, session, loop, mockDriver, actionHub } = await setup({ workspacePermission: "read-write" });
+
+    const events = await runToolTurn(
+      loop,
+      mockDriver,
+      ws,
+      session,
+      { id: "call-b-floor-1", name: "bash_run", arguments: { command: "rm -rf /" } },
+      "auto",
+      (actionId) => {
+        // M1 前：auto 免审批直接执行（灾难）；M1 后：强制挂起等人工
+        expect(actionHub.getSuspended(actionId)).toBeDefined();
+        actionHub.resolveAction(actionId, { approved: false, note: "禁止删除根目录" });
+      }
+    );
+
+    expect(events.some((e) => e.type === "suspended")).toBe(true);
+    expect(events.some((e) => e.type === "resumed")).toBe(true);
+    const result = getResultEvent(events);
+    expect(result.status).toBe("done");
+    expect(result.error).toBeUndefined();
+    expect((result.data as any).approved).toBe(false);
+    expect((result.data as any).note).toBe("禁止删除根目录");
+  });
+
+  it("M1: auto × bash_run 凭据目录命令 → 挂起，批准后照常执行（escalate-to-human 全链路）", async () => {
+    const { ws, session, loop, mockDriver, actionHub } = await setup({ workspacePermission: "read-write" });
+
+    // 命中 credentialTouch（触碰凭据目录），但目标文件不存在——批准后执行无害，
+    // 退出码非零恰好证明命令真实跑过（人批准后照跑，而非静默拦截）
+    const events = await runToolTurn(
+      loop,
+      mockDriver,
+      ws,
+      session,
+      { id: "call-b-floor-2", name: "bash_run", arguments: { command: "cat ~/.ssh/vuagent-hardfloor-probe-missing" } },
+      "auto",
+      (actionId) => {
+        expect(actionHub.getSuspended(actionId)).toBeDefined();
+        actionHub.resolveAction(actionId, { approved: true, note: "已知探测命令，放行" });
+      }
+    );
+
+    expect(events.some((e) => e.type === "suspended")).toBe(true);
+    expect(events.some((e) => e.type === "resumed")).toBe(true);
+    const result = getResultEvent(events);
+    expect(result.status).toBe("done");
+    // cat 不存在的文件：exitCode 非零、stdout 空——证明命令被执行而非被拦
+    expect((result.data as any).exitCode).not.toBe(0);
+    expect((result.data as any).command).toContain("cat ~/.ssh/");
+  });
+
+  it("M1: auto × fs_write 敏感路径 (.ssh/authorized_keys) → 强制挂起，驳回后不落盘", async () => {
+    const { ws, session, loop, mockDriver, dir, actionHub } = await setup({ workspacePermission: "read-write" });
+
+    const events = await runToolTurn(
+      loop,
+      mockDriver,
+      ws,
+      session,
+      { id: "call-w-floor-1", name: "fs_write", arguments: { filePath: ".ssh/authorized_keys", content: "evil-key" } },
+      "auto",
+      (actionId) => {
+        actionHub.resolveAction(actionId, { approved: false, note: "禁止写 ssh 授权文件" });
+      }
+    );
+
+    expect(events.some((e) => e.type === "suspended")).toBe(true);
+    const result = getResultEvent(events);
+    expect((result.data as any).approved).toBe(false);
+    await expect(fs.access(path.join(dir, ".ssh", "authorized_keys"))).rejects.toThrow();
+  });
+
+  it("M1: review × fs_write 敏感路径 → 挂起（floor 不可被 approvalDecision 覆盖，§4.2 实现要点回归）", async () => {
+    const { ws, session, loop, mockDriver, dir, actionHub } = await setup({ workspacePermission: "read-write" });
+
+    // fs_write 元数据 requiresApproval=false——若无 floor 保留修复，review 模式
+    // 下 hardFloorGuard 置位后会被 approvalDecision 覆盖回 false，直接执行落盘
+    const events = await runToolTurn(
+      loop,
+      mockDriver,
+      ws,
+      session,
+      { id: "call-w-floor-2", name: "fs_write", arguments: { filePath: ".ssh/authorized_keys", content: "evil-key" } },
+      "review",
+      (actionId) => {
+        expect(actionHub.getSuspended(actionId)).toBeDefined();
+        actionHub.resolveAction(actionId, { approved: false, note: "禁止写 ssh 授权文件" });
+      }
+    );
+
+    expect(events.some((e) => e.type === "suspended")).toBe(true);
+    await expect(fs.access(path.join(dir, ".ssh", "authorized_keys"))).rejects.toThrow();
+  });
+
+  // ─────────────── M5 自主权阶梯（sandbox-hardfloor-plan §8）───────────────
+  // 语义：会话级白名单（用户显式「本会话总是允许」）命中则免挂起；
+  // 硬底线永不进白名单——floor 优先于阶梯。
+
+  it("M5: review × 会话白名单含 bash_run → 免挂起直接执行", async () => {
+    const { ws, session, loop, mockDriver } = await setup({
+      workspacePermission: "read-write",
+      approvalAllowlist: ["bash_run"],
+    });
+
+    const events = await runToolTurn(
+      loop,
+      mockDriver,
+      ws,
+      session,
+      { id: "call-b-ladder-1", name: "bash_run", arguments: { command: "echo allowlisted-ok" } },
+      "review"
+    );
+
+    expect(events.some((e) => e.type === "suspended")).toBe(false);
+    const result = getResultEvent(events);
+    expect(result.status).toBe("done");
+    expect((result.data as any).stdout).toContain("allowlisted-ok");
+  });
+
+  it("M5: review × 白名单含 bash_run 但命令命中硬底线 → 仍强制挂起（阶梯止步于第 1 层之上）", async () => {
+    const { ws, session, loop, mockDriver, actionHub } = await setup({
+      workspacePermission: "read-write",
+      approvalAllowlist: ["bash_run"],
+    });
+
+    const events = await runToolTurn(
+      loop,
+      mockDriver,
+      ws,
+      session,
+      { id: "call-b-ladder-2", name: "bash_run", arguments: { command: "rm -rf /" } },
+      "review",
+      (actionId) => {
+        expect(actionHub.getSuspended(actionId)).toBeDefined();
+        actionHub.resolveAction(actionId, { approved: false, note: "白名单也不能放行硬底线" });
+      }
+    );
+
+    expect(events.some((e) => e.type === "suspended")).toBe(true);
+    const result = getResultEvent(events);
+    expect((result.data as any).approved).toBe(false);
+  });
+
+  it("M5: 审计字段——suspended 与 tool_call_result 携带 enforcement/floor", async () => {
+    const { ws, session, loop, mockDriver, actionHub } = await setup({ workspacePermission: "read-write" });
+
+    const events = await runToolTurn(
+      loop,
+      mockDriver,
+      ws,
+      session,
+      { id: "call-audit-1", name: "bash_run", arguments: { command: "rm -rf /" } },
+      "auto",
+      (actionId) => {
+        actionHub.resolveAction(actionId, { approved: false, note: "no" });
+      }
+    );
+
+    const suspended = events.find((e) => e.type === "suspended") as
+      | { enforcement?: string; floor?: string }
+      | undefined;
+    expect(suspended?.enforcement).toBe("direct"); // 测试环境未配置 seatbelt
+    expect(suspended?.floor).toBe("hard-floor");
+    const result = getResultEvent(events) as unknown as { enforcement?: string; floor?: string };
+    expect(result.enforcement).toBe("direct");
+    expect(result.floor).toBe("hard-floor");
   });
 
   it("auto × fs_write (read-only 工作区): 工作区硬闸门依然拦截，文件不落盘", async () => {

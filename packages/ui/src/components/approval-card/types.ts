@@ -40,9 +40,19 @@ export interface ApprovalCardProps {
   collapsible?: boolean;
   /** 默认是否折叠，不传时若已决策默认折叠，未决策默认展开 */
   defaultCollapsed?: boolean;
+  /**
+   * 是否提供「本会话总是允许」第三按钮（M5 自主权阶梯）：
+   * 仅在宿主确认该挂起来自工具审批闸、且**非硬底线**时开启——
+   * 硬底线命中恒不提供此入口（服务端也会拒绝写入 allowlist，纵深防御）。
+   */
+  allowSessionApprove?: boolean;
+  /** 「本会话总是允许」按钮文案；缺省走 locale */
+  sessionApproveLabel?: string;
 }
 
 export interface ApprovalCardEvents {
   approve: [];
   deny: [reason?: DenyReason];
+  /** 本会话总是允许（M5 阶梯）：批准本次并写会话级 allowlist */
+  approveSession: [];
 }

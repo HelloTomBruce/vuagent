@@ -160,6 +160,10 @@ export type HarnessStreamEvent =
       status: "done" | "error";
       data?: unknown;
       error?: string;
+      /** M5 审计面：执行环境级别（旧服务端缺省 = direct） */
+      enforcement?: "direct" | "seatbelt" | "windows-account";
+      /** M5 审计面：硬底线命中标记 */
+      floor?: "hard-floor";
     }
   | {
       type: "usage";
@@ -182,6 +186,10 @@ export type HarnessStreamEvent =
       timeoutMs: number;
       /** 被挂起工具声明的风险级别（透传 HarnessTool.riskLevel；缺省 = 老 server，前端保守回退 high） */
       riskLevel?: "low" | "medium" | "high";
+      /** M5 审计面：执行环境级别（旧服务端缺省 = direct） */
+      enforcement?: "direct" | "seatbelt" | "windows-account";
+      /** M5 审计面：硬底线命中标记（存在即隐藏「本会话总是允许」入口） */
+      floor?: "hard-floor";
     }
   | {
       type: "traj";

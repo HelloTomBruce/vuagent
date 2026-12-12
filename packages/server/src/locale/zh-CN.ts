@@ -141,6 +141,14 @@ export const serverZhCN = {
   "s.toolGuards.disabledGlobal": "工具 [{name}] 已被禁用（设置 → 工具 页可重新启用）",
   "s.toolGuards.workspaceReadOnly": "[工作区权限限制] 当前工作区权限为只读 (read-only)，已拦截写操作工具 [{name}]",
   "s.toolGuards.readOnlyMode": "[只读模式限制] 当前权限模式为只读 (read-only)，已拦截写操作工具 [{name}]",
+  // M1 硬底线（sandbox-hardfloor-plan §4.1）：审批卡人话标题，键后缀 = DangerousCategory
+  "s.toolGuards.hardFloor.recursiveDelete": "[硬底线] 危险命令：递归删除大盘/家目录（{detail}）——已强制挂起等待人工审批，任何权限模式（含自动）均不可跳过",
+  "s.toolGuards.hardFloor.pipeRemoteExec": "[硬底线] 危险命令：管道执行远程脚本（{detail}）——已强制挂起等待人工审批，任何权限模式（含自动）均不可跳过",
+  "s.toolGuards.hardFloor.diskDestructive": "[硬底线] 危险命令：磁盘/引导破坏（{detail}）——已强制挂起等待人工审批，任何权限模式（含自动）均不可跳过",
+  "s.toolGuards.hardFloor.privilegeAccount": "[硬底线] 危险命令：权限/账户破坏（{detail}）——已强制挂起等待人工审批，任何权限模式（含自动）均不可跳过",
+  "s.toolGuards.hardFloor.securitySoftware": "[硬底线] 危险命令：关闭安全软件（{detail}）——已强制挂起等待人工审批，任何权限模式（含自动）均不可跳过",
+  "s.toolGuards.hardFloor.credentialTouch": "[硬底线] 危险命令：触碰凭据目录（{detail}）——已强制挂起等待人工审批，任何权限模式（含自动）均不可跳过",
+  "s.toolGuards.hardFloor.sensitivePath": "[硬底线] 敏感路径写入（{detail}）——已强制挂起等待人工审批，任何权限模式（含自动）均不可跳过",
 
   // ---------- agent-loop.ts（SSE 轨迹卡标题） ----------
   "s.agentLoop.userInputTitle": "用户输入",
@@ -232,7 +240,7 @@ export const serverZhCN = {
   "s.config.execution.promptCaching.opt.auto": "auto（自动断点）",
   "s.config.execution.promptCaching.opt.off": "off（不注入）",
   "s.config.security.__title": "安全",
-  "s.config.security.__desc": "默认权限模式与网络边界；环境变量锁定项不可在此修改",
+  "s.config.security.__desc": "默认权限模式、Bash 沙箱与网络边界；环境变量锁定项不可在此修改",
   "s.config.security.defaultPermissionMode.title": "默认权限模式",
   "s.config.security.defaultPermissionMode.desc": "新建会话的缺省权限模式（会话内可再单独调整）",
   "s.config.security.defaultPermissionMode.opt.review": "严格审批 (Review)",
@@ -251,6 +259,23 @@ export const serverZhCN = {
   "s.config.tools.bashEnvPolicy.opt.safe": "safe（安全白名单）",
   "s.config.tools.bashEnvPolicy.opt.strict": "strict（最小集）",
   "s.config.tools.bashEnvPolicy.opt.inherit": "inherit（完整继承，慎用）",
+  // 沙箱配置项（sandbox-hardfloor-plan §5.4）：文案面向使用者，不出现里程碑编号/内部术语
+  "s.config.security.sandboxProvider.title": "Bash 沙箱",
+  "s.config.security.sandboxProvider.desc":
+    "用系统沙箱隔离 bash 命令（目前仅 macOS 支持）：命令只能读写工作区，读不到 ~/.ssh 等敏感目录，网络按「沙箱网络访问」放行。沙箱建不起来时命令会被拒绝，不会降级直跑。开启后「Bash 环境变量策略」的 inherit 会被强制改为 safe。",
+  "s.config.security.sandboxProvider.opt.direct": "关闭（直接执行）",
+  "s.config.security.sandboxProvider.opt.seatbelt": "开启（macOS 系统沙箱）",
+  "s.config.security.sandboxNetworkProfile.title": "沙箱网络访问",
+  "s.config.security.sandboxNetworkProfile.desc":
+    "沙箱内命令能否访问网络：受限=只能访问白名单里的地址，其余一律不通（默认）；放开=网络全通，但文件限制仍然生效。",
+  "s.config.security.sandboxNetworkProfile.opt.allowlist": "受限（只放行白名单）",
+  "s.config.security.sandboxNetworkProfile.opt.open": "放开（网络全通）",
+  "s.config.security.sandboxNetworkHosts.title": "沙箱网络白名单",
+  "s.config.security.sandboxNetworkHosts.desc":
+    "逗号分隔的 host:port（如 registry.npmjs.org:443）；留空表示完全断网。修改后下一次命令即生效。",
+  "s.config.security.sandboxExtraReadPaths.title": "沙箱额外可读目录",
+  "s.config.security.sandboxExtraReadPaths.desc":
+    "逗号分隔的绝对路径（如 ~/.nvm、~/.cargo）：沙箱内可读不可写，用于让 node、git 等工具链正常工作。修改后下一次命令即生效。",
   "s.config.tools.deferredLoadingMode.title": "工具延迟加载模式",
   "s.config.tools.deferredLoadingMode.desc": "减少大量低频 UI/MCP 工具的 Schema Token 占用：off=关闭（默认，全量直接注入）；auto=可见工具超过阈值时按需经 tool_search 激活；always=始终对可延迟工具启用按需加载",
   "s.config.tools.deferredLoadingMode.opt.off": "off（关闭，全量注入）",

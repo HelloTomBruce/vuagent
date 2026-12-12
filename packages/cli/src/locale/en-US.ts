@@ -18,6 +18,9 @@ Usage:
                              Health-check the data directory: DB integrity/size, WAL
                              threshold, largest turn rows and top sessions (W2 metrics),
                              lock, port, credentials, console assets
+  vuagent sandbox status [--json]
+                             Sandbox availability check: enabled or not, platform
+                             support, system sandbox self-check result
   vuagent backup [--out <path>] [--json]
                              Safe snapshot via VACUUM INTO (safe during writes) → exports/,
                              with self-verified integrity
@@ -120,7 +123,31 @@ Environment:
   "c.doctor.mcpParseFailed": "Failed to parse mcp.json: {message}",
   "c.doctor.mcpParseHint": "Fix the JSON syntax or move the file away for now (the server skips MCP init)",
   "c.doctor.reportHasError": "\n✗ Some checks failed (error)",
+  // ⑪ sandbox check (M2 / sandbox-hardfloor-plan §5.3)
+  "c.doctor.sandboxNonDarwin": "Non-macOS ({platform}) — no system-level sandbox available; dangerous commands still require human approval and secret env vars are still stripped",
+  "c.doctor.sandboxSeatbeltEnabled": "Sandbox enabled, self-check passed (available, not nested)",
+  "c.doctor.sandboxSeatbeltAvailable": "System sandbox available (currently off; self-check passed)",
+  "c.doctor.sandboxEnableHint": "Enable it: Settings → Tools → Bash sandbox",
+  "c.doctor.sandboxProbeFailed": "Sandbox enabled but self-check failed: {reason} (every bash call will be refused rather than run unsandboxed)",
+  "c.doctor.sandboxProbeDegraded": "System sandbox self-check failed (unavailable or nested environment); unaffected while the sandbox is off",
   "c.doctor.reportNoError": "\n✓ No error items (warnings are advisory)",
+
+  // ---------------------------------------------------------- commands/sandbox-status.ts
+  // Sandbox status (sandbox-hardfloor-plan §5.4): user-facing wording, no milestone codes
+  "c.sandbox.title": "Bash sandbox status",
+  "c.sandbox.labelOn": "on",
+  "c.sandbox.labelOff": "off",
+  "c.sandbox.state": "  State: {label}",
+  "c.sandbox.impl": "  Mechanism: macOS system sandbox ({provider})",
+  "c.sandbox.sourceEnv": "  Source: environment variable VUAGENT_SANDBOX_PROVIDER",
+  "c.sandbox.sourceDefault": "  Source: default setting (change under Settings → Security → Bash sandbox)",
+  "c.sandbox.sourceDb": "  Source: Settings page (saved in the local database)",
+  "c.sandbox.platformUnsupported": "  ⚠ The system sandbox is unsupported on {platform} — if enabled, every bash call will be refused (never run unsandboxed)",
+  "c.sandbox.probeOk": "  Self-check: ✓ system sandbox available (not nested)",
+  "c.sandbox.probeFail": "  Self-check: ✗ {reason}",
+  "c.sandbox.directHint": "  Sandbox is off: commands can reach any file and network (secret env vars are still stripped and dangerous commands still require human approval)",
+  "c.sandbox.darwinEnableHint": "  Tip: once enabled, commands can only read/write the workspace and cannot reach sensitive directories such as ~/.ssh",
+  "c.sandbox.platformNote": "  No system-level sandbox on Windows yet; the network allowlist only applies to commands inside the sandbox",
 
   // ---------------------------------------------------------- commands/backup.ts
   "c.backup.errDbMissing": "✗ DB not found: {path} (run vuagent start first)",

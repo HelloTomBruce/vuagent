@@ -249,6 +249,14 @@ export interface SessionEntity {
   activeModelProfileId?: string;
   /** 本会话生效的权限模式（review | auto | readonly），随会话持久化 */
   permission?: string;
+  /**
+   * 会话级审批白名单（M5 自主权阶梯 / sandbox-hardfloor-plan §8）：
+   * 用户在审批卡上显式选择「本会话总是允许此工具」的工具名集合。
+   * 会话结束即失效（随会话行存续）；**硬底线永不进此表**——服务端写前复判
+   * （evaluateHardFloor），守卫链亦以 floor 优先于白名单。
+   * 可选字段，旧数据无此字段即空表，零迁移。
+   */
+  approvalAllowlist?: string[];
   /** 已置顶（前端会话列表排序用，随会话持久化） */
   pinned?: boolean;
   systemContext?: string;

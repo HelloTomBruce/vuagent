@@ -2,6 +2,11 @@ import { exec } from "node:child_process";
 import { promisify } from "node:util";
 import type { HarnessTool } from "../../core/types.js";
 import { BashRunParamsSchema } from "@vuagent/protocol";
+import {
+  SandboxRefusedError,
+  type SandboxPolicy,
+  type SandboxProvider,
+} from "../../core/sandbox/types.js";
 
 const execAsync = promisify(exec);
 
@@ -118,15 +123,29 @@ export interface BashRunResult {
   exitCode: number;
   /** 超时被杀时为 true，stdout/stderr 为已产生的部分输出 */
   timedOut?: boolean;
+  /** M2：沙箱拒绝（墙立不起来/墙内自检不过）——stderr 为多行诊断，绝不降级直跑 */
+  sandboxRefused?: boolean;
+}
+
+/** 沙箱会话解析结果（provider + 逐次组装的策略；baseEnv 由 execute 注入） */
+export interface SandboxSession {
+  provider: SandboxProvider;
+  policy: Omit<SandboxPolicy, "baseEnv">;
 }
 
 /**
- * 构造 bash_run 工具（TASK-088 工厂化）：环境策略由调用方解析——生产装配走
- * 配置中心 tools.bashEnvPolicy（env 锁定由 resolver 处理），运行中改档逐次生效；
- * 缺省回落 env 直读（VUAGENT_BASH_ENV_POLICY，非法值 safe）。
+ * 构造 bash_run 工具（TASK-088 工厂化；M2 沙箱二注入，sandbox-hardfloor-plan §2）：
+ * - 环境策略由调用方解析——生产装配走配置中心 tools.bashEnvPolicy（env 锁定由
+ *   resolver 处理），运行中改档逐次生效；缺省回落 env 直读（VUAGENT_BASH_ENV_POLICY，
+ *   非法值 safe）。
+ * - 沙箱解析（M2 第二注入，与 resolveEnvPolicy 同模式）：调用方按配置中心
+ *   security.sandboxProvider 逐次解析 provider 与策略；返回 undefined = direct
+ *   （现状裸 exec + env 净化，零回归）。墙立不起来时 wrap 抛 SandboxRefusedError，
+ *   execute 返回结构化拒绝（sandboxRefused=true + 多行诊断 stderr）——不降级直跑。
  */
 export function createBashRunTool(
-  resolveEnvPolicy: () => BashEnvPolicy | Promise<BashEnvPolicy> = readEnvPolicyFromEnv
+  resolveEnvPolicy: () => BashEnvPolicy | Promise<BashEnvPolicy> = readEnvPolicyFromEnv,
+  resolveSandbox?: (workspaceRootPath: string) => Promise<SandboxSession | undefined>
 ): HarnessTool {
   return {
     name: "bash_run",
@@ -139,7 +158,7 @@ export function createBashRunTool(
       "- && 链语义：任一环节失败（非零退出）后，后续命令不再执行，整体退出码为失败环节的退出码——把探测命令接进 && 链之前，先想清楚它失败会静默跳过后续动作。",
       "- 默认超时 30000ms（可用 timeoutMs 调整）；超时进程被杀死，返回 timedOut:true 与已产生的部分输出。有效超时另受执行器 60s 兜底上限约束。",
       "- 无法响应交互式输入：优先非交互式用法（-y/--yes、重定向、管道喂输入），交互式命令会挂起直至超时。",
-      "- 命令在工作区根目录启动；读取/写入工作区外路径可能被沙箱策略拒绝。",
+      "- 命令在工作区根目录启动；注意：bash 命令当前不受工作区路径限制（路径限制仅作用于 fs_read/fs_write/fs_edit），越界读写不会被拦截——勿依赖此假设保护工作区外文件，涉及敏感路径（如 ~/.ssh）的命令会触发硬底线人工审批。",
       "- 子进程环境变量默认净化（safe：仅保留 PATH/HOME 等基础白名单，密钥类变量一律剥离，printenv 读不到 API key）；可在「设置 → 工具」切 strict（最小集）或 inherit（完整继承服务进程环境，密钥可被读出，慎用）。",
     ].join("\n"),
     parameters: BashRunParamsSchema, // TASK-055：契约收口至 @vuagent/protocol
@@ -153,12 +172,39 @@ export function createBashRunTool(
       const timeout = Number(ctx.args.timeoutMs) || 30_000;
       const envPolicy = await resolveEnvPolicy();
 
+      // M2 沙箱解析（sandbox-hardfloor-plan §2）：undefined = direct（现状路径，逐字节不变）；
+      // wrap 抛 SandboxRefusedError → 结构化拒绝，绝不降级 direct 直跑（§9 不变式 3）
+      let execCmd = cmd;
+      let execEnv = buildChildEnv(envPolicy);
+      let execCwd = ctx.workspace.rootPath;
       try {
-        const { stdout, stderr } = await execAsync(cmd, {
-          cwd: ctx.workspace.rootPath,
+        const session = resolveSandbox ? await resolveSandbox(ctx.workspace.rootPath) : undefined;
+        if (session) {
+          const wrapped = await session.provider.wrap(cmd, { ...session.policy, baseEnv: execEnv });
+          execCmd = wrapped.command;
+          execEnv = wrapped.env;
+          execCwd = wrapped.cwd;
+        }
+      } catch (err: unknown) {
+        const diagnosis =
+          err instanceof SandboxRefusedError
+            ? err.diagnosis
+            : String((err as Error)?.message ?? err);
+        return {
+          command: cmd,
+          stdout: "",
+          stderr: diagnosis,
+          exitCode: -1,
+          sandboxRefused: true,
+        };
+      }
+
+      try {
+        const { stdout, stderr } = await execAsync(execCmd, {
+          cwd: execCwd,
           timeout,
           maxBuffer: EXEC_MAX_BUFFER,
-          env: buildChildEnv(envPolicy),
+          env: execEnv,
         });
         return {
           command: cmd,

@@ -65,6 +65,11 @@ export interface ToolStepExecutorDeps {
   toolActivationHandle?: ToolActivationHandle;
   /** 请求语言取词器（i18n Phase 3，agent-loop 按轮透传）；缺省回退 zh-CN 默认目录 */
   t?: ServerCopyFn;
+  /**
+   * M5 审计面：解析当前执行环境级别（bash_run 用；缺省 direct）。
+   * 生产装配从配置中心 security.sandboxProvider 读取；缺省不传 = direct（零行为变化）。
+   */
+  resolveEnforcement?: () => Promise<"direct" | "seatbelt" | "windows-account">;
 }
 
 export interface ToolCallRecord {
@@ -167,6 +172,14 @@ interface CallDecision {
   executorTimeoutMs?: number;
   effectiveParsedArgs: Record<string, unknown>;
   callCard: CallCard;
+  /**
+   * 审计级别（M5 / sandbox-hardfloor-plan §8）：本调用实际所处的执行环境。
+   * bash_run 取配置中心 sandboxProvider（direct/seatbelt/windows-account），
+   * 其余工具无 OS 沙箱恒 direct。随 suspended / tool_call_result 事件与审批卡落库。
+   */
+  enforcement?: "direct" | "seatbelt" | "windows-account";
+  /** 硬底线命中标记（M5 审计面：审批卡与结果事件携带，供复盘区分「为何被强制挂起」） */
+  floor?: "hard-floor";
   /** 结果事件缓冲（traj + tool_call_result），按完成时序流出 */
   events: HarnessStreamEvent[];
   /** 结果消息（Phase C 按 call 序归位；isError→Error 文案，否则正文/JSON） */
@@ -286,6 +299,7 @@ export async function* executeToolCallStep(
     // （UI 改档即 PATCH 会话）则以最新会话档为准——正在输出的轮次对
     // 「后续工具调用」立即可感知权限变化，而非等到下一轮才生效
     let mode = effectiveMode;
+    let sessionAllowlist: Set<string> | undefined;
     try {
       const latestSession = await deps.sessionRepo.get(sessionId);
       if (latestSession) {
@@ -294,10 +308,18 @@ export async function* executeToolCallStep(
           sessionPermissionAtStart,
           latestSession.permission
         );
+        // M5 自主权阶梯：会话级白名单逐次重读（用户刚点「本会话总是允许」即对
+        // 后续工具调用生效，无需等下一轮）
+        sessionAllowlist = new Set(latestSession.approvalAllowlist ?? []);
       }
     } catch {
       // 会话读取失败时保守回落轮次起点口径，不阻断仲裁
     }
+
+    // M5 审计面：本调用的执行环境级别（bash_run 取配置中心，其余工具恒 direct）
+    const enforcement: "direct" | "seatbelt" | "windows-account" =
+      call.name === "bash_run" ? ((await deps.resolveEnforcement?.()) ?? "direct") : "direct";
+    decision.enforcement = enforcement;
 
     // 守卫链（TASK-071 自内联序列提取，行为逐字节等价）：
     // 启停仲裁 → 工作区级硬闸门 → 只读模式闸门 → 审批判定（deny-wins）→ 入参闸门 → 超时策略。
@@ -314,6 +336,7 @@ export async function* executeToolCallStep(
       validateParams: (name: string, args: unknown) =>
         deps.toolRegistry.validateParams(name, args, deps.t),
       bashTimeoutCeilingMs,
+      ...(sessionAllowlist ? { sessionAllowlist } : {}),
       t: deps.t,
     };
     const guardState = createToolGuardState();
@@ -322,23 +345,32 @@ export async function* executeToolCallStep(
     decision.isError = guardState.isError;
     decision.errorMessage = guardState.errorMessage;
     const requiresApproval = guardState.requiresApproval;
+    if (guardState.hardFloor) decision.floor = "hard-floor";
 
     // HITL 拦截机制 (仅在需要人工审批且未被只读限制时进入)
     if (requiresApproval && !decision.isError) {
-      // 登记审批卡片进入持久化记录表
-      // contentOffset：审批挂起发生时的正文长度，前端据此把审批卡重建回文本流中的真实位置
+      // M1 硬底线（sandbox-hardfloor-plan §4.2）：命中时 title 换成人话警告——
+      // 用户无需 UI 发版即可读到危险原因；data.floor 附加字段供前端未来富化
+      // （protocol 校验非严格、旧 UI 忽略未知字段，零协议改动）。
+      const floor = guardState.hardFloor;
+      const t = deps.t ?? defaultServerCopy;
       const approvalCard = {
         id: `approval-${call.id}`,
         type: "approval",
         data: {
           actionId: call.id,
           toolName: call.name,
-          title: (deps.t ?? defaultServerCopy)("s.toolStep.approvalTitle", { name: call.name }),
+          title: floor
+            ? t(`s.toolGuards.hardFloor.${floor.category}`, { detail: floor.reason })
+            : t("s.toolStep.approvalTitle", { name: call.name }),
           command: `${call.name} ${JSON.stringify(parsedArgs, null, 2)}`,
           // 工具入参快照：供前端对特定工具渲染富审批 UI（组件内决策替代 JSON 预览），
           // 缺省时回退 command 文本
           args: parsedArgs,
           risk: toolDef?.riskLevel || "high",
+          ...(floor ? { floor: "hard-floor" as const } : {}),
+          // M5 审计面：审批卡落库即记录执行环境级别（复盘区分 direct / seatbelt）
+          enforcement,
           expiresInSec: 180,
           status: "pending",
           reason: "" as string | undefined,
@@ -367,6 +399,9 @@ export async function* executeToolCallStep(
         // 工具声明的风险级别透传（前端审批卡增形据此呈现真实级别；缺省由前端保守回退 high，
         // 与上方 approvalCard.data.risk 同口径）
         riskLevel: toolDef?.riskLevel ?? "high",
+        // M5 审计面：执行环境级别 + 硬底线命中标记（protocol 非严格校验，旧 UI 忽略未知字段）
+        enforcement,
+        ...(guardState.hardFloor ? { floor: "hard-floor" as const } : {}),
       };
 
       // TASK-091：挂起窗口前强制落盘（挂起可达 approvalTimeoutMs=180s，期间崩溃须留痕）
@@ -749,6 +784,9 @@ function finalizeAndEmit(
     status: isError ? "error" : "done",
     data: executionResult,
     error: errorMessage,
+    // M5 审计面：逐调用记录执行环境级别与硬底线命中（「每个结果标注哪个模式产出」）
+    ...(decision.enforcement ? { enforcement: decision.enforcement } : {}),
+    ...(decision.floor ? { floor: decision.floor } : {}),
   });
 
   // TASK-006：收敛调用链卡片终态并派生持久化卡片

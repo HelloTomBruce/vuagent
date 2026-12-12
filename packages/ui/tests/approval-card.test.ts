@@ -26,10 +26,11 @@ afterAll(() => {
 });
 
 function setup(props: Partial<ApprovalCardProps> = {}) {
-  const events: Array<{ type: "approve" | "deny"; reason?: string }> = [];
+  const events: Array<{ type: "approve" | "deny" | "approveSession"; reason?: string }> = [];
   const api = useApprovalCard({ title: "危险操作", ...props } as ApprovalCardProps, {
     approve: () => events.push({ type: "approve" }),
     deny: (reason) => events.push({ type: "deny", reason }),
+    approveSession: () => events.push({ type: "approveSession" }),
   });
   return { api, events };
 }
@@ -179,10 +180,13 @@ describe("VaApprovalCard - 回传信封形状（TASK-090，设计文档 §3）",
   });
 
   /** 经注册中心 propAdapter 接线（组件事件 → ctx.onSubmitAction 信封） */
-  const wireAdapter = (status: "executing" | "done" = "executing") => {
+  const wireAdapter = (
+    status: "executing" | "done" = "executing",
+    args: Record<string, unknown> = { title: "t" },
+  ) => {
     const envelopes: unknown[] = [];
     const props = getAgentComponent("ui_approval_card")!.propAdapter!(
-      { title: "t" },
+      args,
       {
         toolCallId: "tc-env",
         status,
@@ -223,5 +227,66 @@ describe("VaApprovalCard - 回传信封形状（TASK-090，设计文档 §3）",
     props.onApprove();
     props.onDeny("manual");
     expect(envelopes).toEqual([]);
+  });
+
+  // ───────── M5 自主权阶梯：本会话总是允许（sandbox-hardfloor-plan §8）─────────
+
+  it("审批闸兜底挂起（suspensionGate）才提供第三按钮；模型自声明卡不提供", () => {
+    expect(
+      wireAdapter("executing", { title: "t", toolName: "bash_run", suspensionGate: true }).props
+        .allowSessionApprove,
+    ).toBe(true);
+    // 仅 toolName（模型可控）不足以开启——防模型伪造 args 操纵 UI（评审 O1）
+    expect(wireAdapter("executing", { title: "t", toolName: "bash_run" }).props.allowSessionApprove).toBe(false);
+    expect(wireAdapter().props.allowSessionApprove).toBe(false);
+  });
+
+  it("硬底线卡不提供第三按钮（floor 标记 → allowSessionApprove=false）", () => {
+    const { props } = wireAdapter("executing", {
+      title: "t",
+      toolName: "bash_run",
+      suspensionGate: true,
+      floor: "hard-floor",
+    });
+    expect(props.allowSessionApprove).toBe(false);
+  });
+
+  // ── 评审 C2 回归：作用域裁决必须只发一个事件（组件层，不经 registry 适配器）──
+  it("onApproveSession 只发 approveSession，不发 approve（否则双请求 + 报错）", () => {
+    const { api, events } = setup({ allowSessionApprove: true });
+    api.onApproveSession();
+    expect(events).toEqual([{ type: "approveSession" }]);
+    expect(api.approvedScope.value).toBe("session");
+    expect(api.result.value).toBe("approved");
+  });
+
+  it("普通批准只发 approve，approvedScope 保持 once", () => {
+    const { api, events } = setup({ allowSessionApprove: true });
+    api.onApprove();
+    expect(events).toEqual([{ type: "approve" }]);
+    expect(api.approvedScope.value).toBe("once");
+  });
+
+  it("未开启 allowSessionApprove 时 onApproveSession 不生效（硬底线卡无此入口）", () => {
+    const { api, events } = setup({ allowSessionApprove: false });
+    api.onApproveSession();
+    expect(events).toEqual([]);
+    expect(api.result.value).toBe(null);
+  });
+
+  it("onApproveSession → submit 信封携带 scope=session（服务端据此写会话白名单）", () => {
+    const { props, envelopes } = wireAdapter("executing", {
+      title: "t",
+      toolName: "bash_run",
+      suspensionGate: true,
+    });
+    props.onApproveSession();
+    expect(envelopes).toEqual([
+      {
+        kind: "submit",
+        values: { approved: true, scope: "session" },
+        meta: { editedFields: [] },
+      },
+    ]);
   });
 });

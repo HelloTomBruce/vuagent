@@ -19,7 +19,7 @@ import {
 } from "./context-compactor.js";
 import { parsePartialJson } from "./stream-orchestrator.js";
 import { TelemetryLedger, clipTrajectoryEvent } from "./telemetry.js";
-import { runSandboxDemoTurn } from "./sandbox-demo.js";
+import { runDemoTurn } from "./demo-turn.js";
 import { buildSystemPrompt } from "./system-prompt.js";
 import type { SkillRegistry } from "./skill-registry.js";
 import { parseReferenceDeclarations, resolveReferences } from "./references.js";
@@ -181,6 +181,23 @@ export class AgentLoop {
   constructor(private services: AgentLoopServices) {
     this.compactor = services.compactor ?? new ContextCompactor();
     this.ops = services.eventSink ?? createNoopSink();
+  }
+
+  /**
+   * M5 审计面（sandbox-hardfloor-plan §8）：解析当前 bash 执行环境级别。
+   * 配置中心 security.sandboxProvider 为唯一事实源（direct / seatbelt；windows-account
+   * 为 M4 预留档）；缺省/异常回落 direct（诚实标注：未开沙箱）。
+   */
+  private async resolveEnforcementLevel(): Promise<
+    "direct" | "seatbelt" | "windows-account"
+  > {
+    if (!this.services.configResolver) return "direct";
+    try {
+      const security = await this.services.configResolver.resolve("security");
+      return security?.sandboxProvider === "seatbelt" ? "seatbelt" : "direct";
+    } catch {
+      return "direct";
+    }
   }
 
   /**
@@ -745,10 +762,10 @@ export class AgentLoop {
     );
 
     if (!injectedDriver && !this.services.driverFactory && !hasApiKey) {
-      // 未配置大模型 API Key 时进入沙箱演示分支（TASK-005：演示脚本剥离至 core/sandbox-demo.ts，核心引擎保持纯净）
+      // 未配置大模型 API Key 时进入演示轮次分支（TASK-005：演示脚本剥离至 core/demo-turn.ts，核心引擎保持纯净）
       // TASK-008：携带与主流程同口径的上下文快照与占用估算，演示轮次同样落 checkpoint——
       // 历史可恢复、手动压缩在演示会话上同样可用
-      yield* runSandboxDemoTurn(
+      yield* runDemoTurn(
         {
           workspace,
           sessionId: session.id,
@@ -770,7 +787,7 @@ export class AgentLoop {
 
       // TASK-060：演示分支补 ops turn_finish 配对——ops.turnStart 对全部轮次发出，
       // 此分支此前 yield* 后直接 return 绕过主流程收尾，运维台账出现孤立 turn_start。
-      // stepCount/totalTokens 与 sandbox-demo 落库 TurnEntity 的演示脚本固定口径一致。
+      // stepCount/totalTokens 与 demo-turn 落库 TurnEntity 的演示脚本固定口径一致。
       ops.turnFinish({
         status: "done",
         stepCount: 1,
@@ -1294,6 +1311,8 @@ export class AgentLoop {
                 contextHandle,
                 toolActivationHandle,
                 t,
+                // M5 审计面：逐调用标注执行环境级别（direct / seatbelt）
+                resolveEnforcement: () => this.resolveEnforcementLevel(),
               },
               {
                 calls: restCalls,
@@ -1374,6 +1393,8 @@ export class AgentLoop {
             contextHandle,
             toolActivationHandle,
             t,
+            // M5 审计面：逐调用标注执行环境级别（direct / seatbelt）
+            resolveEnforcement: () => this.resolveEnforcementLevel(),
           },
           {
             calls: callsArray,

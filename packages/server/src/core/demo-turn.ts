@@ -1,7 +1,7 @@
 import type { HarnessStreamEvent } from "./types.js";
 import type { CheckpointEntity, TurnEntity, WorkspaceEntity } from "../storage/interfaces.js";
 
-export interface SandboxDemoContext {
+export interface DemoTurnContext {
   workspace: WorkspaceEntity;
   sessionId: string;
   prompt: string;
@@ -22,12 +22,16 @@ export interface SandboxDemoContext {
 }
 
 /**
- * 无 API Key 时的沙箱演示分支（TASK-005 从 agent-loop 核心剥离）
+ * 无 API Key 时的演示轮次分支（TASK-005 从 agent-loop 核心剥离）
  * 以固定脚本演示 plan/diff/terminal 卡片与流式节奏，引导用户配置真实模型。
  * 保持 agent-loop 的 ReAct 主流程纯净：演示内容只存在于本模块。
+ *
+ * 命名澄清（M0/sandbox-hardfloor-plan）：本模块与 M2 沙箱机制（SandboxProvider /
+ * Seatbelt）无关——历史上顶着 sandbox-demo 之名，已造成两次检索误导，故更名
+ * demo-turn 并在此注明。文中「沙箱」字样仅为演示文案的话术，非任何隔离机制。
  */
-export async function *runSandboxDemoTurn(
-  ctx: SandboxDemoContext,
+export async function *runDemoTurn(
+  ctx: DemoTurnContext,
   appendTurn: (turn: TurnEntity) => Promise<void>
 ): AsyncGenerator<HarnessStreamEvent> {
   const { workspace, prompt, messageId, turnId, startAt } = ctx;

@@ -28,6 +28,10 @@ interface ApprovalCardProps {
   collapsible?: boolean;
   /** 默认是否折叠，不传时若已决策默认折叠，未决策默认展开 */
   defaultCollapsed?: boolean;
+  /** M5 阶梯：是否提供「本会话总是允许」第三按钮（硬底线卡恒为 false） */
+  allowSessionApprove?: boolean;
+  /** 「本会话总是允许」按钮文案；缺省走 locale */
+  sessionApproveLabel?: string;
 }
 
 const props = withDefaults(defineProps<ApprovalCardProps>(), {
@@ -45,6 +49,8 @@ const props = withDefaults(defineProps<ApprovalCardProps>(), {
   reason: undefined,
   collapsible: true,
   defaultCollapsed: undefined,
+  allowSessionApprove: false,
+  sessionApproveLabel: undefined,
 });
 
 /** 默认标题（文案归组件层）：显式 title > 工具名派生 > 通用缺省 */
@@ -52,10 +58,11 @@ const displayTitle = computed(
   () => props.title ?? (props.toolName ? t("approvalCard.toolTitle", { toolName: props.toolName }) : t("approvalCard.defaultTitle")),
 );
 
-const emit = defineEmits<{ approve: []; deny: [reason?: DenyReason] }>();
+const emit = defineEmits<{ approve: []; deny: [reason?: DenyReason]; approveSession: [] }>();
 
 const {
   result,
+  approvedScope,
   denyReason,
   paused,
   percent,
@@ -65,10 +72,12 @@ const {
   toggleCollapse,
   onApprove,
   onDeny,
+  onApproveSession,
   onKeydown,
 } = useApprovalCard(props, {
   approve: () => emit("approve"),
   deny: (reason) => emit("deny", reason),
+  approveSession: () => emit("approveSession"),
 });
 
 /* ---------- a11y：alertdialog 初始聚焦 + 焦点内移时暂停倒计时 ---------- */
@@ -172,6 +181,13 @@ function onFocusOut(e: FocusEvent) {
           <!-- 待审批交互按钮组 -->
           <div v-if="!result" class="va-acd__actions">
             <button class="va-act va-acd__btn" type="button" @click.stop="onDeny">{{ props.denyLabel ?? t("approvalCard.deny") }}</button>
+            <!-- M5 自主权阶梯：本会话总是允许（硬底线卡不渲染——allowSessionApprove=false） -->
+            <button
+              v-if="props.allowSessionApprove"
+              class="va-act va-acd__btn va-acd__btn--session"
+              type="button"
+              @click.stop="onApproveSession"
+            >{{ props.sessionApproveLabel ?? t("approvalCard.approveSession") }}</button>
             <button class="va-act va-act--ink va-acd__btn" type="button" @click.stop="onApprove">{{ props.confirmLabel ?? t("approvalCard.approve") }}</button>
             <span v-if="props.shortcuts && !result" class="va-acd__kbd-hint">
               <template v-if="props.approveShortcut"><kbd>Enter</kbd> {{ t("approvalCard.approve") }} · <kbd>Esc</kbd> {{ t("approvalCard.deny") }}</template>
@@ -181,7 +197,7 @@ function onFocusOut(e: FocusEvent) {
 
           <!-- 决策后的结果状态行 (展开时补充显示细节) -->
           <div v-else class="va-acd__done" role="status">
-            <span>{{ result === "approved" ? t("approvalCard.doneApproved") : result === "cancelled" ? t("approvalCard.doneCancelled") : denyReason === "timeout" ? t("approvalCard.doneTimeout") : t("approvalCard.doneDenied") }}</span>
+            <span>{{ result === "approved" ? (approvedScope === "session" ? t("approvalCard.doneApprovedSession") : t("approvalCard.doneApproved")) : result === "cancelled" ? t("approvalCard.doneCancelled") : denyReason === "timeout" ? t("approvalCard.doneTimeout") : t("approvalCard.doneDenied") }}</span>
             <span v-if="props.detail" class="va-acd__done-detail">{{ props.detail }}</span>
           </div>
         </div>

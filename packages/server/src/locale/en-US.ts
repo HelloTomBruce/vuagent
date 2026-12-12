@@ -155,6 +155,14 @@ export const serverEnUS: Record<ServerCopyKey, string> = {
   "s.toolGuards.disabledGlobal": "Tool [{name}] is disabled (re-enable it under Settings → Tools)",
   "s.toolGuards.workspaceReadOnly": "[Workspace permission] This workspace is read-only; write tool [{name}] was blocked",
   "s.toolGuards.readOnlyMode": "[Read-only mode] Current permission mode is read-only; write tool [{name}] was blocked",
+  // M1 hard floor (sandbox-hardfloor-plan §4.1): approval-card human-readable titles; key suffix = DangerousCategory
+  "s.toolGuards.hardFloor.recursiveDelete": "[Hard floor] Dangerous command: recursive mass deletion ({detail}) — suspended for mandatory human approval; cannot be skipped in any permission mode (incl. auto)",
+  "s.toolGuards.hardFloor.pipeRemoteExec": "[Hard floor] Dangerous command: piping remote script into a shell ({detail}) — suspended for mandatory human approval; cannot be skipped in any permission mode (incl. auto)",
+  "s.toolGuards.hardFloor.diskDestructive": "[Hard floor] Dangerous command: disk/boot destruction ({detail}) — suspended for mandatory human approval; cannot be skipped in any permission mode (incl. auto)",
+  "s.toolGuards.hardFloor.privilegeAccount": "[Hard floor] Dangerous command: permission/account destruction ({detail}) — suspended for mandatory human approval; cannot be skipped in any permission mode (incl. auto)",
+  "s.toolGuards.hardFloor.securitySoftware": "[Hard floor] Dangerous command: disabling security software ({detail}) — suspended for mandatory human approval; cannot be skipped in any permission mode (incl. auto)",
+  "s.toolGuards.hardFloor.credentialTouch": "[Hard floor] Dangerous command: touching credential directories ({detail}) — suspended for mandatory human approval; cannot be skipped in any permission mode (incl. auto)",
+  "s.toolGuards.hardFloor.sensitivePath": "[Hard floor] Sensitive path write ({detail}) — suspended for mandatory human approval; cannot be skipped in any permission mode (incl. auto)",
 
   // ---------- agent-loop.ts (SSE trajectory card titles) ----------
   "s.agentLoop.userInputTitle": "User input",
@@ -249,7 +257,7 @@ export const serverEnUS: Record<ServerCopyKey, string> = {
   "s.config.execution.promptCaching.opt.auto": "auto (automatic breakpoints)",
   "s.config.execution.promptCaching.opt.off": "off (no injection)",
   "s.config.security.__title": "Security",
-  "s.config.security.__desc": "Default permission mode and network boundaries; entries locked by environment variables cannot be changed here",
+  "s.config.security.__desc": "Default permission mode, Bash sandbox and network boundaries; entries locked by environment variables cannot be changed here",
   "s.config.security.defaultPermissionMode.title": "Default permission mode",
   "s.config.security.defaultPermissionMode.desc": "Default permission mode for new sessions (can still be adjusted per session)",
   "s.config.security.defaultPermissionMode.opt.review": "Strict approval (Review)",
@@ -268,6 +276,23 @@ export const serverEnUS: Record<ServerCopyKey, string> = {
   "s.config.tools.bashEnvPolicy.opt.safe": "safe (allowlist)",
   "s.config.tools.bashEnvPolicy.opt.strict": "strict (minimal set)",
   "s.config.tools.bashEnvPolicy.opt.inherit": "inherit (full inheritance; use with caution)",
+  // Sandbox config fields (sandbox-hardfloor-plan §5.4): user-facing copy, no milestone codes or internal jargon
+  "s.config.security.sandboxProvider.title": "Bash sandbox",
+  "s.config.security.sandboxProvider.desc":
+    "Isolate bash commands with the OS sandbox (macOS only for now): commands can only read/write the workspace, cannot reach sensitive directories such as ~/.ssh, and network access follows \"Sandbox network access\". If the sandbox cannot be established the command is refused rather than run unsandboxed. Enabling this forces \"Bash environment variable policy\" from inherit down to safe.",
+  "s.config.security.sandboxProvider.opt.direct": "Off (run directly)",
+  "s.config.security.sandboxProvider.opt.seatbelt": "On (macOS sandbox)",
+  "s.config.security.sandboxNetworkProfile.title": "Sandbox network access",
+  "s.config.security.sandboxNetworkProfile.desc":
+    "Whether commands inside the sandbox can reach the network: Restricted = only the allowlisted addresses are reachable, everything else is blocked (default); Open = full network, while the file restrictions still apply.",
+  "s.config.security.sandboxNetworkProfile.opt.allowlist": "Restricted (allowlist only)",
+  "s.config.security.sandboxNetworkProfile.opt.open": "Open (full network)",
+  "s.config.security.sandboxNetworkHosts.title": "Sandbox network allowlist",
+  "s.config.security.sandboxNetworkHosts.desc":
+    "Comma-separated host:port entries (e.g. registry.npmjs.org:443); empty means no network at all. Takes effect on the next command.",
+  "s.config.security.sandboxExtraReadPaths.title": "Sandbox extra readable directories",
+  "s.config.security.sandboxExtraReadPaths.desc":
+    "Comma-separated absolute paths (e.g. ~/.nvm, ~/.cargo): readable but not writable inside the sandbox, so toolchains like node and git keep working. Takes effect on the next command.",
   "s.config.tools.deferredLoadingMode.title": "Tool deferred loading mode",
   "s.config.tools.deferredLoadingMode.desc": "Reduces schema token usage from a large set of rarely used UI/MCP tools: off = disabled (default; all schemas injected directly); auto = tools activate on demand via tool_search once visible tools exceed the threshold; always = on-demand loading is always enabled for deferrable tools",
   "s.config.tools.deferredLoadingMode.opt.off": "off (disabled, inject all)",

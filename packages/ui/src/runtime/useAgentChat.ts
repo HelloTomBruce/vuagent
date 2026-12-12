@@ -312,6 +312,10 @@ export function useAgentChat(options: UseAgentChatOptions = {}) {
       args: event.args as Record<string, unknown> | undefined,
       timeoutMs: event.timeoutMs,
       riskLevel: event.riskLevel,
+      // M5 审计面：硬底线命中标记透传到卡 args——registry propAdapter 据此隐藏
+      // 「本会话总是允许」入口（硬底线永不进 allowlist）
+      floor: event.floor,
+      enforcement: event.enforcement,
       now: Date.now(),
       lookupInteractionLevel: (name) => getAgentComponent(name)?.interaction?.level,
     });
