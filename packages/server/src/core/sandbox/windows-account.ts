@@ -201,6 +201,15 @@ export function renderProvisioningScript(input: WindowsProvisioningInput): strin
     `New-Item -ItemType Directory -Path (Split-Path -Parent $credFile) -Force | Out-Null`,
     `$enc = [Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::Unicode.GetBytes($pw), $null, [Security.Cryptography.DataProtectionScope]::CurrentUser)`,
     `Set-Content -LiteralPath $credFile -Encoding ascii -NoNewline -Value ([Convert]::ToBase64String($enc))`,
+    `# 预热：新账户首次登录要创建 user profile（hosted/慢盘上可超 60s）——`,
+    `# 立即以新账户跑一次空命令把 profile 建好（此处不受墙体验证 120s 时限约束），`,
+    `# 否则首个 bash 的墙体验证会因 profile 创建超时而拒绝（CI 实证：main fixture`,
+    `# 首次 wrap 超时、后续 fixture 因 profile 已建而正常——典型的首次登录冷启动）。`,
+    `$secureWarm = New-Object System.Security.SecureString`,
+    `$pw.ToCharArray() | ForEach-Object { $secureWarm.AppendChar($_) }`,
+    `$secureWarm.MakeReadOnly()`,
+    `$warm = New-Object System.Management.Automation.PSCredential($acct, $secureWarm)`,
+    `try { Start-Process -FilePath 'cmd.exe' -ArgumentList '/d','/c','exit 0' -Credential $warm -Wait | Out-Null } catch { }`,
     `Write-Output 'PROVISION_OK'`,
     ``,
   ].join("\n");
@@ -471,7 +480,10 @@ export class WindowsAccountSandboxProvider implements SandboxProvider {
   readonly name = "windows-account" as const;
   private probeCache?: SandboxProbeResult;
   /** 墙体验证结果按 policy 哈希缓存（对齐 seatbelt §5.2） */
-  private wallCache = new Map<string, { ok: true } | { ok: false; diagnosis: string }>();
+  private wallCache = new Map<
+    string,
+    { ok: true } | { ok: false; diagnosis: string; retryable?: boolean }
+  >();
   private invocationCounter = 0;
 
   private readonly dataDir: string;
@@ -593,7 +605,10 @@ export class WindowsAccountSandboxProvider implements SandboxProvider {
     let wall = this.wallCache.get(wallKey);
     if (!wall) {
       wall = await this.syncAclAndVerify(sbxDir, workspaceRoot, policy, seq);
-      this.wallCache.set(wallKey, wall);
+      // retryable 的基础设施异常不缓存——下次 wrap 真实重试；成功与确定性失败都缓存
+      if (wall.ok || !wall.retryable) {
+        this.wallCache.set(wallKey, wall);
+      }
     }
     if (!wall.ok) {
       throw new SandboxRefusedError(wall.diagnosis);
@@ -641,7 +656,7 @@ export class WindowsAccountSandboxProvider implements SandboxProvider {
     workspaceRoot: string,
     policy: SandboxPolicy,
     seq: number
-  ): Promise<{ ok: true } | { ok: false; diagnosis: string }> {
+  ): Promise<{ ok: true } | { ok: false; diagnosis: string; retryable?: boolean }> {
     const base = `wc-${process.pid}-${seq}`;
     const aclFile = join(sbxDir, `${base}-acl.cmd`);
     const wallPs1 = join(sbxDir, `${base}-wall.ps1`);
@@ -675,6 +690,7 @@ export class WindowsAccountSandboxProvider implements SandboxProvider {
               : `exit ${e.code ?? "unknown"}`;
       return {
         ok: false,
+        retryable: false,
         diagnosis: [
           `[Vuagent Sandbox] 拒绝执行：ACL 同步失败（${step}），墙无法验证。`,
           `  服务账户需对工作区有属主权限；修复后重试，或关闭沙箱。`,
@@ -722,21 +738,30 @@ export class WindowsAccountSandboxProvider implements SandboxProvider {
     try {
       const { stdout } = await this.execAsync(
         `powershell -NoProfile -ExecutionPolicy Bypass -File "${runnerFile}"`,
-        { timeout: 60_000, env: policy.baseEnv }
+        // 120s：新账户首次登录建 user profile 在慢盘上可超 60s（CI 实证；
+        // provisioning 已含预热，此为兜底）
+        { timeout: 120_000, env: policy.baseEnv }
       );
       return evaluateWindowsWallCheck(0, stdout, "");
     } catch (err: unknown) {
       const e = err as { code?: number; stdout?: string; stderr?: string };
-      const verdict = evaluateWindowsWallCheck(typeof e.code === "number" ? e.code : -1, e.stdout ?? "", e.stderr ?? "");
-      if (!verdict.ok) {
-        // 诊断附 ACL 实况（CI 实证轮：「工作区不可读」必须能看见授权是否真落了盘）
+      const code = typeof e.code === "number" ? e.code : -1;
+      const verdict = evaluateWindowsWallCheck(code, e.stdout ?? "", e.stderr ?? "");
+      if (verdict.ok) return verdict;
+      // 缓存纪律：确定性失败（10/11/13/14 断言码）才可缓存（wrap 侧据 retryable
+      // 决定）——基础设施异常（超时 -1 / 凭据异常 70/71）标 retryable，下次 wrap
+      // 真实重试（CI 实证：首次超时的失败被缓存后，后续 wrap 全部「秒拒」，掩盖可恢复性）
+      const retryable = code !== 10 && code !== 11 && code !== 13 && code !== 14;
+      let diagnosis = verdict.diagnosis;
+      if (code === 10) {
+        // 「工作区不可读」必须能看见授权是否真落了盘（CI 实证轮的取证需求）
         const aclDump = await this.execAsync(`cmd /d /c "icacls "${workspaceRoot}""`, { timeout: 15_000 }).then(
           (r) => r.stdout,
           () => "(icacls 转储失败)"
         );
-        verdict.diagnosis += `\n  [诊断] 工作区 ACL 实况：\n    ${aclDump.trim().split("\n").join("\n    ")}`;
+        diagnosis += `\n  [诊断] 工作区 ACL 实况：\n    ${aclDump.trim().split("\n").join("\n    ")}`;
       }
-      return verdict;
+      return { ok: false, diagnosis, retryable };
     } finally {
       // runner 成功时自清理；失败路径兜底清扫（wallPs1 不在 runner 清理清单）
       for (const f of [wallPs1, wallChild, runnerFile, outFile, errFile]) {
