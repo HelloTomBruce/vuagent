@@ -434,9 +434,10 @@ export function renderRunnerScript(input: WindowsRunnerInput): string {
     `try { if (Test-Path -LiteralPath ${psQuote(input.errFile)}) { [Console]::Error.Write((Get-Content -LiteralPath ${psQuote(input.errFile)} -Raw)) } } catch { }`,
     `# 诊断转储（CI 实证轮：exit 0 + 输出全空的场景必须有证据）——必须在清理前：`,
     `# 退出码非 0、或未正常退出、或无输出时，把进程态与 out/err 原文打到 stderr。`,
+    `# 空文件时 Get-Content -Raw 返回 $null——字符串化防止后续 .Trim() 崩`,
     `$outTxt = ''; $errTxt = ''`,
-    `try { if (Test-Path -LiteralPath ${psQuote(input.outFile)}) { $outTxt = Get-Content -LiteralPath ${psQuote(input.outFile)} -Raw } } catch { }`,
-    `try { if (Test-Path -LiteralPath ${psQuote(input.errFile)}) { $errTxt = Get-Content -LiteralPath ${psQuote(input.errFile)} -Raw } } catch { }`,
+    `try { if (Test-Path -LiteralPath ${psQuote(input.outFile)}) { $outTxt = [string](Get-Content -LiteralPath ${psQuote(input.outFile)} -Raw) } } catch { }`,
+    `try { if (Test-Path -LiteralPath ${psQuote(input.errFile)}) { $errTxt = [string](Get-Content -LiteralPath ${psQuote(input.errFile)} -Raw) } } catch { }`,
     `if ($code -ne 0 -or $outTxt.Trim() -eq '') {`,
     `  [Console]::Error.Write("vuagent sandbox runner diag: HasExited=$($p.HasExited) ExitCode=$($p.ExitCode) outLen=$($outTxt.Length) errLen=$($errTxt.Length)\n[out]\n$outTxt\n[err]\n$errTxt")`,
     `}`,
@@ -722,7 +723,16 @@ export class WindowsAccountSandboxProvider implements SandboxProvider {
       return evaluateWindowsWallCheck(0, stdout, "");
     } catch (err: unknown) {
       const e = err as { code?: number; stdout?: string; stderr?: string };
-      return evaluateWindowsWallCheck(typeof e.code === "number" ? e.code : -1, e.stdout ?? "", e.stderr ?? "");
+      const verdict = evaluateWindowsWallCheck(typeof e.code === "number" ? e.code : -1, e.stdout ?? "", e.stderr ?? "");
+      if (!verdict.ok) {
+        // 诊断附 ACL 实况（CI 实证轮：「工作区不可读」必须能看见授权是否真落了盘）
+        const aclDump = await this.execAsync(`cmd /d /c "icacls "${workspaceRoot}""`, { timeout: 15_000 }).then(
+          (r) => r.stdout,
+          () => "(icacls 转储失败)"
+        );
+        verdict.diagnosis += `\n  [诊断] 工作区 ACL 实况：\n    ${aclDump.trim().split("\n").join("\n    ")}`;
+      }
+      return verdict;
     } finally {
       // runner 成功时自清理；失败路径兜底清扫（wallPs1 不在 runner 清理清单）
       for (const f of [wallPs1, wallChild, runnerFile, outFile, errFile]) {
