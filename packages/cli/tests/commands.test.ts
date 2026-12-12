@@ -86,10 +86,11 @@ beforeEach(() => {
   home = fs.mkdtempSync(path.join(os.tmpdir(), "vuagent-ops-home-"));
 });
 afterEach(() => {
-  // maxRetries：Windows 上刚关闭的 SQLite 句柄（WAL/shm 释放有延迟）会让
-  // 立即删除报 EBUSY——libuv 的重试参数就是为这个场景设计的
-  fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-  fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  // maxRetries：Windows 上两个已知延迟释放源——①SQLite 句柄关闭后 WAL/shm 的
+  // OS 层延迟；②Defender 实时扫描刚提交的大库文件（WAL 用例 34MB，扫描可超 10s）
+  // ——rmSync 的重试参数就是为这个场景设计的（窗口 ~15s）
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 30, retryDelay: 500 });
+  fs.rmSync(home, { recursive: true, force: true, maxRetries: 30, retryDelay: 500 });
 });
 
 describe("vuagent backup", () => {
