@@ -328,12 +328,13 @@ export const CONFIG_SCHEMA: ConfigNamespaceSchema[] = [
         key: "sandboxProvider",
         title: "Bash 沙箱",
         description:
-          "用系统沙箱隔离 bash 命令（目前仅 macOS 支持）：命令只能读写工作区，读不到 ~/.ssh 等敏感目录，网络按「沙箱网络访问」放行。沙箱建不起来时命令会被拒绝，不会降级直跑。开启后「Bash 环境变量策略」的 inherit 会被强制改为 safe。",
+          "用系统沙箱隔离 bash 命令（支持 macOS 系统沙箱与 Windows 账户沙箱）：命令只能读写工作区，读不到 ~/.ssh 等敏感目录，网络按「沙箱网络访问」放行。沙箱建不起来时命令会被拒绝，不会降级直跑。开启后「Bash 环境变量策略」的 inherit 会被强制改为 safe。",
         type: "select",
         default: "direct",
         options: [
           { value: "direct", label: "关闭（直接执行）" },
           { value: "seatbelt", label: "开启（macOS 系统沙箱）" },
+          { value: "windows-account", label: "开启（Windows 账户沙箱）" },
         ],
         risk: "high",
         envLock: "VUAGENT_SANDBOX_PROVIDER",
@@ -559,4 +560,19 @@ export function defaultNamespaceValues(ns: ConfigNamespaceSchema): Record<string
   const out: Record<string, unknown> = {};
   for (const f of ns.fields) out[f.key] = f.default;
   return out;
+}
+
+/**
+ * 沙箱联动的 env 策略裁决（§9 不变式 4）：任一非 direct 沙箱档
+ * （seatbelt / windows-account）下 bashEnvPolicy=inherit 强制降 safe——
+ * 密钥不能被显式带进墙内，与沙箱语义矛盾；非法值 fail-closed 回落 safe。
+ * server.ts 装配闭包的唯一事实源（原内联实现，为可测性抽出）。
+ */
+export function envPolicyWithSandbox(
+  sandboxProvider: unknown,
+  envPolicy: unknown
+): "inherit" | "strict" | "safe" {
+  const sandboxOn = sandboxProvider === "seatbelt" || sandboxProvider === "windows-account";
+  if (sandboxOn && envPolicy === "inherit") return "safe";
+  return envPolicy === "inherit" || envPolicy === "strict" ? envPolicy : "safe";
 }

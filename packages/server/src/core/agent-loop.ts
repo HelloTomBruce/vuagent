@@ -185,8 +185,8 @@ export class AgentLoop {
 
   /**
    * M5 审计面（sandbox-hardfloor-plan §8）：解析当前 bash 执行环境级别。
-   * 配置中心 security.sandboxProvider 为唯一事实源（direct / seatbelt；windows-account
-   * 为 M4 预留档）；缺省/异常回落 direct（诚实标注：未开沙箱）。
+   * 配置中心 security.sandboxProvider 为唯一事实源（direct / seatbelt / windows-account）；
+   * 缺省/异常回落 direct（诚实标注：未开沙箱）。
    */
   private async resolveEnforcementLevel(): Promise<
     "direct" | "seatbelt" | "windows-account"
@@ -194,7 +194,8 @@ export class AgentLoop {
     if (!this.services.configResolver) return "direct";
     try {
       const security = await this.services.configResolver.resolve("security");
-      return security?.sandboxProvider === "seatbelt" ? "seatbelt" : "direct";
+      const configured = security?.sandboxProvider;
+      return configured === "seatbelt" || configured === "windows-account" ? configured : "direct";
     } catch {
       return "direct";
     }

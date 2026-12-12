@@ -9,9 +9,10 @@
  */
 import fs from "node:fs";
 import net from "node:net";
+import path from "node:path";
 import type { DataPaths } from "@vuagent/server";
 import { loadMcpConfigFile } from "@vuagent/server";
-import { SeatbeltSandboxProvider } from "@vuagent/server";
+import { SeatbeltSandboxProvider, WindowsAccountSandboxProvider } from "@vuagent/server";
 import { forceClearLock, readLock, pidAlive } from "../lib/lock.js";
 import { loadSqlite, openDb, turnSizeLeaderboard } from "../lib/db.js";
 import { resolveEndpointHeaders } from "@vuagent/server";
@@ -220,11 +221,32 @@ export async function runDoctor(paths: DataPaths, options: { json?: boolean; fix
     add("mcp", "error", copy("c.doctor.mcpParseFailed", { message: e instanceof Error ? e.message : String(e) }), copy("c.doctor.mcpParseHint"));
   }
 
-  // ⑪ 沙箱（M2 / sandbox-hardfloor-plan §5.3）：seatbelt 可用性 + 嵌套检测
-  //（darwin 真跑 probe；非 darwin 提示 W1 兜底；seatbelt 配置但 probe 失败 = error——
-  //  与运行时 fail-closed 语义一致）。详细状态可用 `vuagent sandbox status`。
+  // ⑪ 沙箱（M2/M4 / sandbox-hardfloor-plan §5.3/§7）：darwin 检 seatbelt，win32 检
+  // windows-account（账户建置 + 凭据可解密）；其他平台提示 W1 兜底。已配置但 probe
+  // 失败 = error——与运行时 fail-closed 语义一致。详细状态可用 `vuagent sandbox status`。
   const providerEnv = (process.env.VUAGENT_SANDBOX_PROVIDER || "").trim().toLowerCase();
-  if (process.platform !== "darwin") {
+  if (process.platform === "win32") {
+    const win = new WindowsAccountSandboxProvider({ dataDir: path.dirname(paths.dbPath.path) });
+    const probe = await win.probe();
+    if (probe.ok) {
+      add(
+        "sandbox",
+        "ok",
+        providerEnv === "windows-account"
+          ? copy("c.doctor.sandboxWinEnabled")
+          : copy("c.doctor.sandboxWinAvailable"),
+        providerEnv === "windows-account" ? undefined : copy("c.doctor.sandboxEnableHint"),
+      );
+    } else {
+      add(
+        "sandbox",
+        providerEnv === "windows-account" ? "error" : "ok",
+        providerEnv === "windows-account"
+          ? copy("c.doctor.sandboxWinProbeFailed", { reason: probe.reason ?? "" })
+          : copy("c.doctor.sandboxWinProbeDegraded"),
+      );
+    }
+  } else if (process.platform !== "darwin") {
     add("sandbox", "ok", copy("c.doctor.sandboxNonDarwin", { platform: process.platform }));
   } else {
     const seatbelt = new SeatbeltSandboxProvider();

@@ -6,9 +6,22 @@
  * > 内置默认。早期只读环境变量，用户在设置里开了沙箱、CLI 却仍显示「未开启」——
  * 而这条命令正是用来验证沙箱的，会直接误导。
  */
-import { SeatbeltSandboxProvider } from "@vuagent/server";
+import { SeatbeltSandboxProvider, WindowsAccountSandboxProvider } from "@vuagent/server";
+import { dirname } from "node:path";
 import { openDbReadonly, type SqliteDb } from "../lib/db.js";
 import type { CliCopyFn } from "../locale/index.js";
+
+/** 受支持的沙箱档位（direct 之外） */
+type SandboxProviderName = "seatbelt" | "windows-account";
+
+function normalizeProvider(raw: string): SandboxProviderName | "direct" {
+  return raw === "seatbelt" || raw === "windows-account" ? raw : "direct";
+}
+
+/** 档位支持的平台（seatbelt=darwin；windows-account=win32） */
+function providerPlatform(name: SandboxProviderName): NodeJS.Platform {
+  return name === "seatbelt" ? "darwin" : "win32";
+}
 
 export interface SandboxStatusOptions {
   json: boolean;
@@ -50,12 +63,21 @@ export async function runSandboxStatus(
   const source: "env" | "db" | "default" =
     providerEnv !== "" ? "env" : dbProvider !== undefined ? "db" : "default";
   const raw = providerEnv !== "" ? providerEnv : (dbProvider ?? "");
-  const provider = raw === "seatbelt" ? "seatbelt" : "direct";
-  const platformSupported = process.platform === "darwin";
+  const provider = normalizeProvider(raw);
+  const on = provider !== "direct";
+  // 平台支持按档位判定：seatbelt 仅 darwin；windows-account 仅 win32
+  const platformSupported = on && process.platform === providerPlatform(provider);
+  const anySandboxPlatform = process.platform === "darwin" || process.platform === "win32";
+  // windows-account 的凭据 blob 落「库文件同级 sandbox/」（与 server 接线同口径）
+  const sandboxDataDir = opts.dbPath ? dirname(opts.dbPath) : undefined;
 
   let probe: { ok: boolean; reason?: string } = { ok: true };
   if (provider === "seatbelt") {
     probe = await new SeatbeltSandboxProvider().probe();
+  } else if (provider === "windows-account") {
+    probe = await new WindowsAccountSandboxProvider({
+      dataDir: sandboxDataDir ?? ".",
+    }).probe();
   }
 
   if (opts.json) {
@@ -63,15 +85,12 @@ export async function runSandboxStatus(
       JSON.stringify(
         {
           provider,
-          label: provider === "seatbelt" ? "on" : "off",
+          label: on ? "on" : "off",
           source,
           envLocked: source === "env",
           platform: process.platform,
           platformSupported,
-          probe:
-            provider === "seatbelt"
-              ? probe
-              : { ok: true, reason: "sandbox off: self-check skipped" },
+          probe: on ? probe : { ok: true, reason: "sandbox off: self-check skipped" },
         },
         null,
         2
@@ -79,11 +98,13 @@ export async function runSandboxStatus(
     );
   } else {
     // 面向使用者：先说「开/关」，技术值放次行（排查时仍可见）
-    const label = provider === "seatbelt" ? t("c.sandbox.labelOn") : t("c.sandbox.labelOff");
+    const label = on ? t("c.sandbox.labelOn") : t("c.sandbox.labelOff");
     console.log(t("c.sandbox.title"));
     console.log(t("c.sandbox.state", { label }));
     if (provider === "seatbelt") {
       console.log(t("c.sandbox.impl", { provider }));
+    } else if (provider === "windows-account") {
+      console.log(t("c.sandbox.implWindows", { provider }));
     }
     console.log(
       source === "env"
@@ -92,23 +113,26 @@ export async function runSandboxStatus(
           ? t("c.sandbox.sourceDb")
           : t("c.sandbox.sourceDefault")
     );
-    if (provider === "seatbelt" && !platformSupported) {
+    if (on && !platformSupported) {
       console.log(t("c.sandbox.platformUnsupported", { platform: process.platform }));
     }
-    if (provider === "seatbelt") {
+    if (on) {
       // 多行自检原因按状态行缩进，避免续行顶格
       const reason = (probe.reason ?? "").split("\n").join("\n  ");
       console.log(probe.ok ? t("c.sandbox.probeOk") : t("c.sandbox.probeFail", { reason }));
     } else {
       console.log(t("c.sandbox.directHint"));
     }
-    if (platformSupported && provider === "direct") {
+    if (provider === "direct" && process.platform === "darwin") {
       console.log(t("c.sandbox.darwinEnableHint"));
     }
-    if (!platformSupported) {
-      // 平台能力边界只在非 macOS 上提示，macOS 用户不必看
+    if (provider === "direct" && process.platform === "win32") {
+      console.log(t("c.sandbox.winEnableHint"));
+    }
+    if (!anySandboxPlatform) {
+      // 平台能力边界只在不支持任何档位的平台上提示（macOS/Windows 用户不必看）
       console.log(t("c.sandbox.platformNote"));
     }
   }
-  return provider === "seatbelt" && !probe.ok ? 1 : 0;
+  return on && !probe.ok ? 1 : 0;
 }

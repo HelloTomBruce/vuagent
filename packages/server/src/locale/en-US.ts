@@ -279,9 +279,10 @@ export const serverEnUS: Record<ServerCopyKey, string> = {
   // Sandbox config fields (sandbox-hardfloor-plan §5.4): user-facing copy, no milestone codes or internal jargon
   "s.config.security.sandboxProvider.title": "Bash sandbox",
   "s.config.security.sandboxProvider.desc":
-    "Isolate bash commands with the OS sandbox (macOS only for now): commands can only read/write the workspace, cannot reach sensitive directories such as ~/.ssh, and network access follows \"Sandbox network access\". If the sandbox cannot be established the command is refused rather than run unsandboxed. Enabling this forces \"Bash environment variable policy\" from inherit down to safe.",
+    "Isolate bash commands with a system sandbox (macOS sandbox or Windows account sandbox): commands can only read/write the workspace, cannot reach sensitive directories such as ~/.ssh, and network access follows \"Sandbox network access\". If the sandbox cannot be established the command is refused rather than run unsandboxed. Enabling this forces \"Bash environment variable policy\" from inherit down to safe.",
   "s.config.security.sandboxProvider.opt.direct": "Off (run directly)",
   "s.config.security.sandboxProvider.opt.seatbelt": "On (macOS sandbox)",
+  "s.config.security.sandboxProvider.opt.windows-account": "On (Windows account sandbox)",
   "s.config.security.sandboxNetworkProfile.title": "Sandbox network access",
   "s.config.security.sandboxNetworkProfile.desc":
     "Whether commands inside the sandbox can reach the network: Restricted = only the allowlisted addresses are reachable, everything else is blocked (default); Open = full network, while the file restrictions still apply.",

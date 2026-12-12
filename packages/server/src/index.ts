@@ -46,6 +46,7 @@ export * from "./core/sandbox/types.js";
 export * from "./core/sandbox/profile-seatbelt.js";
 export * from "./core/sandbox/wall-check.js";
 export * from "./core/sandbox/seatbelt-provider.js";
+export * from "./core/sandbox/windows-account.js";
 export * from "./server.js";
 
 // 如果直接通过 node 执行本文件，启动 HTTP 监听

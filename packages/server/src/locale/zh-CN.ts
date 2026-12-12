@@ -262,9 +262,10 @@ export const serverZhCN = {
   // 沙箱配置项（sandbox-hardfloor-plan §5.4）：文案面向使用者，不出现里程碑编号/内部术语
   "s.config.security.sandboxProvider.title": "Bash 沙箱",
   "s.config.security.sandboxProvider.desc":
-    "用系统沙箱隔离 bash 命令（目前仅 macOS 支持）：命令只能读写工作区，读不到 ~/.ssh 等敏感目录，网络按「沙箱网络访问」放行。沙箱建不起来时命令会被拒绝，不会降级直跑。开启后「Bash 环境变量策略」的 inherit 会被强制改为 safe。",
+    "用系统沙箱隔离 bash 命令（支持 macOS 系统沙箱与 Windows 账户沙箱）：命令只能读写工作区，读不到 ~/.ssh 等敏感目录，网络按「沙箱网络访问」放行。沙箱建不起来时命令会被拒绝，不会降级直跑。开启后「Bash 环境变量策略」的 inherit 会被强制改为 safe。",
   "s.config.security.sandboxProvider.opt.direct": "关闭（直接执行）",
   "s.config.security.sandboxProvider.opt.seatbelt": "开启（macOS 系统沙箱）",
+  "s.config.security.sandboxProvider.opt.windows-account": "开启（Windows 账户沙箱）",
   "s.config.security.sandboxNetworkProfile.title": "沙箱网络访问",
   "s.config.security.sandboxNetworkProfile.desc":
     "沙箱内命令能否访问网络：受限=只能访问白名单里的地址，其余一律不通（默认）；放开=网络全通，但文件限制仍然生效。",

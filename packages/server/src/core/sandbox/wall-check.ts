@@ -13,7 +13,7 @@
  */
 
 /** 密钥类变量判定口径与 bash-tool SECRET_ENV_KEY_RE 对齐（PWD 除外——shell 内置导出） */
-const ENV_SECRET_SCAN_RE =
+export const ENV_SECRET_SCAN_RE =
   /(^|_)(KEY|TOKEN|SECRET|PASSWORD|PASSWD|PASSPHRASE|CREDENTIAL|AUTH)|PASSWORD|PASSWD|CREDENTIAL|AUTH/i;
 
 export interface WallCheckInput {

@@ -13,7 +13,11 @@ import { pidAlive } from "../src/lib/lock.js";
 
 const CLI_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const MAIN = path.join(CLI_DIR, "src", "main.ts");
-const TSX = path.join(CLI_DIR, "node_modules", ".bin", "tsx");
+// 不经 .bin/tsx 包装：Windows 上 .bin/tsx 是 .cmd shim（spawn 无 shell 起不来），
+// 直接 node + tsx/dist/cli.mjs 跨平台行为一致（T19 适配）
+const TSX_CLI = path.join(CLI_DIR, "node_modules", "tsx", "dist", "cli.mjs");
+const RUNTIME = process.execPath;
+const RUNTIME_ARGS = [TSX_CLI, MAIN];
 
 /** 自包含 console 夹具（不依赖 playground dist——root `pnpm test` 不要求先构建） */
 function makeConsoleFixture(dir: string): string {
@@ -49,8 +53,8 @@ async function waitFor(fn: () => Promise<boolean> | boolean, timeoutMs: number, 
 function startCli(home: string, consoleDir: string, extraArgs: string[] = []): RunningCli {
   let output = "";
   const child = spawn(
-    TSX,
-    [MAIN, "--port", "0", "--no-open", "--console-dir", consoleDir, ...extraArgs],
+    RUNTIME,
+    [...RUNTIME_ARGS, "--port", "0", "--no-open", "--console-dir", consoleDir, ...extraArgs],
     {
       cwd: CLI_DIR,
       env: { ...process.env, VUAGENT_HOME: home, CI: "1" },
@@ -78,6 +82,20 @@ async function stopCli(running: RunningCli): Promise<number> {
   return await new Promise<number>((resolve) => {
     running.child.once("exit", (code) => resolve(code ?? -1));
     running.child.kill("SIGINT");
+  });
+}
+
+/** 跑一个 CLI 子命令收集输出（doctor --fix-lock 等短命令） */
+async function runCli(args: string[], home: string): Promise<{ code: number; out: string }> {
+  return await new Promise((resolve) => {
+    let buf = "";
+    const child = spawn(RUNTIME, [...RUNTIME_ARGS, ...args], {
+      cwd: CLI_DIR,
+      env: { ...process.env, VUAGENT_HOME: home, CI: "1" },
+    });
+    child.stdout?.on("data", (d) => (buf += String(d)));
+    child.stderr?.on("data", (d) => (buf += String(d)));
+    child.once("exit", (code) => resolve({ code: code ?? -1, out: buf }));
   });
 }
 
@@ -145,10 +163,33 @@ describe("vuagent start 冒烟", () => {
       expect(second.logs()).toContain("已有实例在运行");
       expect(second.logs()).toContain("doctor --fix-lock");
 
-      // ⑥ SIGINT 优雅退出：exit 0，锁删除
-      const code = await stopCli(first);
-      expect(code).toBe(0);
-      expect(fs.existsSync(lockFile)).toBe(false);
+      // ⑥ 停机与锁语义（平台分叉，T19）：
+      // POSIX——SIGINT 优雅退出（exit 0、锁删除）；
+      // Windows——libuv 无 SIGINT 投递（kill() = TerminateProcess 硬杀），
+      // 优雅停机的真实入口是交互控制台 Ctrl+C（父进程不可测）。适配为
+      // Windows 形态闭环：按锁 pid 硬杀服务 → 锁残留（pid 已死）→
+      // doctor --fix-lock 清理 → 第三实例正常拉起。
+      if (process.platform === "win32") {
+        process.kill(lockPid); // 硬杀服务（等同 TerminateProcess，无清理钩子）
+        await waitFor(() => !pidAlive(lockPid), 10_000);
+        expect(fs.existsSync(lockFile)).toBe(true); // 硬杀留残锁
+        // kill 父进程包装（tsx 父）——Windows 不连带杀孙进程，需分别收尾
+        if (first.child.exitCode === null) first.child.kill();
+        const fix = await runCli(["doctor", "--fix-lock"], home);
+        expect(fix.code).toBe(0);
+        expect(fs.existsSync(lockFile)).toBe(false);
+        const third = startCli(home, consoleDir);
+        try {
+          const thirdPort = await waitForBanner(third);
+          expect(thirdPort).toBeGreaterThan(0);
+        } finally {
+          if (third.child.exitCode === null) third.child.kill();
+        }
+      } else {
+        const code = await stopCli(first);
+        expect(code).toBe(0);
+        expect(fs.existsSync(lockFile)).toBe(false);
+      }
     } finally {
       // 失败路径也不留僵尸服务（上一轮的教训：残留进程占端口导致后续 run 假通过/假失败）
       if (first.child.exitCode === null && first.child.signalCode === null) {
@@ -160,7 +201,7 @@ describe("vuagent start 冒烟", () => {
   it("vuagent paths 打印解析结果与来源", { timeout: 20_000 }, async () => {
     const out = await new Promise<string>((resolve) => {
       let buf = "";
-      const child = spawn(TSX, [MAIN, "paths"], {
+      const child = spawn(RUNTIME, [...RUNTIME_ARGS, "paths"], {
         cwd: CLI_DIR,
         env: { ...process.env, VUAGENT_HOME: home },
       });
@@ -175,7 +216,7 @@ describe("vuagent start 冒烟", () => {
   it("vuagent --version 打印版本", { timeout: 20_000 }, async () => {
     const out = await new Promise<string>((resolve) => {
       let buf = "";
-      const child = spawn(TSX, [MAIN, "--version"], { cwd: CLI_DIR });
+      const child = spawn(RUNTIME, [...RUNTIME_ARGS, "--version"], { cwd: CLI_DIR });
       child.stdout?.on("data", (d) => (buf += String(d)));
       child.once("exit", () => resolve(buf));
     });

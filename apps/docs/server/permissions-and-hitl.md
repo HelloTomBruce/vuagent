@@ -39,27 +39,32 @@
 
 ---
 
-## 命令沙箱与出口白名单（opt-in，当前仅 macOS）
+## 命令沙箱与出口白名单（opt-in，macOS / Windows）
 
-`security.sandboxProvider = seatbelt` 时，`bash_run` 的每条命令都在 macOS 系统沙箱（`sandbox-exec`）内执行；默认 `direct` 保持零回归。
+`security.sandboxProvider = seatbelt` 时，`bash_run` 的每条命令都在 macOS 系统沙箱（`sandbox-exec`）内执行；`= windows-account` 时，命令以 Windows 低权本地账户（`vua_sbx`，仅 Users 组）执行——该账户对其他用户的 profile（`~/.ssh`、浏览器 Cookie 等）默认没有任何 NTFS 权限，文件墙由账户身份保证；默认 `direct` 保持零回归。
 
 四项配置都在 `security` 命名空间、均为**服务器级**（工作区 / 会话不可覆盖，防被 clone 的仓库自降围栏），并各带一个部署级 env 锁：
 
 | 配置项 | env 锁 | 取值 | 说明 |
 |---|---|---|---|
-| `security.sandboxProvider` | `VUAGENT_SANDBOX_PROVIDER` | `direct`（默认）/ `seatbelt` | 关（直接执行）/ 开（macOS 系统沙箱） |
+| `security.sandboxProvider` | `VUAGENT_SANDBOX_PROVIDER` | `direct`（默认）/ `seatbelt` / `windows-account` | 关（直接执行）/ 开（macOS 系统沙箱）/ 开（Windows 账户沙箱） |
 | `security.sandboxNetworkProfile` | `VUAGENT_SANDBOX_NETWORK_PROFILE` | `allowlist`（默认）/ `open` | 受限：只放行白名单；放开：网络全通，但文件限制仍然生效 |
 | `security.sandboxNetworkHosts` | `VUAGENT_SANDBOX_NETWORK_HOSTS` | 逗号分隔 `host:port` | 留空＝完全断网；改完下一条命令即生效 |
 | `security.sandboxExtraReadPaths` | `VUAGENT_SANDBOX_EXTRA_READ_PATHS` | 逗号分隔绝对路径 | 沙箱内**可读不可写**；`~/.nvm`、`~/.cargo` 不开，node / git 这类工具链会被自己挡在门外 |
 
 开启后 `bashEnvPolicy = inherit` 会被强制降为 `safe`——否则父进程环境本身就是一条越狱通道。
 
-* **三道 fail-closed 闸**：probe（可用性 + 嵌套检测）→ 墙体验证（首个命令前四项断言：工作区可读 / 凭据目录不可读 / 直连外网失败 / 环境无密钥）→ 内核强制；
+* **三道 fail-closed 闸**：probe（可用性 / 嵌套 / 账户与凭据）→ 墙体验证（首个命令前四项断言：工作区可读 / 凭据目录不可读 / 网络约束就位（macOS 验直连失败、Windows 验代理变量）/ 环境无密钥）→ 内核强制（SBPL / NTFS）；
 * **立不起来就拒绝**：诊断多行返回（含 `sandboxRefused` 标记），绝不降级为无沙箱执行；
 * **只包 bash**：`fs_*` 的路径围栏仍是应用层；
 * **出口**：allowlist 档下网络只经本地代理，按 `security.sandboxNetworkHosts` 逐主机放行（热更新），拒绝时报出主机名并写 `EGRESS_DENIED` 运维事件。
 
-**平台支持**：macOS（`sandbox-exec`）已实现；Linux / Windows 尚未接入 OS 级沙箱。Windows 没有系统级网络墙这一残余风险如实披露——在该平台请依赖「硬底线 + 人工审批 + 审计」三层。`vuagent sandbox status` 可现场体检（配置来源 `env > 库内设置 > 默认`、平台支持、系统沙箱自检）。
+**平台支持**：macOS（`sandbox-exec`）与 Windows（账户沙箱）已实现；Linux 尚未接入 OS 级沙箱。
+
+* **Windows 账户沙箱（W2）机制**：首次开启前需一次性 provisioning（以**运行服务的同一账户**提升管理员执行——建隐藏账户、随机密码就地生成并 DPAPI 加密落盘、登录 UI 隐藏；doctor 与 `sandbox status` 会检测并给出指引）。此后每条命令经 `icacls` 授权工作区（Modify）/ 显式拒绝凭据目录（免管理员，属主权限即可），再以该账户启动——越界读写由 NTFS 直接拒绝。墙体验证按「policy 哈希 + 凭据目录存在位图」缓存，验证后新建的凭据目录会自动补种拒绝并重验。
+* **Windows 残余风险（如实披露——「W2 是文件墙，不是监狱」）**：①网络没有系统级墙，只有代理软约束——「受限」网络档要求出口代理运行中，代理未就绪时**拒绝执行**（不像 macOS 有物理断网兜底），不走代理变量的程序仍可直连外网；②账户间 IPC / 命名管道 / 已安装服务攻击面仍在；③超时强杀可能留下以沙箱账户运行的孤儿进程（仍受文件墙约束）。追求 VM 级隔离请评估 W3（Windows Sandbox，Pro/Enterprise）。
+
+`vuagent sandbox status` 可现场体检（配置来源 `env > 库内设置 > 默认`、平台支持、沙箱自检），`vuagent doctor` 也有沙箱检查项。
 
 ---
 

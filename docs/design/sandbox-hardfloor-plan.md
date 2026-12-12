@@ -1,6 +1,7 @@
 # 命令沙箱与硬底线机制规划（Sandbox & Hard Floors）
 
-> 状态：M0/M1/M2/M3/M5 已实施（2026-12-11，代码验证后落地，含 §4.2 实现要点修正）；M4（Windows 账户沙箱）待 Windows 环境与管理员授权后实施。
+> 状态：M0/M1/M2/M3/M5 已实施（2026-12-11）；M4-W2 已实施（2026-12-12，账户沙箱 + CI windows-latest 真机验证；W3 仍为可选重型档未实施）。
+> M4-W2 实施注记（两处对 §7 原要点的修订，均有据）：①**执行通道弃用 schtasks**（每次注册需管理员 + 密码出现在命令行可被本机任意进程读取），改 PowerShell `Start-Process -Credential`（CreateProcessWithLogonW，执行期免管理员；密码只以 DPAPI blob 落盘——正是原计划的密码存储要求）；②**账户单例化**（`vua_sbx` 不按 policy 哈希派生——避免账户蔓延与 ACL 发散），provisioning 一次性需管理员（建户/隐藏 UI/就地生成密码 DPAPI 落盘），ACL 同步免管理员（icacls 属主 WriteDAC）。评审实证修复：墙体验证缓存键加入凭据目录存在位图（验证后新建的凭据目录自动补种 Deny 并重验）。
 > M3 实施注记：HITL 卡"仅本次/总是"自动写 allowlist 的闭环留作后续（需 config 写工具或审批回调接线）——当前闭环为：403 响应体报主机名喂回模型 → 模型转告用户 → 用户经 console 配置 `sandboxNetworkHosts` → 运行中热更新即时生效；`EGRESS_DENIED` 运维事件可 grep。
 > M5 实施注记：审计字段为 `enforcement` + `floor`（`suspended` / `tool_call_result` / 审批卡三处）；阶梯为审批卡第三选项「本会话总是允许」→ `SessionEntity.approvalAllowlist`（工具名级，会话结束失效）。**硬底线永不进白名单**：守卫链 floor 优先，且审批路由写前 `evaluateHardFloor` 复判（UI 不渲染入口是第二道防线而非唯一防线）。
 > 关联：安全基线 `src/security.ts`（TASK-011/085）、bash 环境净化（TASK-088）、日志脱敏（TASK-089）、敏感值通道 secret store（TASK-092）、守卫链（TASK-071）、权限模式（TASK-014）
@@ -229,16 +230,17 @@ CLI：`vuagent sandbox status`（对齐 `vuagent paths` 风格）；默认 `dire
 | 级别 | 机制 | 文件墙 | 网络墙 | 依赖 | 版本 |
 |---|---|---|---|---|---|
 | W1 | 硬底线 + 出口代理 + env 净化（M1+M3 全平台生效） | ❌ | 代理（软） | 无 | 0.16 即得 |
-| W2 | 隐藏本地账户（OpenWorker 同款） | ✅ 账户无 profile 权限 | 代理（软） | 一次性管理员授权 | 0.17+ |
-| W3 | Windows Sandbox（.wsb） | ✅ VM 级 | VM NAT | Pro/Enterprise + 虚拟化，启动秒级 | 可选重型档 |
+| W2 | ✅ 已实施（2026-12-12）：隐藏本地账户（OpenWorker 同款） | ✅ 账户无 profile 权限 | 代理（软） | 一次性管理员授权 | 0.17 |
+| W3 | Windows Sandbox（.wsb） | ✅ VM 级 | VM NAT | Pro/Enterprise + 虚拟化，启动秒级 | 可选重型档（未实施） |
 
-**W2 实现要点**（`src/core/sandbox/windows-account.ts`）：
-- 账户 provisioning：`net user vuagent_sbx <随机密码> /add`，不进 Administrators/Users 组；一次性执行，doctor 检测账户存在性；
-- 以该账户执行：无原生依赖的现实路径是 `schtasks /create /ru … /rp … + /run` 轮询输出文件（能用但脏）；**建议做成可选原生 addon**（`LogonUser` + `CreateProcessAsUser`，约 200 行 C++/node-addon-api），schtask 作为无编译环境的 fallback；
-- 密码：生成即随机，DPAPI 加密落 `~/.vuagent`（复用 secret-store 通道），进程内存持有；
-- 文档明写残余风险：账户间 IPC、命名管道、已安装服务攻击面仍在——"W2 是文件墙，不是监狱"。
+**W2 实现终稿**（`src/core/sandbox/windows-account.ts`，与上方注记的两处修订为准）：
+- 账户 provisioning：`net user vua_sbx <随机密码> /add`（仅 Users 组）+ 登录 UI 隐藏（SpecialAccounts\UserList）+ **密码脚本内 RNG 就地生成**（明文不经过 Node、不上命令行）+ DPAPI 加密落「库文件同级 sandbox/」（`ConvertFrom-SecureString`，绑定本机 + 服务运行账户——必须以运行服务的同一账户提升执行）；一次性执行，doctor / `sandbox status` 检测账户与凭据可解密性；
+- 以该账户执行：`powershell -File runner.ps1`（runner 解密凭据 → `Start-Process -Credential -Wait -PassThru` 跑子批处理 → 转发输出 → 透传退出码 → 自清理）；子批处理 = set 净化环境 + 代理变量 + cd 工作区 + 用户命令；
+- ACL 同步（每个新「policy 哈希 + 存在位图」一次，免管理员）：工作区 `(OI)(CI)M`、extraReadPaths `(OI)(CI)RX`、凭据目录显式 `(OI)(CI)F` Deny（第二道防线，账户默认无权限是第一道）；
+- 软网络墙的 fail-closed 补闸：Windows 无 OS 网络墙，allowlist 档代理未就绪 = **拒绝执行**（macOS 此时仍有 SBPL 物理断网兜底，语义不同）；
+- 文档明写残余风险：账户间 IPC、命名管道、已安装服务攻击面仍在；超时强杀可能留沙箱账户孤儿进程——"W2 是文件墙，不是监狱"。
 
-**Windows 特有适配**：`bash_run` 在 Windows 经 `exec` 默认走 `cmd.exe`（工具描述注明"POSIX 为 /bin/sh -c；Windows 为 cmd /c"）；危险命令匹配器 Phase M1 已含双模式表；CI 上纯函数单测全平台跑，W2 集成测试 `describe.skipIf(process.platform !== "win32")` 且仅自托管 runner（带管理员）。
+**Windows 特有适配**：`bash_run` 在 Windows 经 `exec` 默认走 `cmd.exe`（工具描述注明"POSIX 为 /bin/sh -c；Windows 为 cmd /c"）；危险命令匹配器 Phase M1 已含双模式表；CI 上纯函数单测全平台跑，W2 集成测试 `describe.skipIf(process.platform !== "win32")` 在 **GitHub 托管 windows-latest**（runneradmin 即本地管理员，满足 net user/icacls 前提，无需自托管 runner）真跑——含建户/立墙/越界断言与两项变异验证（后建凭据目录补种 Deny、密钥变量进墙必拒）。
 
 ---
 
@@ -255,7 +257,7 @@ CLI：`vuagent sandbox status`（对齐 `vuagent paths` 风格）；默认 `dire
 |---|---|---|---|---|
 | macOS 12+（AS/Intel） | Seatbelt | ✅ | seatbelt + 代理 | probe 失败 → 拒绝会话，不裸跑 |
 | Windows 10/11 x64（W1） | 硬底线 + 代理 | ❌（审批兜底） | 代理（软） | 文档披露 |
-| Windows（W2，opt-in） | 隐藏账户 | ✅ | 代理（软） | 账户缺失 → 回落 W1 + 警告 |
+| Windows（W2，opt-in） | 隐藏账户 | ✅ | 代理（软） | 账户/凭据缺失 → 拒绝执行（fail-closed，指引 provisioning）；代理未就绪（allowlist 档）→ 拒绝执行 |
 | Windows Pro（W3，opt-in） | VM | ✅ | VM NAT | 不满足 → 回落 W2/W1 |
 | Linux（宿主部署，范围外） | 备注 | 后续 bubblewrap/Docker | 代理 ✅ | direct |
 
@@ -270,9 +272,9 @@ CLI：`vuagent sandbox status`（对齐 `vuagent paths` 风格）；默认 `dire
 ## 10. 测试计划
 
 - **单测（全平台 CI）**：profile 渲染快照、dangerous-commands 表驱动（POSIX/Windows）、wall-check（mock fs/probe）、代理 allowlist（真实 http + CONNECT）、守卫链顺序契约；
-- **集成（`skipIf` 按平台）**：macOS 真 sandbox-exec：`ls /`（拒）+ `ls workspace`（过）+ `curl`（拒）；Windows W2 手动清单 + 可选自托管 runner；
+- **集成（`skipIf` 按平台）**：macOS 真 sandbox-exec：`ls /`（拒）+ `ls workspace`（过）+ `curl`（拒）；Windows W2 在 windows-latest job 真跑（托管 runner 即管理员，纠正「仅自托管」的原估计）：建户 → 立墙 → 工作区可读写 / 凭据目录 Access denied / 代理变量就位 + 变异验证（后建目录补 Deny、密钥进墙必拒）；
 - **e2e（playground 剧本）**：墙内跑命令 → 触碰白名单外主机 → HITL 卡请求放行 → 热更新成功 → 复跑通过；
-- **doctor**：sandbox 段输出 provider / probe 结果 / 嵌套检测 /（远期）W2 账户状态。
+- **doctor**：sandbox 段输出 provider / probe 结果 / 嵌套检测 / W2 账户与凭据状态（已实施）。
 
 ---
 
@@ -284,12 +286,12 @@ CLI：`vuagent sandbox status`（对齐 `vuagent paths` 风格）；默认 `dire
 | M1 | ✅ 已实施（2026-12-11）：硬底线（跨平台，独立价值） | 2-3 天 | 0.17 |
 | M2 | ✅ 已实施（2026-12-11）：Seatbelt + wall-check + 嵌套防护（真墙四项断言在干净 macOS 终端跑；agent/CI 沙箱内运行时嵌套防护按设计拒绝） | 5-8 天 | 0.17 |
 | M3 | ✅ 已实施（2026-12-11）：出口代理 + 热更新（HITL 卡自动放行留尾巴，见顶部注记；W1 达成） | 3-4 天 | 0.17 |
-| M4 | Windows W2（账户方案 + 可选 addon） | 5-8 天 | 0.18 |
+| M4 | ✅ 已实施（2026-12-12）：Windows W2（账户方案；通道修订为 Start-Process -Credential，账户单例，CI windows-latest 真机验证） | 5-8 天 | 0.17 |
 | M5 | ✅ 已实施（2026-12-11）：审计字段（enforcement/floor）+ 自主权阶梯（会话白名单，硬底线不可进） | 3 天 | 0.18 |
 
 **风险清单**：
 - seatbelt profile 首次调通过程琐碎（node/dyld/git 链）——探测驱动逐项补白名单，预留 1 天调参预算；
-- Windows addon 引入编译链——schtask fallback 先保功能可用；
+- Windows addon 引入编译链——已规避（M4-W2 落地未引入任何编译依赖；原生 addon 仅作为远期可选优化）；
 - `bashTimeoutCeilingMs` 在沙箱下需复核（沙箱内进程杀干净依赖 executor SIGKILL 路径，现有 `timedOut` 逻辑可复用）；
 - 匹配器误报/漏报——只收高置信模式，误报由审批卡人肉放行，漏报由 M2 沙箱兜底。
 

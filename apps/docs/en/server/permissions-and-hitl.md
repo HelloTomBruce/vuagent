@@ -39,27 +39,32 @@ Intersection and deny-wins decide *whether* approval is needed; the hard floor d
 
 ---
 
-## Command sandbox & egress allowlist (opt-in, macOS today)
+## Command sandbox & egress allowlist (opt-in, macOS / Windows)
 
-With `security.sandboxProvider = seatbelt`, every `bash_run` command executes inside the macOS system sandbox (`sandbox-exec`); the default `direct` keeps zero regression.
+With `security.sandboxProvider = seatbelt`, every `bash_run` command executes inside the macOS system sandbox (`sandbox-exec`); with `= windows-account`, commands run as a low-privilege Windows local account (`vua_sbx`, Users group only) — that account has no NTFS rights at all on other users' profiles (`~/.ssh`, browser cookies, …), so the file wall is the account identity itself; the default `direct` keeps zero regression.
 
 All four knobs live in the `security` namespace and are **server-level** (workspace / session cannot override them, so a cloned repo cannot lower its own fence); each has a deployment-level env lock:
 
 | Setting | Env lock | Values | Notes |
 |---|---|---|---|
-| `security.sandboxProvider` | `VUAGENT_SANDBOX_PROVIDER` | `direct` (default) / `seatbelt` | Off (run unwrapped) / on (macOS system sandbox) |
+| `security.sandboxProvider` | `VUAGENT_SANDBOX_PROVIDER` | `direct` (default) / `seatbelt` / `windows-account` | Off (run unwrapped) / on (macOS system sandbox) / on (Windows account sandbox) |
 | `security.sandboxNetworkProfile` | `VUAGENT_SANDBOX_NETWORK_PROFILE` | `allowlist` (default) / `open` | Restricted: hosts in the allowlist only; open: full network, file limits still apply |
 | `security.sandboxNetworkHosts` | `VUAGENT_SANDBOX_NETWORK_HOSTS` | comma-separated `host:port` | Empty = no network at all; takes effect on the next command |
 | `security.sandboxExtraReadPaths` | `VUAGENT_SANDBOX_EXTRA_READ_PATHS` | comma-separated absolute paths | **Readable, not writable** inside the sandbox; without `~/.nvm` / `~/.cargo` the sandbox fences off node / git toolchains themselves |
 
 With the sandbox on, `bashEnvPolicy = inherit` is forced down to `safe` — otherwise the parent environment is a jailbreak channel on its own.
 
-* **Three fail-closed gates**: probe (availability + nesting) → wall check (four assertions before the first command: workspace readable / credential dirs unreadable / direct egress blocked / no secrets in env) → kernel enforcement;
+* **Three fail-closed gates**: probe (availability / nesting / account & credential) → wall check (four assertions before the first command: workspace readable / credential dirs unreadable / network constraint in place (macOS asserts direct egress blocked, Windows asserts the proxy variables) / no secrets in env) → kernel enforcement (SBPL / NTFS);
 * **If the wall cannot be raised, the call is refused** with a multi-line diagnosis (carrying a `sandboxRefused` marker) — never downgraded to unsandboxed execution;
 * **bash only**: `fs_*` path fences remain at the application layer;
 * **Egress**: in allowlist mode the network goes only through a local proxy, gated per host by `security.sandboxNetworkHosts` (hot reload); denials name the host and emit an `EGRESS_DENIED` ops event.
 
-**Platform support**: macOS (`sandbox-exec`) is implemented; Linux / Windows have no OS-level sandbox yet. Windows lacks a system network wall — that residual risk is stated, not papered over; on that platform rely on the three layers "hard floor + human approval + audit". `vuagent sandbox status` reports the live picture (config source `env > DB setting > default`, platform support, system sandbox self-check).
+**Platform support**: macOS (`sandbox-exec`) and Windows (account sandbox) are implemented; Linux has no OS-level sandbox yet.
+
+* **Windows account sandbox (W2) mechanics**: a one-time provisioning step is required before first enablement (run elevated **as the same account that runs the server** — creates the hidden account, generates a random password in-process and stores it DPAPI-encrypted, hides the account from the logon UI; doctor and `sandbox status` detect the state and print guidance). Every command then runs through `icacls` grants (workspace Modify) / explicit credential-dir denies (owner rights, no admin needed) and launches as that account — out-of-wall reads and writes are refused by NTFS itself. The wall check is cached per "policy hash + credential-dir existence bitmap", so a credential directory created after verification gets its deny ACE planted and is re-verified automatically.
+* **Windows residual risks (stated, not papered over — "W2 is a file wall, not a prison")**: ① there is no system network wall, only a proxy-based soft constraint — the restricted network mode requires the egress proxy to be running; when it is not, calls are **refused** (unlike macOS, which still has a physical network deny), and programs that ignore proxy variables can still reach the network directly; ② inter-account IPC, named pipes, and pre-installed services remain as attack surface; ③ a timeout-killed call may leave an orphan process running as the sandbox account (still contained by the file wall). For VM-grade isolation evaluate W3 (Windows Sandbox, Pro/Enterprise).
+
+`vuagent sandbox status` reports the live picture (config source `env > DB setting > default`, platform support, sandbox self-check), and `vuagent doctor` has a sandbox check too.
 
 ---
 

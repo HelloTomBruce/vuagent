@@ -130,6 +130,10 @@ Environment:
   "c.doctor.sandboxEnableHint": "Enable it: Settings → Tools → Bash sandbox",
   "c.doctor.sandboxProbeFailed": "Sandbox enabled but self-check failed: {reason} (every bash call will be refused rather than run unsandboxed)",
   "c.doctor.sandboxProbeDegraded": "System sandbox self-check failed (unavailable or nested environment); unaffected while the sandbox is off",
+  "c.doctor.sandboxWinEnabled": "Windows account sandbox enabled, self-check passed (account provisioned, credential decryptable)",
+  "c.doctor.sandboxWinAvailable": "Windows account sandbox available (account provisioned, currently off)",
+  "c.doctor.sandboxWinProbeFailed": "Windows account sandbox enabled but self-check failed: {reason} (every bash call will be refused rather than run unsandboxed)",
+  "c.doctor.sandboxWinProbeDegraded": "Windows sandbox account not provisioned or credential undecryptable; unaffected while the sandbox is off (provisioning requires running elevated as the service account)",
   "c.doctor.reportNoError": "\n✓ No error items (warnings are advisory)",
 
   // ---------------------------------------------------------- commands/sandbox-status.ts
@@ -139,6 +143,7 @@ Environment:
   "c.sandbox.labelOff": "off",
   "c.sandbox.state": "  State: {label}",
   "c.sandbox.impl": "  Mechanism: macOS system sandbox ({provider})",
+  "c.sandbox.implWindows": "  Mechanism: Windows account sandbox ({provider}, low-privilege account file wall; network is proxy-based soft constraint)",
   "c.sandbox.sourceEnv": "  Source: environment variable VUAGENT_SANDBOX_PROVIDER",
   "c.sandbox.sourceDefault": "  Source: default setting (change under Settings → Security → Bash sandbox)",
   "c.sandbox.sourceDb": "  Source: Settings page (saved in the local database)",
@@ -147,7 +152,8 @@ Environment:
   "c.sandbox.probeFail": "  Self-check: ✗ {reason}",
   "c.sandbox.directHint": "  Sandbox is off: commands can reach any file and network (secret env vars are still stripped and dangerous commands still require human approval)",
   "c.sandbox.darwinEnableHint": "  Tip: once enabled, commands can only read/write the workspace and cannot reach sensitive directories such as ~/.ssh",
-  "c.sandbox.platformNote": "  No system-level sandbox on Windows yet; the network allowlist only applies to commands inside the sandbox",
+  "c.sandbox.winEnableHint": "  Tip: with the Windows account sandbox enabled, commands run as a low-privilege account and cannot reach sensitive directories such as ~/.ssh (network is a proxy-based soft constraint)",
+  "c.sandbox.platformNote": "  No system-level sandbox on this platform; dangerous commands still require human approval and secret env vars are still stripped",
 
   // ---------------------------------------------------------- commands/backup.ts
   "c.backup.errDbMissing": "✗ DB not found: {path} (run vuagent start first)",

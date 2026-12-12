@@ -145,7 +145,7 @@ import { SettingsRepository } from "./storage/repositories/settings.repository.j
 import { ToolConfigRepository } from "./storage/repositories/tool-config.repository.js";
 import { SkillConfigRepository } from "./storage/repositories/skill-config.repository.js";
 import { HarnessConfigRepository } from "./storage/repositories/harness-config.repository.js";
-import { CONFIG_SCHEMA, getNamespaceSchema, localizeConfigSchema } from "./core/config-schema.js";
+import { CONFIG_SCHEMA, envPolicyWithSandbox, getNamespaceSchema, localizeConfigSchema } from "./core/config-schema.js";
 import { ConfigResolver, isEnvLocked, resolveNamespaceValues, validateNamespacePatch } from "./core/config-resolver.js";
 import { ToolRegistry } from "./core/tool-registry.js";
 import { createContextMaterialBuilder } from "./core/context-material.js";
@@ -167,6 +167,8 @@ import { OpenAICompatibleDriver } from "./adapters/openai-driver.js";
 import { FsEditTool, FsReadTool, FsWriteTool } from "./tools/system/fs-tools.js";
 import { BashRunTool, createBashRunTool } from "./tools/system/bash-tool.js";
 import { SeatbeltSandboxProvider } from "./core/sandbox/seatbelt-provider.js";
+import { WindowsAccountSandboxProvider } from "./core/sandbox/windows-account.js";
+import { resolveDataPaths } from "./storage/paths.js";
 import { EgressProxy } from "./core/sandbox/egress-proxy.js";
 import { GlobTool, GrepTool } from "./tools/system/search-tools.js";
 import { FinishTaskTool } from "./tools/system/finish-task-tool.js";
@@ -616,6 +618,13 @@ export function createHarnessServer(options: ServerOptions = {}) {
   // 联动校验（§9 不变式 4）：sandboxProvider ≠ direct 时 bashEnvPolicy=inherit 强制降
   // safe——否则密钥被显式传进墙内，与沙箱语义矛盾。
   const seatbeltProvider = new SeatbeltSandboxProvider();
+  // M4-W2 Windows 账户沙箱（sandbox-hardfloor-plan §7）：凭据 blob 与 provisioning
+  // 脚本落「库文件同级的 sandbox/ 目录」（--db 覆盖时随库走，与 CLI sandbox status 同口径）
+  const sandboxDataDir =
+    options.dbPath && options.dbPath !== ":memory:"
+      ? path.dirname(options.dbPath)
+      : resolveDataPaths().dataDir.path;
+  const windowsAccountProvider = new WindowsAccountSandboxProvider({ dataDir: sandboxDataDir });
   // M3 出口代理（sandbox-hardfloor-plan §6）：服务进程内单例；被拒主机走 eventSink
   // 运维日志（可 grep 的 EGRESS_DENIED 码）——诊断同时经 403 响应体喂回模型 stderr
   const egressProxy = new EgressProxy({
@@ -634,18 +643,23 @@ export function createHarnessServer(options: ServerOptions = {}) {
       : [];
   registerBuiltIn(
     createBashRunTool(async () => {
-      // envLock 的 env 值不经选项校验直通（config-resolver 口径），此处防御性归一：非法值 fail-closed 回落 safe
       const tools = await configResolver.resolve("tools");
       const security = await configResolver.resolve("security");
-      // 联动校验：inherit 与沙箱互斥（强制降 safe，fail-closed 语义）。
-      // 沙箱开关在「安全」命名空间（与权限模式/网络边界同页），环境变量策略仍在「工具策略」
-      if (security?.sandboxProvider === "seatbelt" && tools?.bashEnvPolicy === "inherit") return "safe";
-      const raw = tools?.bashEnvPolicy;
-      return raw === "inherit" || raw === "strict" ? raw : "safe";
+      // 联动校验（§9 不变式 4，envPolicyWithSandbox 抽出为唯一事实源）：
+      // inherit 与沙箱互斥——任一非 direct 沙箱档（seatbelt / windows-account）
+      // 强制降 safe（fail-closed 语义）。沙箱开关在「安全」命名空间（与权限模式/
+      // 网络边界同页），环境变量策略仍在「工具策略」
+      return envPolicyWithSandbox(security?.sandboxProvider, tools?.bashEnvPolicy);
     }, async (workspaceRootPath) => {
       const security = await configResolver.resolve("security");
-      const configuredSeatbelt = security?.sandboxProvider === "seatbelt";
-      const provider = options.sandboxProvider ?? (configuredSeatbelt ? seatbeltProvider : undefined);
+      const configured = security?.sandboxProvider;
+      const provider =
+        options.sandboxProvider ??
+        (configured === "seatbelt"
+          ? seatbeltProvider
+          : configured === "windows-account"
+            ? windowsAccountProvider
+            : undefined);
       if (!provider || provider.name === "direct") return undefined;
       const networkProfile = security?.sandboxNetworkProfile === "open" ? "open" : "allowlist";
       // M3 出口代理（§6）：allowlist 档惰性起本地代理（随机端口），env 注入 +

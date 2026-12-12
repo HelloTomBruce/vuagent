@@ -31,3 +31,6 @@ promo/
 
 # 评测运行明细（本地留档不入库）
 evals/runs/
+
+# M4-W2 Windows 账户沙箱：墙内工作目录（runner/包装批处理/输出中转，成功自清理，异常残留不入库）
+.vuagent-sbx/

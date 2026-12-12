@@ -130,6 +130,10 @@ export const cliZhCN = {
   "c.doctor.sandboxEnableHint": "可开启：设置 → 安全 → Bash 沙箱",
   "c.doctor.sandboxProbeFailed": "沙箱已开启但自检失败：{reason}（每次 bash 调用都会被拒绝，不会降级直跑）",
   "c.doctor.sandboxProbeDegraded": "系统沙箱自检未通过（不可用或处于嵌套环境）；未开启沙箱时不受影响",
+  "c.doctor.sandboxWinEnabled": "Windows 账户沙箱已开启，自检通过（账户已建置、凭据可解密）",
+  "c.doctor.sandboxWinAvailable": "Windows 账户沙箱可用（账户已建置，当前未开启）",
+  "c.doctor.sandboxWinProbeFailed": "Windows 账户沙箱已开启但自检失败：{reason}（每次 bash 调用都会被拒绝，不会降级直跑）",
+  "c.doctor.sandboxWinProbeDegraded": "Windows 账户沙箱账户尚未建置或凭据不可解密；未开启沙箱时不受影响（开启前需以运行服务的账户提升执行 provisioning）",
   "c.doctor.reportNoError": "\n✓ 无 error 项（warn 为建议项）",
 
   // ---------------------------------------------------------- commands/sandbox-status.ts
@@ -139,6 +143,7 @@ export const cliZhCN = {
   "c.sandbox.labelOff": "未开启",
   "c.sandbox.state": "  状态：{label}",
   "c.sandbox.impl": "  实现：macOS 系统沙箱（{provider}）",
+  "c.sandbox.implWindows": "  实现：Windows 账户沙箱（{provider}，低权账户文件墙；网络为代理软约束）",
   "c.sandbox.sourceEnv": "  来源：环境变量 VUAGENT_SANDBOX_PROVIDER",
   "c.sandbox.sourceDefault": "  来源：默认设置（可在 设置 → 安全 → Bash 沙箱 中修改）",
   "c.sandbox.sourceDb": "  来源：设置页（已保存到本地库）",
@@ -147,7 +152,8 @@ export const cliZhCN = {
   "c.sandbox.probeFail": "  自检：✗ {reason}",
   "c.sandbox.directHint": "  当前未开启沙箱：命令可访问任意文件与网络（密钥环境变量仍会剥离，危险命令仍会强制人工审批）",
   "c.sandbox.darwinEnableHint": "  提示：开启后命令只能读写工作区，读不到 ~/.ssh 等敏感目录",
-  "c.sandbox.platformNote": "  Windows 暂无系统级沙箱支持；网络白名单只对沙箱内的命令生效",
+  "c.sandbox.winEnableHint": "  提示：开启 Windows 账户沙箱后，命令以低权账户运行，读不到 ~/.ssh 等敏感目录（网络为代理软约束）",
+  "c.sandbox.platformNote": "  当前平台暂无系统级沙箱支持；危险命令仍需人工审批，密钥环境变量仍会剥离",
 
   // ---------------------------------------------------------- commands/backup.ts
   "c.backup.errDbMissing": "✗ 库不存在：{path}（先 vuagent start 创建）",

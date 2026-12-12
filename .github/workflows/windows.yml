@@ -1,0 +1,35 @@
+name: Windows
+
+# M4-W2（sandbox-hardfloor-plan §7）：Windows 账户沙箱的 OS 集成测试与
+# CLI Windows 冒烟（T19）。windows-latest runner 以 runneradmin（本地管理员）
+# 运行——net user / icacls 的管理员前提在此满足；纯函数单测仍在 ubuntu CI 全量跑。
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # 沙箱域：纯函数单测（全平台）+ 真机集成（skipIf(win32) 在本 job 真跑，
+      # 含建隐藏账户/立墙/越界断言/变异验证）；CLI 含 Windows 冒烟（T19）
+      - name: Server sandbox tests (unit + Windows integration)
+        run: pnpm --filter @vuagent/server exec vitest run tests/sandbox-windows-account.test.ts tests/sandbox-windows-integration.test.ts
+
+      - name: CLI tests (incl. Windows smoke)
+        run: pnpm --filter @vuagent/cli test

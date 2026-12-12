@@ -57,8 +57,8 @@ ANTHROPIC_API_KEY=sk-ant-xxxxxx
 LOG_LEVEL=info                          # error | warn | info | debug
 VUAGENT_ALLOW_PRIVATE_FETCH=1           # allow web tools to reach intranet addresses (denied by default)
 VUAGENT_BASH_ENV_POLICY=allowlist       # bash subprocess environment policy
-# Command sandbox (opt-in, macOS only today; semantics in "Permissions & HITL")
-VUAGENT_SANDBOX_PROVIDER=seatbelt          # direct (default, run unwrapped) | seatbelt
+# Command sandbox (opt-in, macOS system sandbox / Windows account sandbox; semantics in "Permissions & HITL")
+VUAGENT_SANDBOX_PROVIDER=seatbelt          # direct (default, run unwrapped) | seatbelt | windows-account
 VUAGENT_SANDBOX_NETWORK_PROFILE=allowlist  # allowlist (default, hosts below only) | open
 VUAGENT_SANDBOX_NETWORK_HOSTS=registry.npmjs.org:443,github.com:443  # comma-separated host:port; empty = no network
 VUAGENT_SANDBOX_EXTRA_READ_PATHS=~/.nvm,~/.cargo  # readable, not writable, inside the sandbox
