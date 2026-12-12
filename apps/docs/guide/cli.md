@@ -70,6 +70,8 @@ vuagent 0.7.0
 ```bash
 vuagent doctor [--fix-lock] [--json]   # 体检：库完整性/体积、WAL 阈值、最大 turn 行、
                                       # top sessions、锁、端口、凭据、console 资源
+vuagent sandbox status [--json]       # 沙箱体检：是否开启（env > 库内设置 > 默认）、
+                                      # 平台是否支持、系统沙箱自检（可用性 / 嵌套）
 vuagent backup [--out <path>]         # VACUUM INTO 安全快照（写中可执行）→ exports/
 vuagent export [--out <file>]         # 逻辑导出（schemaVersion JSON，可检视/跨机）
 vuagent import <file> [--strategy skip|overwrite]

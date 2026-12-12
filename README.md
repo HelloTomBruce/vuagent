@@ -13,7 +13,7 @@ npm i -g @vuagent/cli
 vuagent                      # harness 服务 + web console，同端口 6880
 ```
 
-状态全部落在 `~/.vuagent`（`vuagent paths` 打印每条路径及来源），第二次启动会明确拒绝（单实例锁，退出码 3）。运维命令：`vuagent doctor`（体检：库完整性/WAL 体积/最大 turn 行/锁/端口/凭据）、`vuagent backup`（VACUUM INTO 安全快照）、`vuagent migrate --checkpoints`（0.6 数据拆行迁移）、`vuagent prune --older-than 30d`（显式清理）。
+状态全部落在 `~/.vuagent`（`vuagent paths` 打印每条路径及来源），第二次启动会明确拒绝（单实例锁，退出码 3）。运维命令：`vuagent doctor`（体检：库完整性/WAL 体积/最大 turn 行/锁/端口/凭据）、`vuagent sandbox status`（沙箱体检：是否开启 / 平台支持 / 系统沙箱自检）、`vuagent backup`（VACUUM INTO 安全快照）、`vuagent migrate --checkpoints`（0.6 数据拆行迁移）、`vuagent prune --older-than 30d`（显式清理）。
 
 细节见文档：[CLI 一条命令跑起来](https://hellotombruce.github.io/vuagent/guide/cli) ｜ [部署与生产运维](https://hellotombruce.github.io/vuagent/server/deployment)。
 
@@ -40,7 +40,7 @@ AI agent 产品缺的不是又一个聊天壳，而是完整的**运行时操作
                    ▼                                               │
    @vuagent/server ──────────── SSE 事件流 ───────────────▶ @vuagent/ui
    Agent Harness 服务端                                     Agent Ops 组件库（Vue 3）
-   ReAct 循环 · HITL 审批挂起 · 工具沙箱                      90 个强类型组件
+   ReAct 循环 · HITL 审批挂起 · 硬底线与命令沙箱                      90 个强类型组件
    会话检查点 · 断线重连 · 双轨可观测                         useAgentChat 流式状态机
                    ▲                                       注册表 + 动态渲染分发器
                    └────────── POST /api/action/:id ◀─────────┘
@@ -51,7 +51,7 @@ AI agent 产品缺的不是又一个聊天壳，而是完整的**运行时操作
 | 包 | 层 | 一句话 |
 |---|---|---|
 | [@vuagent/protocol](./packages/protocol/README.md) | 契约层 | TypeBox Schema 单一事实来源：18 事件流、11 个 ui_* 工具 Schema（含 ui_form 表单）、交互契约（回传信封 submit/cancel/patch + 组件交互分级声明 L0–L3）、组件四态生命周期；schema 单向推导类型，杜绝双事实来源漂移 |
-| [@vuagent/server](./packages/server/README.md) | 执行层 | 自研 Agent Harness：执行与 HTTP 连接解耦（断线重连/多端订阅）、权限交集 + deny-wins 审批、token 口径上下文压缩、诚实崩溃恢复、供应商 1:N 模型分层 |
+| [@vuagent/server](./packages/server/README.md) | 执行层 | 自研 Agent Harness：执行与 HTTP 连接解耦（断线重连/多端订阅）、权限交集 + deny-wins 审批、危险命令硬底线（任何模式强制人工确认）与 macOS 命令沙箱（opt-in，含出口白名单）、token 口径上下文压缩、诚实崩溃恢复、供应商 1:N 模型分层 |
 | [@vuagent/ui](./packages/ui/README.md) | 界面层 | 90 个组件 + Agent Runtime 子系统（流式状态机 / 渲染分发器 / 交互信封回传），npm 整包与 shadcn-vue 单文件拷贝双通道分发 |
 
 **一次对话的数据流**：宿主应用经 ui 的流式状态机发起请求 → server 的 ReAct 循环驱动模型与工具，执行过程以 `HarnessStreamEvent`（18 事件）经 SSE 推送 → ui 的渲染分发器把事件收敛为「文本块 + 组件块」混排流渐进渲染；高风险工具挂起等待审批，L2 交互家族（表单 / 选项拍板 / 向导 / 表格）与协作计划（ui_agent_plan `collaborative`）挂起等待人工输入（挂起卡按真实组件落库，刷新/恢复后原样续作），用户的决策与值以统一交互信封（`submit` / `cancel` / `patch`）经 `/api/action` 回传唤醒执行链路。链路上的每一个字段都出自 protocol——三端永远对着同一份 Schema 说话。

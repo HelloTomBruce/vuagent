@@ -28,6 +28,35 @@ When configuring tool approval policies, the **Deny-Wins** rule applies:
 The rules told to the model and the rules enforced by the server-side tool guard come from **the same pure-function computation**.
 This fundamentally eliminates model–code cognitive drift, such as "the prompt says it's allowed, but the call gets intercepted" or "the prompt says approval is required, but the tool executes directly".
 
+### 4. Hard floor: unskippable in any mode
+
+Intersection and deny-wins decide *whether* approval is needed; the hard floor decides that **some operations always need it** — it trusts neither the permission mode nor the configuration:
+
+* **Dangerous commands** (POSIX / Windows tables): recursive mass deletion (`rm -rf /`; evaluated per command segment, so `rm foo && rm -rf /` matches too), piping a remote script into a shell (`curl … | sh`), disk/boot destruction (`mkfs`, `dd of=/dev/…`), permission/account destruction, disabling security software, touching credential directories (`~/.ssh`, `$HOME/.aws` and `/Users/x/.ssh` are treated alike);
+* **Sensitive paths**: `fs_write` / `fs_edit` targeting `.ssh` / `.aws` / `.gnupg` / `.vuagent` / `.git` or shell rc files;
+* A hit forces approval suspension in **every permission mode (including `auto`)**; `requiresApproval=false` cannot override it, and an unanswered card falls back to the existing fail-closed timeout denial;
+* Only high-confidence patterns match (`rm -rf node_modules` and a plain `curl` do not) — a false positive costs one manual approval, a miss is covered by the command sandbox below.
+
+---
+
+## Command sandbox & egress allowlist (opt-in, macOS)
+
+With `security.sandboxProvider = seatbelt`, every `bash_run` command executes inside the macOS system sandbox (`sandbox-exec`); the default `direct` keeps zero regression.
+
+* **Three fail-closed gates**: probe (availability + nesting) → wall check (four assertions before the first command: workspace readable / credential dirs unreadable / direct egress blocked / no secrets in env) → kernel enforcement;
+* **If the wall cannot be raised, the call is refused** with a multi-line diagnosis — never downgraded to unsandboxed execution;
+* **bash only**: `fs_*` path fences remain at the application layer;
+* **Egress**: in allowlist mode the network goes only through a local proxy, gated per host by `security.sandboxNetworkHosts` (hot reload); denials name the host and emit an `EGRESS_DENIED` ops event.
+
+---
+
+## Autonomy ladder: session-level allowlist
+
+Besides Deny/Approve, the approval card offers a third option, **"Always allow this session"**: it approves once and records the tool name in the session's `approvalAllowlist`, so later calls of the same tool skip approval. It expires with the session.
+
+**The hard floor never enters the allowlist**: the guard chain gives the floor precedence → the approval route re-validates before writing (a forged `scope=session` is ignored) → the UI hides the entry on hard-floor cards. Only execution tools without an `interaction` declaration are eligible.
+
+
 ---
 
 ## HITL approval: true coroutine suspension (Promise semantics)

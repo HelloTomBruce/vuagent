@@ -1,6 +1,6 @@
 # @vuagent/server
 
-Vuagent Agent Harness 服务端：以 ReAct 循环驱动模型与工具的协作，内建 HITL 审批中断、工具沙箱、会话级检查点、渐进式 SSE 流与双轨可观测。
+Vuagent Agent Harness 服务端：以 ReAct 循环驱动模型与工具的协作，内建 HITL 审批中断、危险命令硬底线、macOS 命令沙箱、会话级检查点、渐进式 SSE 流与双轨可观测。
 
 ## 快速开始
 
@@ -45,7 +45,7 @@ pnpm --filter @vuagent/server verify:redis redis://127.0.0.1:6379  # Redis 形�
 1. **准入**：安全基线校验（Origin / 鉴权 / providerConfig 边界）→ 并发仲裁（同会话已有运行则拒绝或顶替）；
 2. **落 running 行**：轮次记录即时入库，进程崩溃后可被诚实恢复（见下）；
 3. **ReAct 回环**：每轮先按请求 ∩ 全局配置解析执行参数（maxSteps / 审批超时 / 上下文预算），再进入「模型流式响应 → 工具执行段」循环，直至模型不再发起工具调用、触及步数上限或看门狗超时；
-4. **工具执行段**（每步）：启停仲裁（禁用即移出模型可见定义 + 调用侧兜底报错）→ 工作区闸门（read-only 工作区拦截写工具）→ 权限交集判定 → 高风险工具转 HITL 挂起 → TypeBox 入参校验 + 超时竞速执行 → ui_* 卡片原地收敛 → 结果就地喂回上下文；
+4. **工具执行段**（每步）：启停仲裁（禁用即移出模型可见定义 + 调用侧兜底报错）→ 工作区闸门（read-only 工作区拦截写工具）→ 硬底线标记（危险命令 / 敏感路径）→ 权限交集判定 → 高风险工具转 HITL 挂起 → TypeBox 入参校验 + 超时竞速执行 → ui_* 卡片原地收敛 → 结果就地喂回上下文；
 5. **终态收尾**：done/error 幂等替换 running 行、token 用量与成本记账、轨迹台账落库、`turn_end` 广播。
 
 所有落库路径均为 best-effort / fail-open：持久化故障不阻断主链路，但会以运维事件显式告警。
@@ -198,9 +198,11 @@ pnpm --filter @vuagent/server verify:redis redis://127.0.0.1:6379  # Redis 形�
 
 依赖说明：终端能力依赖 `node-pty`（原生模块），当前 pin **1.2.0-beta.12**——1.1.0（latest）tarball 的 darwin `spawn-helper` 缺执行位且在 macOS 26/27 上崩溃（上游 [microsoft/node-pty#850](https://github.com/microsoft/node-pty/issues/850) / [#919](https://github.com/microsoft/node-pty/issues/919)，修复仅发布于 beta 通道）；上游出稳定修复版后可解除 pin。
 
-### 沙箱演示分支
+### 演示轮次（无凭据分支）
 
 无模型凭据时的演示轮次（固定脚本渲染计划/差异/终端卡片）与 ReAct 主流程完全隔离，演示内容不进入主循环，主流程保持纯净。
+
+> 该分支与「安全模型 → 命令沙箱」无关：它只是无 Key 时的脚本化演示（`core/demo-turn.ts`，原名 `sandbox-demo` 已更名以免与真实沙箱混淆）。
 
 ## 安全模型
 
@@ -223,8 +225,56 @@ pnpm --filter @vuagent/server verify:redis redis://127.0.0.1:6379  # Redis 形�
 | providerConfig 边界 | 默认拒绝前端自带供应商配置（任意 baseUrl 转发 = SSRF + 凭据外带面），仅允许切换服务端已登记的模型档案；显式开启 BYO 模式后风险自担 |
 | 私网访问 | web_fetch 默认拒绝私网 / 本机地址（SSRF 防护，含 IPv4-mapped IPv6 形态与重定向逐跳复检），env 显式放行且锁定配置项 |
 | 终端 PTY | 工作区交互终端（右栏终端 tab）：shell 与 argv **固定**（不接受客户端传参），cwd 锁定工作区 rootPath；环境变量取最小集（PATH/HOME/USER/SHELL/TERM 等，不透传完整进程环境）；全局终端数上限 4（超出 409），输入帧 ≤8192 字符；宿主关闭时统一回收子进程树。与 bash 工具同属本地执行面，同样受绑定闸门 + Origin 白名单约束 |
+| 硬底线 | 危险命令与敏感路径在**任何权限模式（含 auto）**下强制人工审批，配置无法放行；审批超时走既有 fail-closed deny（无人值守永不自批） |
+| 命令沙箱 | opt-in（`sandboxProvider=seatbelt`，仅 macOS）：bash 在系统沙箱内执行——工作区可写、`~/.ssh` 等不可读、网络按白名单；沙箱立不起来时**拒绝执行**而非降级直跑 |
+| 出口白名单 | 沙箱 allowlist 档下 bash 的网络只经本地代理，按 `sandboxNetworkHosts` 逐主机放行（运行中热更新）；拒绝时报出主机名并写 `EGRESS_DENIED` 运维事件 |
+| 会话级白名单 | 审批卡「本会话总是允许」可豁免同类工具的后续审批，**硬底线不可豁免**；白名单随会话存续、会话结束即失效 |
 
 风险声明：开启远端访问等于把本机执行权暴露给令牌持有者；生产部署需要 TLS + 完整多租户隔离（另行规划）。
+
+### 硬底线：危险命令强制人工审批
+
+审批闸门管的是「这条命令要不要人点一下」，硬底线管的是「**有些命令永远必须人点**」——它不信任权限模式、也不信任配置。
+
+- **匹配器**（`core/dangerous-commands.ts`，纯函数、POSIX / Windows 双表）：递归删除大盘（`rm -rf /`、`~`、通配；**按命令段逐段判定**——`rm foo && rm -rf /` 同样命中）、管道执行远程脚本（`curl … | sh`、`iex (iwr …)`）、磁盘/引导破坏（`mkfs`、`dd of=/dev/…`、`Format-Volume`、`bcdedit`）、权限/账户破坏、关闭安全软件、凭据目录触碰（路径段口径：`~/.ssh`、`$HOME/.aws`、`/Users/x/.ssh` 一视同仁）；
+- **敏感路径**：`fs_write` / `fs_edit` 的目标落在 `.ssh` / `.aws` / `.gnupg` / `.vuagent` / `.git` 或 shell rc（`.zshrc` 等）时同样命中；
+- **语义是 escalate-to-human 而非静默拦截**：命中即强制挂起审批（`auto` 也不例外），`toolCfg.requiresApproval=false` 放行不了；无人应答则走既有 180s fail-closed deny；
+- **只收高置信模式**：宁可漏、不可误伤日常命令（`rm -rf node_modules`、无管道的 `curl` 不命中）。误报成本是一次人工放行，漏报由下面的命令沙箱兜底——两层互为保险；
+- 审计面：`suspended` / `tool_call_result` 事件与审批卡携带 `floor: "hard-floor"`，审批卡标题换成 `[硬底线] …` 的人话警告。
+
+### 命令沙箱：macOS Seatbelt
+
+`security.sandboxProvider = seatbelt` 时，`bash_run` 的每条命令都经 `sandbox-exec` 在系统沙箱内执行（macOS 自带，零安装）。默认 `direct`（无沙箱）——**零回归**是默认值。
+
+三道 **fail-closed** 闸，任一不过即拒绝该次调用并返回多行诊断，**绝不降级为无沙箱执行**：
+
+1. **probe**：`sandbox-exec` 可用性 + 嵌套检测（macOS 沙箱不可嵌套；服务本身跑在另一沙箱内时如实拒绝，结果实例级缓存）；
+2. **墙体验证**（会话首个 bash 调用前，在真墙内跑四项断言，按策略哈希缓存）：工作区可读 / 凭据目录不可读 / 直连外网失败 / `printenv` 无密钥类变量——第四项跑在**真实命令将看到的环境**（净化后的子进程 env）里，而不是服务进程 env；
+3. **内核强制**：SBPL profile 按策略渲染（工作区与私有 tmp 可写、系统目录只读、`deny default` 起步），policy 变化即新 profile。
+
+边界说明：
+
+- **只包 `bash_run`**：`fs_read` / `fs_write` / `fs_edit` 的路径围栏仍是应用层的 `resolveInWorkspace`，不经 OS 墙；
+- 工具链（`node` / `git`）跑不起来时用 `security.sandboxExtraReadPaths` 补只读目录（如 `~/.nvm`、`~/.cargo`）；
+- `sandboxProvider ≠ direct` 时 `bashEnvPolicy=inherit` 会被强制降为 `safe`——否则密钥被显式传进墙内；
+- 沙箱是**服务器级配置**，工作区/会话无权覆盖（防被 clone 的仓库自降围栏）。
+
+### 出口白名单：沙箱内的网络
+
+allowlist 档（默认）下，沙箱内命令的**物理**网络出口只有本地代理端口：
+
+- 服务进程内起一个本地 HTTP 代理（`node:http` + CONNECT 隧道，零新依赖），按 `security.sandboxNetworkHosts`（`host:port`，支持只写 `host` 表示全端口）逐主机校验；
+- 代理变量（`HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY`）由沙箱层注入，curl / git / npm 等代理感知程序自动走它；**不走代理变量的程序由 SBPL 只放行代理端口兜底**（macOS 物理无路）；
+- 被拒时 403 响应体**报出主机名与放行指引**（curl/git 会把它带进 stderr，模型据此转告用户），并写 `EGRESS_DENIED` 运维事件；
+- 白名单运行中热更新，无需重启代理或沙箱；
+- **Windows 无 OS 网络墙**：该档位在 Windows 上只是「软约束」（依赖程序遵守代理变量），残余风险如实披露。
+
+### 自主权阶梯：会话级白名单
+
+审批卡除「拒绝 / 批准」外提供第三选项「**本会话总是允许**」：批准本次并把这个工具名写入 `SessionEntity.approvalAllowlist`，后续同类调用免挂起（`approvalDecision` 守卫查表）。会话结束即失效。
+
+硬底线**永不进白名单**，三层防御：守卫链 floor 优先于白名单 → 审批路由写前用 `evaluateHardFloor` 复判（客户端伪造 `scope=session` 无效）→ UI 对硬底线卡不渲染该入口。此外只有**未声明 `interaction` 的执行类工具**可入表——模型自声明的 `ui_approval_card` 这类 UI 契约工具被排除。
+
 
 ## 启动与部署
 
@@ -243,7 +293,7 @@ pnpm --filter @vuagent/server verify:redis redis://127.0.0.1:6379  # Redis 形�
 | `VUAGENT_USER_SKILLS_DIR` | 用户级技能根目录；显式设置则只扫描该目录（部署共享技能库 / 测试隔离旋钮），不设 = 扫描 `~/.vuagent/skills` 与生态通用的 `~/.agents/skills` 双根 | 不设 = 双根 |
 | `OPENAI_API_KEY` / `OPENAI_BASE_URL` / `DEFAULT_MODEL` | 兜底模型凭据（未登记任何档案时使用） | — |
 
-安全相关环境变量（`VUAGENT_TOKEN` / `VUAGENT_ALLOW_UNSAFE_NETWORK` / `VUAGENT_ALLOW_BYO_PROVIDER` / `VUAGENT_ALLOW_PRIVATE_FETCH` / `VUAGENT_CORS_ORIGINS`）见「安全模型」一节。限流相关（`VUAGENT_RATE_LIMIT_GLOBAL` / `VUAGENT_RATE_LIMIT_PROBE` / `VUAGENT_TRUST_PROXY`）见 `.env.example` 注释——`VUAGENT_TRUST_PROXY=1` 仅限反代部署（客户端 IP 取 XFF 末段），直连保持默认。
+安全相关环境变量（`VUAGENT_TOKEN` / `VUAGENT_ALLOW_UNSAFE_NETWORK` / `VUAGENT_ALLOW_BYO_PROVIDER` / `VUAGENT_ALLOW_PRIVATE_FETCH` / `VUAGENT_CORS_ORIGINS`）见「安全模型」一节；沙箱相关（`VUAGENT_SANDBOX_PROVIDER` / `VUAGENT_SANDBOX_NETWORK_PROFILE` / `VUAGENT_SANDBOX_NETWORK_HOSTS` / `VUAGENT_SANDBOX_EXTRA_READ_PATHS`）同为部署级 env 锁。限流相关（`VUAGENT_RATE_LIMIT_GLOBAL` / `VUAGENT_RATE_LIMIT_PROBE` / `VUAGENT_TRUST_PROXY`）见 `.env.example` 注释——`VUAGENT_TRUST_PROXY=1` 仅限反代部署（客户端 IP 取 XFF 末段），直连保持默认。
 
 ### 存储形态
 

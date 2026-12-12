@@ -72,6 +72,9 @@ Exit code `3` (script-detectable). `VUAGENT_ALLOW_SHARED=1` is for tests / the R
 vuagent doctor [--fix-lock] [--json]   # Health check: DB integrity/size, WAL threshold,
                                        # largest turn row, top sessions, lock, port,
                                        # credentials, console assets
+vuagent sandbox status [--json]        # Sandbox check: on/off (env > DB setting > default),
+                                       # platform support, system sandbox self-check
+                                       # (availability / nesting)
 vuagent backup [--out <path>]         # Safe snapshot via VACUUM INTO (works mid-write) → exports/
 vuagent export [--out <file>]         # Logical export (schemaVersion JSON, inspectable/portable)
 vuagent import <file> [--strategy skip|overwrite]
