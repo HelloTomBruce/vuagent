@@ -77,7 +77,7 @@ describe("renderProvisioningScript", () => {
 
   it("密码就地生成（RNG），DPAPI 落盘，PROVISION_OK 哨兵", () => {
     expect(script).toContain("RandomNumberGenerator");
-    expect(script).toContain("ConvertFrom-SecureString");
+    expect(script).toContain("ProtectedData]::Protect");
     expect(script).toContain("$credFile = 'C:\\vuagent-data\\sandbox\\vua_sbx.cred'");
     expect(script).toContain("PROVISION_OK");
   });
@@ -226,7 +226,7 @@ describe("renderRunnerScript", () => {
   });
 
   it("DPAPI 解密失败 → 专用退出码（业务退出码区分）", () => {
-    expect(ps1).toContain("ConvertTo-SecureString");
+    expect(ps1).toContain("ProtectedData]::Unprotect");
     expect(ps1).toContain(`exit ${WIN_RUNNER_EXIT_CRED_FAIL}`);
   });
 
@@ -316,7 +316,7 @@ describe("WindowsAccountSandboxProvider", () => {
   it("凭据 blob 解密失败 → probe 拒绝（账户不匹配指引）", async () => {
     const stub = makeExecStub([
       [`net user ${WIN_SANDBOX_ACCOUNT}`, () => ({ stdout: "User name vua_sbx" })],
-      ["ConvertTo-SecureString", () => ({ code: 1, stderr: "decrypt fail" })],
+      ["ProtectedData]::Unprotect", () => ({ code: 1, stderr: "decrypt fail" })],
     ]);
     const p = new WindowsAccountSandboxProvider({ dataDir, platform: "win32", execAsync: stub.fn });
     const r = await p.probe();
@@ -327,7 +327,7 @@ describe("WindowsAccountSandboxProvider", () => {
   it("wrap 成功：ACL 同步 → 墙体验证 → runner 命令；墙结果按哈希缓存", async () => {
     const stub = makeExecStub([
       [`net user ${WIN_SANDBOX_ACCOUNT}`, () => ({ stdout: "ok" })],
-      ["ConvertTo-SecureString", () => ({ stdout: "CRED_OK" })],
+      ["ProtectedData]::Unprotect", () => ({ stdout: "CRED_OK" })],
       ["-acl.cmd", () => ({ stdout: "" })],
       ["-runner.ps1", () => ({ stdout: "WALL_OK\n" })],
     ]);
@@ -338,7 +338,7 @@ describe("WindowsAccountSandboxProvider", () => {
     // 子批处理含用户命令与代理注入
     const runnerFile = wrapped.command.match(/-File "(.*)"/)![1]!;
     const runner = await readFile(runnerFile, "utf8");
-    expect(runner).toContain("ConvertTo-SecureString");
+    expect(runner).toContain("ProtectedData]::Unprotect");
     const childFile = runner.match(/'\/d','\/c','"([^']+)"'/)![1]!;
     const child = await readFile(childFile, "utf8");
     expect(child).toContain("echo hello");
@@ -354,7 +354,7 @@ describe("WindowsAccountSandboxProvider", () => {
   it("墙体验证失败 → SandboxRefusedError（诊断含断言语义）", async () => {
     const stub = makeExecStub([
       [`net user ${WIN_SANDBOX_ACCOUNT}`, () => ({ stdout: "ok" })],
-      ["ConvertTo-SecureString", () => ({ stdout: "CRED_OK" })],
+      ["ProtectedData]::Unprotect", () => ({ stdout: "CRED_OK" })],
       ["-acl.cmd", () => ({ stdout: "" })],
       ["-runner.ps1", () => ({ code: 11, stdout: "FAIL: credential-dir readable: C:\\Users\\x\\.ssh" })],
     ]);
@@ -370,7 +370,7 @@ describe("WindowsAccountSandboxProvider", () => {
   it("ACL 同步失败 → 结构化拒绝（凭据目录拒绝步定位）", async () => {
     const stub = makeExecStub([
       [`net user ${WIN_SANDBOX_ACCOUNT}`, () => ({ stdout: "ok" })],
-      ["ConvertTo-SecureString", () => ({ stdout: "CRED_OK" })],
+      ["ProtectedData]::Unprotect", () => ({ stdout: "CRED_OK" })],
       ["-acl.cmd", () => ({ code: WIN_ACL_EXIT.CREDENTIAL_DENY_FAIL })],
     ]);
     const p = new WindowsAccountSandboxProvider({ dataDir, platform: "win32", execAsync: stub.fn });
@@ -386,7 +386,7 @@ describe("WindowsAccountSandboxProvider", () => {
   it("allowlist 档代理未就绪 → fail-closed 拒绝（Windows 无 OS 网络墙）", async () => {
     const stub = makeExecStub([
       [`net user ${WIN_SANDBOX_ACCOUNT}`, () => ({ stdout: "ok" })],
-      ["ConvertTo-SecureString", () => ({ stdout: "CRED_OK" })],
+      ["ProtectedData]::Unprotect", () => ({ stdout: "CRED_OK" })],
     ]);
     const p = new WindowsAccountSandboxProvider({ dataDir, platform: "win32", execAsync: stub.fn });
     const noProxyPolicy = buildSandboxPolicy({
@@ -410,7 +410,7 @@ describe("WindowsAccountSandboxProvider", () => {
     const credDir = path.join(workspace, "late-cred");
     const stub = makeExecStub([
       [`net user ${WIN_SANDBOX_ACCOUNT}`, () => ({ stdout: "ok" })],
-      ["ConvertTo-SecureString", () => ({ stdout: "CRED_OK" })],
+      ["ProtectedData]::Unprotect", () => ({ stdout: "CRED_OK" })],
       ["-acl.cmd", () => ({ stdout: "" })],
       ["-runner.ps1", () => ({ stdout: "WALL_OK\n" })],
     ]);
@@ -437,7 +437,7 @@ describe("WindowsAccountSandboxProvider", () => {
   it("runner 解密失败退出码映射为沙箱拒绝（非业务退出码）", async () => {
     const stub = makeExecStub([
       [`net user ${WIN_SANDBOX_ACCOUNT}`, () => ({ stdout: "ok" })],
-      ["ConvertTo-SecureString", () => ({ stdout: "CRED_OK" })],
+      ["ProtectedData]::Unprotect", () => ({ stdout: "CRED_OK" })],
       ["-acl.cmd", () => ({ stdout: "" })],
       ["-runner.ps1", () => ({ code: WIN_RUNNER_EXIT_CRED_FAIL, stderr: "undecryptable" })],
     ]);

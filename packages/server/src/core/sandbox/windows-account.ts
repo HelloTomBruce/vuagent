@@ -182,9 +182,14 @@ export function renderProvisioningScript(input: WindowsProvisioningInput): strin
     `New-Item -Path $regPath -Force | Out-Null`,
     `New-ItemProperty -Path $regPath -Name $acct -Value 0 -PropertyType DWord -Force | Out-Null`,
     ``,
-    `# DPAPI 凭据 blob（绑定本机 + 当前用户；-NoNewline 避免尾部 CRLF 破坏解密）`,
+    `# DPAPI 凭据 blob（绑定本机 + 当前用户；-NoNewline 避免尾部 CRLF 破坏解密）。`,
+    `# 用 ProtectedData 而非 ConvertFrom-SecureString：后者依赖 Microsoft.PowerShell.Security`,
+    `# 模块自动加载，在 PSModulePath 被污染的环境（CI 实证）直接炸；ProtectedData 是 GAC`,
+    `# 程序集（System.Security），Add-Type 显式加载零依赖。语义等价（CurrentUser 作用域）。`,
+    `Add-Type -AssemblyName System.Security`,
     `New-Item -ItemType Directory -Path (Split-Path -Parent $credFile) -Force | Out-Null`,
-    `Set-Content -LiteralPath $credFile -Encoding ascii -NoNewline -Value (ConvertTo-SecureString $pw -AsPlainText -Force | ConvertFrom-SecureString)`,
+    `$enc = [Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::Unicode.GetBytes($pw), $null, [Security.Cryptography.DataProtectionScope]::CurrentUser)`,
+    `Set-Content -LiteralPath $credFile -Encoding ascii -NoNewline -Value ([Convert]::ToBase64String($enc))`,
     `Write-Output 'PROVISION_OK'`,
     ``,
   ].join("\n");
@@ -389,11 +394,17 @@ export function renderRunnerScript(input: WindowsRunnerInput): string {
     `# vuagent 沙箱 runner（M4-W2；每次调用独立文件，勿复用）`,
     `$ErrorActionPreference = 'Stop'`,
     `try {`,
-    `  $secure = ConvertTo-SecureString -String ((Get-Content -LiteralPath ${psQuote(input.credFile)} -Raw).Trim())`,
+    `  Add-Type -AssemblyName System.Security`,
+    `  $enc = [Convert]::FromBase64String((Get-Content -LiteralPath ${psQuote(input.credFile)} -Raw).Trim())`,
+    `  $pwPlain = [Text.Encoding]::Unicode.GetString([Security.Cryptography.ProtectedData]::Unprotect($enc, $null, [Security.Cryptography.DataProtectionScope]::CurrentUser))`,
     `} catch {`,
     `  [Console]::Error.Write('vuagent sandbox: 凭据 blob 无法解密——需以运行服务的同一账户重跑 provisioning')`,
     `  exit ${WIN_RUNNER_EXIT_CRED_FAIL}`,
     `}`,
+    `# SecureString 手工组装（纯 .NET，不依赖 Microsoft.PowerShell.Security 模块）`,
+    `$secure = New-Object System.Security.SecureString`,
+    `$pwPlain.ToCharArray() | ForEach-Object { $secure.AppendChar($_) }`,
+    `$secure.MakeReadOnly()`,
     `$psc = New-Object System.Management.Automation.PSCredential(${psQuote(account)}, $secure)`,
     `try {`,
     `  # cmd 只认双引号路径（单引号会被当成文件名一部分）——带空格路径经双引号包裹传参`,
@@ -494,7 +505,7 @@ export class WindowsAccountSandboxProvider implements SandboxProvider {
     // 凭据 blob 可解密（DPAPI 绑定当前用户，解密失败 = provisioning 账户不匹配）
     try {
       const { stdout } = await this.execAsync(
-        `powershell -NoProfile -Command "try { ConvertTo-SecureString -String ((Get-Content -LiteralPath ${psQuote(this.credFile)} -Raw).Trim()) | Out-Null; Write-Output 'CRED_OK' } catch { exit 1 }"`,
+        `powershell -NoProfile -Command "try { Add-Type -AssemblyName System.Security; $b=[Convert]::FromBase64String((Get-Content -LiteralPath ${psQuote(this.credFile)} -Raw).Trim()); $null=[Security.Cryptography.ProtectedData]::Unprotect($b,$null,[Security.Cryptography.DataProtectionScope]::CurrentUser); Write-Output 'CRED_OK' } catch { exit 1 }"`,
         { timeout: 15_000 }
       );
       if (!stdout.includes("CRED_OK")) throw new Error("unexpected output");
