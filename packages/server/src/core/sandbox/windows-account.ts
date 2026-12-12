@@ -54,6 +54,17 @@ import { ENV_SECRET_SCAN_RE } from "./wall-check.js";
 
 const execAsyncDefault = promisify(execCb);
 
+/**
+ * PS1 落盘统一带 UTF-8 BOM：Windows PowerShell 5.1 对无 BOM 文件按系统 ANSI
+ * 代码页解读——脚本内的中文注释/诊断文本会成乱码字节，可能恰好破坏字符串
+ * 字面量导致 ParserError（CI 实证）。BOM 是 PS 判定 UTF-8 的唯一可靠信号。
+ */
+function withUtf8Bom(content: string): string {
+  return content.startsWith("﻿") ? content : `﻿${content}`;
+}
+/** 供测试/CLI 写盘时与 provider 同口径（provider 内部写盘已带 BOM） */
+export { withUtf8Bom };
+
 /* --------------------------------------------------------------------------
  * 纯函数区（全平台可测；Windows 语义仅体现在产出的脚本字符串里）
  * ------------------------------------------------------------------------ */
@@ -593,13 +604,13 @@ export class WindowsAccountSandboxProvider implements SandboxProvider {
     );
     await writeFile(
       runnerFile,
-      renderRunnerScript({
+      withUtf8Bom(renderRunnerScript({
         credFile: this.credFile,
         childFile,
         outFile,
         errFile,
         selfFile: runnerFile,
-      }),
+      })),
       "utf8"
     );
     return {
@@ -661,11 +672,11 @@ export class WindowsAccountSandboxProvider implements SandboxProvider {
     // 墙体验证（沙箱账户视角）：子批处理 = set 净化环境 + powershell 跑断言
     await writeFile(
       wallPs1,
-      renderWallCheckScriptPs1({
+      withUtf8Bom(renderWallCheckScriptPs1({
         workspaceRoot,
         credentialDirs: this.credentialDirs,
         proxyExpected: policy.networkProfile === "allowlist",
-      }),
+      })),
       "utf8"
     );
     await writeFile(
@@ -681,13 +692,13 @@ export class WindowsAccountSandboxProvider implements SandboxProvider {
     );
     await writeFile(
       runnerFile,
-      renderRunnerScript({
+      withUtf8Bom(renderRunnerScript({
         credFile: this.credFile,
         childFile: wallChild,
         outFile,
         errFile,
         selfFile: runnerFile,
-      }),
+      })),
       "utf8"
     );
     try {

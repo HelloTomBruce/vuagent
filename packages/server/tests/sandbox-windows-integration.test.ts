@@ -8,6 +8,7 @@ import { SandboxRefusedError, buildSandboxPolicy, type SandboxPolicy } from "../
 import {
   WIN_SANDBOX_ACCOUNT,
   WindowsAccountSandboxProvider,
+  withUtf8Bom,
 } from "../src/core/sandbox/windows-account.js";
 
 /**
@@ -85,7 +86,7 @@ describe.skipIf(!RUN_ON)("Windows 账户沙箱真机集成（windows-latest runn
     // provisioning：脚本内就地生成密码 + net user 建户 + 隐藏登录 UI + DPAPI 落盘
     const script = fixture.provider.provisioningScript();
     await mkdir(path.dirname(script.path), { recursive: true });
-    await writeFile(script.path, script.content, "utf8");
+    await writeFile(script.path, withUtf8Bom(script.content), "utf8");
     const provision = await execLines(
       `powershell -NoProfile -ExecutionPolicy Bypass -File "${script.path}"`
     );
@@ -162,7 +163,8 @@ describe.skipIf(!RUN_ON)("Windows 账户沙箱真机集成（windows-latest runn
         // 先删掉预置的凭据目录（模拟「验证时还不存在」）
         await rm(fx.credDir, { recursive: true, force: true });
         const script = fx.provider.provisioningScript();
-        await writeFile(script.path, script.content, "utf8");
+        await mkdir(path.dirname(script.path), { recursive: true });
+        await writeFile(script.path, withUtf8Bom(script.content), "utf8");
         await execLines(`powershell -NoProfile -ExecutionPolicy Bypass -File "${script.path}"`);
         // wrap #1：目录不存在 → sync 跳过 Deny → 验证通过（缓存）
         const w1 = await fx.provider.wrap("echo first", policyOf(fx.workspace));
@@ -193,7 +195,8 @@ describe.skipIf(!RUN_ON)("Windows 账户沙箱真机集成（windows-latest runn
       const fx = await makeFixture("mutb");
       try {
         const script = fx.provider.provisioningScript();
-        await writeFile(script.path, script.content, "utf8");
+        await mkdir(path.dirname(script.path), { recursive: true });
+        await writeFile(script.path, withUtf8Bom(script.content), "utf8");
         await execLines(`powershell -NoProfile -ExecutionPolicy Bypass -File "${script.path}"`);
         const dirty = policyOf(fx.workspace, { VUA_TEST_SECRET_TOKEN: "should-not-enter-wall" });
         try {
