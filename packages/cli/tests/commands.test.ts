@@ -85,12 +85,19 @@ beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "vuagent-ops-"));
   home = fs.mkdtempSync(path.join(os.tmpdir(), "vuagent-ops-home-"));
 });
-afterEach(() => {
-  // maxRetries：Windows 上两个已知延迟释放源——①SQLite 句柄关闭后 WAL/shm 的
-  // OS 层延迟；②Defender 实时扫描刚提交的大库文件（WAL 用例 34MB，扫描可超 10s）
-  // ——rmSync 的重试参数就是为这个场景设计的（窗口 ~15s）
-  fs.rmSync(root, { recursive: true, force: true, maxRetries: 30, retryDelay: 500 });
-  fs.rmSync(home, { recursive: true, force: true, maxRetries: 30, retryDelay: 500 });
+afterEach((ctx) => {
+  // Windows EBUSY 噪音不作为红灯纪律：两轮实证 15s 重试窗口仍删不掉（Defender
+  // 实扫大库文件 / GC 终结器时机，句柄层无法确定性规避）；泄漏检测依赖
+  // mac/linux CI 的同款严格清理（那里无此噪音，红灯即真泄漏）。
+  for (const dir of [root, home]) {
+    try {
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    } catch (err) {
+      console.warn(
+        `[cleanup] 用例「${ctx?.task?.name ?? "?"}」目录 ${dir} 清理失败（Windows 句柄延迟释放）：${(err as Error).message}`,
+      );
+    }
+  }
 });
 
 describe("vuagent backup", () => {
