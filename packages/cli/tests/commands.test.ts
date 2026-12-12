@@ -86,8 +86,10 @@ beforeEach(() => {
   home = fs.mkdtempSync(path.join(os.tmpdir(), "vuagent-ops-home-"));
 });
 afterEach(() => {
-  fs.rmSync(root, { recursive: true, force: true });
-  fs.rmSync(home, { recursive: true, force: true });
+  // maxRetries：Windows 上刚关闭的 SQLite 句柄（WAL/shm 释放有延迟）会让
+  // 立即删除报 EBUSY——libuv 的重试参数就是为这个场景设计的
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
 
 describe("vuagent backup", () => {

@@ -78,8 +78,9 @@ export async function runDoctor(paths: DataPaths, options: { json?: boolean; fix
     add("db", "warn", copy("c.doctor.dbMissing", { path: dbFile }), copy("c.doctor.dataDirAutoCreateHint"));
   } else {
     const dbSize = fs.statSync(dbFile).size;
+    let db: Awaited<ReturnType<typeof openDb>> | undefined;
     try {
-      const db = await openDb(dbFile);
+      db = await openDb(dbFile);
       const quick = (db.prepare("PRAGMA quick_check").get() as { quick_check: string }).quick_check;
       if (quick === "ok") {
         add("db", "ok", copy("c.doctor.dbOk", { path: dbFile, size: formatBytes(dbSize) }));
@@ -144,6 +145,14 @@ export async function runDoctor(paths: DataPaths, options: { json?: boolean; fix
       db.close();
     } catch (err) {
       add("db", "error", copy("c.doctor.dbOpenFailed", { message: (err as Error).message }));
+    } finally {
+      // 句柄不依赖 GC 终结器释放（Windows 上打开的库文件不可删除——测试清理会
+      // EBUSY；中间路径抛错也必须关，finally 是唯一可靠位置）
+      try {
+        db?.close();
+      } catch {
+        /* 已关闭 */
+      }
     }
 
     // WAL 阈值

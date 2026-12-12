@@ -59,7 +59,9 @@ describe("runSandboxStatus（windows-account 档）", () => {
     expect(report.label).toBe("on");
     expect(report.source).toBe("env");
     expect(report.platformSupported).toBe(process.platform === "win32");
-    expect((report.probe as { ok: boolean }).ok).toBe(process.platform === "win32");
+    // probe fail-closed 双路径殊途同归（本测试不跑 provisioning）：darwin=平台门拒、
+    // windows job=沙箱账户未建置拒——两种平台的合法结果都是 false
+    expect((report.probe as { ok: boolean }).ok).toBe(false);
   });
 
   it("direct 档跳过自检：退出码 0 + 未开启提示（零回归）", async () => {
