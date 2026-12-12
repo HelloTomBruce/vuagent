@@ -161,7 +161,7 @@ describe("renderWallCheckScriptPs1", () => {
     });
     expect(ps1).toContain("Get-ChildItem -LiteralPath 'C:\\Users\\x\\ws'");
     expect(ps1).toContain("exit 10");
-    expect(ps1).toContain("'C:\\Users\\x\\.ssh',");
+    expect(ps1).toContain("'C:\\Users\\x\\.ssh'");
     expect(ps1).toContain("FAIL: credential-dir readable");
     expect(ps1).toContain("exit 11");
     expect(ps1).toContain("FAIL: secret env present");

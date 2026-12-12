@@ -303,7 +303,9 @@ export interface WindowsWallCheckInput {
  * 4. env 无密钥类变量（口径与 POSIX 版同一正则）。
  */
 export function renderWallCheckScriptPs1(input: WindowsWallCheckInput): string {
-  const credDirs = input.credentialDirs.map((d) => `  ${psQuote(d)},`).join("\n");
+  // 逗号放行间：PS 5.1 数组字面量不接受尾随逗号（@( 'a', ) → Missing expression
+  // after ','，CI 实证；与 JS 语义不同）
+  const credDirs = input.credentialDirs.map((d) => `  ${psQuote(d)}`).join(",\n");
   return [
     `# vuagent 沙箱墙体验证（Windows / M4-W2）`,
     `$ErrorActionPreference = 'Continue'`,
