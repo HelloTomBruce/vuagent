@@ -697,7 +697,11 @@ export class WindowsAccountSandboxProvider implements SandboxProvider {
       wallChild,
       renderChildWrapperCmd({
         env: policy.baseEnv,
-        cwd: workspaceRoot,
+        // CWD 落 SystemRoot：PS 5.1 启动时把 FileSystem provider 当前位置设到 CWD，
+        // 账户令牌对 CWD 的 provider 初始化被拒会毒化所有 cmdlet（CI 实证：连
+        // Write-Output 都报 CWD Access denied，而 NTFS DACL 里 vua_sbx:(M) 明确在）。
+        // 墙体验证全部用绝对路径，不依赖 CWD。用户命令场景仍以工作区为 CWD。
+        cwd: process.env.SystemRoot || "C:\\Windows",
         command: `powershell -NoProfile -ExecutionPolicy Bypass -File "${wallPs1}"`,
         proxyPort: policy.proxyPort,
         proxyEnabled: policy.proxyEnabled,
