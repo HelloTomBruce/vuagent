@@ -73,7 +73,7 @@ describe("renderProvisioningScript", () => {
     // 「net user $acct」（无密码纯查询，存在性探测）不涉密、允许
     expect(script).not.toContain("net user $acct $pw");
     expect(script).toContain('WinNT://./$acct,user');
-    expect(script).toContain("$existing.SetPassword($pw)");
+    expect(script).toContain("$user.SetPassword($pw)");
     expect(script).toContain("$parent.Create('user', $acct)");
     expect(script).toContain("SpecialAccounts\\UserList");
     expect(script).toContain("-Value 0");
