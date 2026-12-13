@@ -142,7 +142,7 @@ export async function runDoctor(paths: DataPaths, options: { json?: boolean; fix
         );
       }
 
-      db.close();
+      // close 由下方 finally 统一执行（成功/异常路径一处收口，避免双关）
     } catch (err) {
       add("db", "error", copy("c.doctor.dbOpenFailed", { message: (err as Error).message }));
     } finally {

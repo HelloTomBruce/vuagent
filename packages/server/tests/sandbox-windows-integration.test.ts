@@ -67,6 +67,20 @@ async function makeFixture(tag: string): Promise<Fixture> {
   return { dataDir, workspace, credDir, credFile, provider };
 }
 
+/** provisioning 样板（main 与变异 fixture 共用）：写盘（BOM）→ 提升执行 → 断言哨兵 */
+async function provisionFixture(fx: Fixture): Promise<void> {
+  const script = fx.provider.provisioningScript();
+  await mkdir(path.dirname(script.path), { recursive: true });
+  await writeFile(script.path, withUtf8Bom(script.content), "utf8");
+  const provision = await execLines(
+    `powershell -NoProfile -ExecutionPolicy Bypass -File "${script.path}"`
+  );
+  expect(
+    provision.stdout,
+    `provisioning 需管理员（exit ${provision.code}）：${provision.stderr}`
+  ).toContain("PROVISION_OK");
+}
+
 function policyOf(workspace: string, baseEnv: Record<string, string> = {}): SandboxPolicy {
   return buildSandboxPolicy({
     writableRoots: [workspace],
@@ -83,17 +97,8 @@ describe.skipIf(!RUN_ON)("Windows 账户沙箱真机集成（windows-latest runn
 
   beforeAll(async () => {
     fixture = await makeFixture("main");
-    // provisioning：脚本内就地生成密码 + net user 建户 + 隐藏登录 UI + DPAPI 落盘
-    const script = fixture.provider.provisioningScript();
-    await mkdir(path.dirname(script.path), { recursive: true });
-    await writeFile(script.path, withUtf8Bom(script.content), "utf8");
-    const provision = await execLines(
-      `powershell -NoProfile -ExecutionPolicy Bypass -File "${script.path}"`
-    );
-    expect(
-      provision.stdout,
-      `provisioning 需管理员（exit ${provision.code}）：${provision.stderr}`
-    ).toContain("PROVISION_OK");
+    // provisioning：ADSI 建户（密码零命令行）+ 隐藏登录 UI + DPAPI 落盘 + profile 预热
+    await provisionFixture(fixture);
     // probe 必须过（账户存在 + 凭据可解密）
     const probe = await fixture.provider.probe();
     expect(probe.ok, probe.reason ?? "").toBe(true);
@@ -122,6 +127,17 @@ describe.skipIf(!RUN_ON)("Windows 账户沙箱真机集成（windows-latest runn
       // 产物真实落在工作区（且服务账户可读回——ACL 继承）
       const probe = await readFile(path.join(fixture.workspace, "probe.txt"), "utf8");
       expect(probe.trim()).toBe("content");
+      // winsock 冒烟（评审 Required）：safe 档 env 下的墙内真实程序（依赖
+      // SystemRoot/Winsock 初始化）可用——ping 走 loopback，不依赖外网
+      const ping = await fixture.provider.wrap("ping -n 1 127.0.0.1", policyOf(fixture.workspace));
+      const rp = await execLines(ping.command);
+      expect(rp.code, `stderr: ${rp.stderr}`).toBe(0);
+      expect(rp.stdout).toMatch(/TTL=/i);
+      // 提权面隔离（评审 C1）：沙箱账户读不到 runner.ps1（服务账户专属域）
+      const w2 = await fixture.provider.wrap("echo x2", policyOf(fixture.workspace));
+      const runnerPath = w2.command.match(/-File "(.*)"/)![1]!;
+      const leak = await execLines(`powershell -NoProfile -Command "try { Get-Content -LiteralPath '${runnerPath.replace(/'/g, "''")}' -ErrorAction Stop | Out-Null; Write-Output 'RUNNER_READABLE' } catch { Write-Output 'RUNNER_DENIED' }"`);
+      expect(leak.stdout).toContain("RUNNER_DENIED");
     },
     LONG
   );
@@ -162,10 +178,7 @@ describe.skipIf(!RUN_ON)("Windows 账户沙箱真机集成（windows-latest runn
       try {
         // 先删掉预置的凭据目录（模拟「验证时还不存在」）
         await rm(fx.credDir, { recursive: true, force: true });
-        const script = fx.provider.provisioningScript();
-        await mkdir(path.dirname(script.path), { recursive: true });
-        await writeFile(script.path, withUtf8Bom(script.content), "utf8");
-        await execLines(`powershell -NoProfile -ExecutionPolicy Bypass -File "${script.path}"`);
+        await provisionFixture(fx);
         // wrap #1：目录不存在 → sync 跳过 Deny → 验证通过（缓存）
         const w1 = await fx.provider.wrap("echo first", policyOf(fx.workspace));
         const r1 = await execLines(w1.command);
@@ -195,10 +208,7 @@ describe.skipIf(!RUN_ON)("Windows 账户沙箱真机集成（windows-latest runn
     async () => {
       const fx = await makeFixture("mutb");
       try {
-        const script = fx.provider.provisioningScript();
-        await mkdir(path.dirname(script.path), { recursive: true });
-        await writeFile(script.path, withUtf8Bom(script.content), "utf8");
-        await execLines(`powershell -NoProfile -ExecutionPolicy Bypass -File "${script.path}"`);
+        await provisionFixture(fx);
         const dirty = policyOf(fx.workspace, { VUA_TEST_SECRET_TOKEN: "should-not-enter-wall" });
         try {
           await fx.provider.wrap("echo x", dirty);

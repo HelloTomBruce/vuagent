@@ -33,11 +33,15 @@
  * - 网络为代理软约束：不走代理变量的程序可直连外网；
  * - bash-tool 超时强杀 runner 时，子进程可能以沙箱账户成为孤儿（仍受
  *   文件墙约束；残留进程需手工 taskkill /FI "USERNAME eq vua_sbx"）。
+ *   提权面已隔离（评审 C1）：runner.ps1/out/err 落服务账户专属域
+ *   （dataDir/sandbox，沙箱账户零权限）——孤儿进程改写 runner 的逃逸
+ *   向量被物理关闭；墙内可写区只剩无提权内容的批处理/断言脚本。
  */
 
 import { exec as execCb } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { mkdir, unlink, writeFile } from "node:fs/promises";
+import { readdirSync, statSync, unlinkSync } from "node:fs";
 import { existsSync } from "node:fs";
 import os from "node:os";
 import { join } from "node:path";
@@ -60,7 +64,7 @@ const execAsyncDefault = promisify(execCb);
  * 字面量导致 ParserError（CI 实证）。BOM 是 PS 判定 UTF-8 的唯一可靠信号。
  */
 function withUtf8Bom(content: string): string {
-  return content.startsWith("﻿") ? content : `﻿${content}`;
+  return content.startsWith("\uFEFF") ? content : "\uFEFF" + content;
 }
 /** 供测试/CLI 写盘时与 provider 同口径（provider 内部写盘已带 BOM） */
 export { withUtf8Bom };
@@ -136,9 +140,12 @@ export function escapeCmdSetValue(v: string): string {
 export interface WindowsProvisioningInput {
   /** DPAPI 凭据 blob 落盘路径（<dataDir>/sandbox/<account>.cred） */
   credFile: string;
-  /** 账户名（缺省单例 vua_sbx） */
+  /** 账户名（缺省单例 vua_sbx；自定义时仅限 [A-Za-z0-9_] ≤20 字符——渲染前强校验） */
   account?: string;
 }
+
+/** Windows 本地账户名安全白名单（防值穿透进 cmd/ADSI 路径层） */
+const SAFE_ACCOUNT_RE = /^[A-Za-z0-9_]{1,20}$/;
 
 /**
  * 渲染 provisioning 脚本（PowerShell，需管理员，幂等）。
@@ -152,6 +159,10 @@ export interface WindowsProvisioningInput {
  */
 export function renderProvisioningScript(input: WindowsProvisioningInput): string {
   const account = input.account ?? WIN_SANDBOX_ACCOUNT;
+  // 值会进 cmd/ADSI 路径层（psQuote 只防 PS 单引号层）——渲染前白名单强校验
+  if (!SAFE_ACCOUNT_RE.test(account)) {
+    throw new Error(`账户名不合法（仅限 [A-Za-z0-9_] ≤20 字符）：${account}`);
+  }
   return [
     `# vuagent Windows 账户沙箱 provisioning（M4-W2 / sandbox-hardfloor-plan §7）`,
     `# 需以「待运行服务的同一账户」提升（管理员）执行；重跑幂等（重置密码并重写凭据 blob）。`,
@@ -160,32 +171,30 @@ export function renderProvisioningScript(input: WindowsProvisioningInput): strin
     `$credFile = ${psQuote(input.credFile)}`,
     ``,
     `# 密码就地生成（RNG），四类复杂度；明文不出本进程`,
-    `# 长度钉 14：net.exe 对 >14 字符密码弹 LM 兼容性 Y/N 控制台确认（读控制台`,
-    `# 句柄而非 stdin，管道/重定向喂不进去），非交互环境直接失败——14 不触发`,
-    `# 该提示，交互路径彻底消失（CI 四轮实证定位）。14 满足默认复杂度策略（≥8）。`,
+    `# ADSI 建户/重置（评审 R1：密码零命令行）——net.exe 的命令行参数会被`,
+    `# 本机任意进程经 Win32_Process.CommandLine 读到（早期实现踩过，注释声称`,
+    `# 「不上命令行」与实现不符已纠正）；SetPassword 走 COM 内存无此暴露。`,
+    `# ADSI 无 net.exe 的 LM 兼容性确认限制 → 密码可回 20 字符（更强）。`,
     `$bytes = New-Object byte[] 32`,
     `[System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)`,
-    `$pw = ([Convert]::ToBase64String($bytes) -replace '[^A-Za-z0-9]', '').Substring(0, 10) + 'aZ9!'`,
+    `$pw = ([Convert]::ToBase64String($bytes) -replace '[^A-Za-z0-9]', '').Substring(0, 16) + 'aZ9!'`,
     ``,
-    `# 建户或重置密码（仅 Users 组；不过期、不可自改）`,
-    `# 一律经 cmd /c 执行 net（PS 5.1 下原生命令 stderr 的 2>&1 会包装成`,
-    `# RemoteException 干扰诊断与 EAP；cmd 内部重定向完全绕开）。`,
-    `# echo Y| 自动应答：密码 >14 字符触发 LM 兼容性 Y/N 确认，非交互环境`,
-    `# 下提示失效即 "No valid response was provided"（CI 三轮实证定位）。`,
+    `# 建户或重置密码（仅 Users 组；不过期 + 不可自改 = userFlags 0x10040）`,
     `$ErrorActionPreference = 'Continue'`,
-    `$null = cmd /c "echo Y| net user $acct $pw 2>&1"`,
-    `$rc = $LASTEXITCODE`,
+    `$existing = $null`,
+    `try { $existing = [ADSI]("WinNT://./$acct,user"); $null = $existing.NativeObject } catch { $existing = $null }`,
     `$ErrorActionPreference = 'Stop'`,
-    `if ($rc -ne 0) {`,
-    `  # 两级降级：全开关（不过期/不可自改）→ 纯 /add（个别本地策略会拒特定开关）`,
-    `  $null = cmd /c "echo Y| net user $acct $pw /add /active:yes /passwordchg:no /expires:never 2>&1"`,
-    `  if ($LASTEXITCODE -ne 0) {`,
-    `    $detail = (cmd /c "echo Y| net user $acct $pw /add 2>&1" | Out-String).Trim()`,
-    `    if ($LASTEXITCODE -ne 0) {`,
-    `      Write-Output ("PROVISION_FAIL net-add: " + $detail)`,
-    `      exit 1`,
-    `    }`,
-    `  }`,
+    `if ($null -ne $existing) {`,
+    `  $existing.SetPassword($pw)`,
+    `  $existing.Put('userFlags', 0x10000 -bor 0x40)`,
+    `  $existing.SetInfo()`,
+    `} else {`,
+    `  $parent = [ADSI]'WinNT://.'`,
+    `  $new = $parent.Create('user', $acct)`,
+    `  $new.SetInfo()`,
+    `  $new.SetPassword($pw)`,
+    `  $new.Put('userFlags', 0x10000 -bor 0x40)`,
+    `  $new.SetInfo()`,
     `}`,
     ``,
     `# 登录 UI 隐藏（HKLM，需管理员）`,
@@ -527,9 +536,13 @@ export class WindowsAccountSandboxProvider implements SandboxProvider {
   }
 
   async probe(): Promise<SandboxProbeResult> {
+    // 仅缓存成功（评审 R2）：失败不缓存——账户未建置/凭据缺失时用户照诊断
+    // 跑完 provisioning 后必须能自愈，永久负缓存会让指引变成死路。成功缓存
+    // 命中则跳过真查（一次 net user + 一次 PS 启动）。
     if (this.probeCache) return this.probeCache;
-    this.probeCache = await this.probeUncached();
-    return this.probeCache;
+    const result = await this.probeUncached();
+    if (result.ok) this.probeCache = result;
+    return result;
   }
 
   private async probeUncached(): Promise<SandboxProbeResult> {
@@ -602,8 +615,21 @@ export class WindowsAccountSandboxProvider implements SandboxProvider {
       proxyEnabled: policy.proxyEnabled,
       tmpDir: os.tmpdir(),
     });
-    const sbxDir = join(workspaceRoot, ".vuagent-sbx");
-    await mkdir(sbxDir, { recursive: true });
+    // 文件分域（评审 C1，安全边界）：
+    // - svcDir（<dataDir>/sandbox）：**服务账户专属域**——runner.ps1（含 DPAPI
+    //   解密逻辑，由服务账户 powershell 执行）与 out/err 中转、acl.cmd 落这里。
+    //   沙箱账户对此目录零权限（dataDir 是用户私有目录）——墙内身份改写 runner
+    //   的逃逸向量（孤儿进程窗口）被物理关闭；
+    // - wsDir（<workspace>/.vuagent-sbx）：**沙箱账户可读域**——只有「无提权
+    //   内容」的文件落这里：childFile/wallChild（沙箱账户 cmd 要读的批处理，
+    //   被改写最多以沙箱身份执行任意命令=沙箱本有权限）与 wall.ps1（断言脚本，
+    //   同理）。每次调用文件名带 pid-seq 唯一，改写旧文件无效果（runner 自清理）。
+    const svcDir = join(this.dataDir, WIN_SANDBOX_DIRNAME);
+    const wsDir = join(workspaceRoot, ".vuagent-sbx");
+    await mkdir(svcDir, { recursive: true });
+    await mkdir(wsDir, { recursive: true });
+    this.sweepStaleArtifacts(svcDir);
+    this.sweepStaleArtifacts(wsDir);
     // 序号先行分配：并发首个 wrap 的墙体验证与正式执行文件各自唯一（seatbelt R2 同款竞态防线）
     const seq = ++this.invocationCounter;
 
@@ -616,7 +642,7 @@ export class WindowsAccountSandboxProvider implements SandboxProvider {
     const wallKey = `${hash}:${credSig}`;
     let wall = this.wallCache.get(wallKey);
     if (!wall) {
-      wall = await this.syncAclAndVerify(sbxDir, workspaceRoot, policy, seq);
+      wall = await this.syncAclAndVerify(svcDir, wsDir, workspaceRoot, policy, seq);
       // retryable 的基础设施异常不缓存——下次 wrap 真实重试；成功与确定性失败都缓存
       if (wall.ok || !wall.retryable) {
         this.wallCache.set(wallKey, wall);
@@ -626,12 +652,14 @@ export class WindowsAccountSandboxProvider implements SandboxProvider {
       throw new SandboxRefusedError(wall.diagnosis);
     }
 
-    // 闸 3：以沙箱账户执行（runner 通道；越界由 NTFS 拒绝）
+    // 闸 3：以沙箱账户执行（runner 通道；越界由 NTFS 拒绝）。
+    // runner/out/err 在 svcDir（沙箱不可写，见上方文件分域注释）；childFile 在
+    // wsDir（沙箱 cmd 要读）
     const base = `run-${process.pid}-${seq}`;
-    const childFile = join(sbxDir, `${base}.cmd`);
-    const outFile = join(sbxDir, `${base}.out`);
-    const errFile = join(sbxDir, `${base}.err`);
-    const runnerFile = join(sbxDir, `${base}.ps1`);
+    const childFile = join(wsDir, `${base}.cmd`);
+    const outFile = join(svcDir, `${base}.out`);
+    const errFile = join(svcDir, `${base}.err`);
+    const runnerFile = join(svcDir, `${base}.ps1`);
     await writeFile(
       childFile,
       renderChildWrapperCmd({
@@ -662,20 +690,47 @@ export class WindowsAccountSandboxProvider implements SandboxProvider {
     };
   }
 
+  /**
+   * 陈旧产物清扫（评审 Required：wrap 内 writeFile 与 exec 之间 bash-tool 超时
+   * 强杀/runner 崩溃时，成功路径的自清理不会发生——按 mtime 阈值扫掉 60 分钟前
+   * 的运行产物（命名前缀 run-/wc-，provision 脚本与凭据 blob 不动）。幂等廉价，
+   * 每次 wrap 顺手做。
+   */
+  private sweepStaleArtifacts(dir: string): void {
+    const STALE_MS = 60 * 60 * 1000;
+    try {
+      const now = Date.now();
+      for (const name of readdirSync(dir)) {
+        if (!/^((run|wc)-\d+-\d+\.(cmd|ps1|out|err))$/.test(name)) continue;
+        const full = join(dir, name);
+        try {
+          if (now - statSync(full).mtimeMs > STALE_MS) unlinkSync(full);
+        } catch {
+          /* 单个文件失败不影响其余 */
+        }
+      }
+    } catch {
+      /* 目录尚不存在等：非致命 */
+    }
+  }
+
   /** ACL 同步（属主权限）→ 以沙箱账户跑墙体验证；任一步失败转结构化拒绝 */
   private async syncAclAndVerify(
-    sbxDir: string,
+    svcDir: string,
+    wsDir: string,
     workspaceRoot: string,
     policy: SandboxPolicy,
     seq: number
   ): Promise<{ ok: true } | { ok: false; diagnosis: string; retryable?: boolean }> {
     const base = `wc-${process.pid}-${seq}`;
-    const aclFile = join(sbxDir, `${base}-acl.cmd`);
-    const wallPs1 = join(sbxDir, `${base}-wall.ps1`);
-    const wallChild = join(sbxDir, `${base}-wall.cmd`);
-    const runnerFile = join(sbxDir, `${base}-runner.ps1`);
-    const outFile = join(sbxDir, `${base}.out`);
-    const errFile = join(sbxDir, `${base}.err`);
+    // 分域（见 wrap 内注释）：acl/runner/out/err = 服务账户域；wall 断言脚本与
+    // 沙箱 cmd = 沙箱可读域
+    const aclFile = join(svcDir, `${base}-acl.cmd`);
+    const runnerFile = join(svcDir, `${base}-runner.ps1`);
+    const outFile = join(svcDir, `${base}.out`);
+    const errFile = join(svcDir, `${base}.err`);
+    const wallPs1 = join(wsDir, `${base}-wall.ps1`);
+    const wallChild = join(wsDir, `${base}-wall.cmd`);
 
     // ACL 同步（服务账户 = 工作区属主，WriteDAC 免管理员）
     await writeFile(
@@ -702,7 +757,9 @@ export class WindowsAccountSandboxProvider implements SandboxProvider {
               : `exit ${e.code ?? "unknown"}`;
       return {
         ok: false,
-        retryable: false,
+        // retryable（评审 R3）：icacls 失败可能是瞬时占用/杀软扫描/网络盘抖动，
+        // 一律确定性缓存会让该 policy 组合「秒拒」到重启——与其他闸的缓存纪律对齐
+        retryable: true,
         diagnosis: [
           `[Vuagent Sandbox] 拒绝执行：ACL 同步失败（${step}），墙无法验证。`,
           `  服务账户需对工作区有属主权限；修复后重试，或关闭沙箱。`,

@@ -6,7 +6,7 @@
  * > 内置默认。早期只读环境变量，用户在设置里开了沙箱、CLI 却仍显示「未开启」——
  * 而这条命令正是用来验证沙箱的，会直接误导。
  */
-import { SeatbeltSandboxProvider, WindowsAccountSandboxProvider } from "@vuagent/server";
+import { resolveDataPaths, SeatbeltSandboxProvider, WindowsAccountSandboxProvider } from "@vuagent/server";
 import { dirname } from "node:path";
 import { openDbReadonly, type SqliteDb } from "../lib/db.js";
 import type { CliCopyFn } from "../locale/index.js";
@@ -76,7 +76,8 @@ export async function runSandboxStatus(
     probe = await new SeatbeltSandboxProvider().probe();
   } else if (provider === "windows-account") {
     probe = await new WindowsAccountSandboxProvider({
-      dataDir: sandboxDataDir ?? ".",
+      // 与 server 接线同口径：无 --db 时回落平台默认数据目录（"." 会导致假探测）
+      dataDir: sandboxDataDir ?? resolveDataPaths().dataDir.path,
     }).probe();
   }
 

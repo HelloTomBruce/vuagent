@@ -67,19 +67,28 @@ describe("转义辅助", () => {
 describe("renderProvisioningScript", () => {
   const script = renderProvisioningScript({ credFile: "C:\\vuagent-data\\sandbox\\vua_sbx.cred" });
 
-  it("账户单例 + 建户/重置密码幂等 + 登录 UI 隐藏", () => {
+  it("账户单例 + 建户/重置密码幂等 + 登录 UI 隐藏（纯 ADSI，密码零命令行）", () => {
     expect(script).toContain(`$acct = '${WIN_SANDBOX_ACCOUNT}'`);
-    expect(script).toContain("net user $acct $pw /add");
-    expect(script).toContain("net user $acct $pw"); // 已存在 → 重置密码保持同步
+    // 评审 R1：net.exe 的命令行参数可被本机任意进程读取——改用 ADSI SetPassword
+    expect(script).not.toContain("net user");
+    expect(script).toContain('WinNT://./$acct,user');
+    expect(script).toContain("$existing.SetPassword($pw)");
+    expect(script).toContain("$parent.Create('user', $acct)");
     expect(script).toContain("SpecialAccounts\\UserList");
     expect(script).toContain("-Value 0");
   });
 
-  it("密码就地生成（RNG），DPAPI 落盘，PROVISION_OK 哨兵", () => {
+  it("密码就地生成（RNG，20 字符——ADSI 无 net.exe LM 限制），DPAPI 落盘，PROVISION_OK 哨兵", () => {
     expect(script).toContain("RandomNumberGenerator");
+    expect(script).toContain("Substring(0, 16)");
     expect(script).toContain("ProtectedData]::Protect");
     expect(script).toContain("$credFile = 'C:\\vuagent-data\\sandbox\\vua_sbx.cred'");
     expect(script).toContain("PROVISION_OK");
+  });
+
+  it("账户名白名单：非法字符渲染前抛错（cmd/ADSI 层注入防御）", () => {
+    expect(() => renderProvisioningScript({ credFile: "C:\\x\\a.cred", account: "bad;name" })).toThrow();
+    expect(() => renderProvisioningScript({ credFile: "C:\\x\\a.cred", account: "ok_name1" })).not.toThrow();
   });
 
   it("账户仅 Users 组（不向 Administrators 提权）", () => {
