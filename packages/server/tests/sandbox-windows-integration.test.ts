@@ -5,11 +5,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { SandboxRefusedError, buildSandboxPolicy, type SandboxPolicy } from "../src/core/sandbox/types.js";
-import {
-  WIN_SANDBOX_ACCOUNT,
-  WindowsAccountSandboxProvider,
-  withUtf8Bom,
-} from "../src/core/sandbox/windows-account.js";
+import { WIN_SANDBOX_ACCOUNT, WindowsAccountSandboxProvider } from "../src/core/sandbox/windows-account.js";
+import { withUtf8Bom } from "../src/core/sandbox/windows-profile.js";
 
 /**
  * M4-W2 Windows 账户沙箱**真机集成测试**（sandbox-hardfloor-plan §7 测试策略）：

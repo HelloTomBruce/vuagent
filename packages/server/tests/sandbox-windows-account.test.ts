@@ -2,13 +2,13 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { SandboxRefusedError, buildSandboxPolicy } from "../src/core/sandbox/types.js";
 import { envPolicyWithSandbox, getNamespaceSchema } from "../src/core/config-schema.js";
+import { WindowsAccountSandboxProvider } from "../src/core/sandbox/windows-account.js";
+import { SandboxRefusedError, buildSandboxPolicy } from "../src/core/sandbox/types.js";
 import {
-  WIN_SANDBOX_ACCOUNT,
   WIN_ACL_EXIT,
   WIN_RUNNER_EXIT_CRED_FAIL,
-  WindowsAccountSandboxProvider,
+  WIN_SANDBOX_ACCOUNT,
   escapeCmdSetValue,
   evaluateWindowsWallCheck,
   generateAccountPassword,
@@ -18,7 +18,7 @@ import {
   renderProvisioningScript,
   renderRunnerScript,
   renderWallCheckScriptPs1,
-} from "../src/core/sandbox/windows-account.js";
+} from "../src/core/sandbox/windows-profile.js";
 
 /**
  * M4-W2 Windows 账户沙箱单测（sandbox-hardfloor-plan §7「纯函数单测全平台跑」）：
