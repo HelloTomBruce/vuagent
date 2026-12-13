@@ -133,11 +133,14 @@ describe.skipIf(!RUN_ON)("Windows 账户沙箱真机集成（windows-latest runn
       const rp = await execLines(ping.command);
       expect(rp.code, `stderr: ${rp.stderr}`).toBe(0);
       expect(rp.stdout).toMatch(/TTL=/i);
-      // 提权面隔离（评审 C1）：沙箱账户读不到 runner.ps1（服务账户专属域）
+      // 提权面隔离（评审 C1）：以**沙箱账户**（经 wrap，非服务账户直跑）读
+      // runner.ps1 必须被 NTFS 拒——dataDir 在 runneradmin 私有目录下，无沙箱 ACE
       const w2 = await fixture.provider.wrap("echo x2", policyOf(fixture.workspace));
       const runnerPath = w2.command.match(/-File "(.*)"/)![1]!;
-      const leak = await execLines(`powershell -NoProfile -Command "try { Get-Content -LiteralPath '${runnerPath.replace(/'/g, "''")}' -ErrorAction Stop | Out-Null; Write-Output 'RUNNER_READABLE' } catch { Write-Output 'RUNNER_DENIED' }"`);
-      expect(leak.stdout).toContain("RUNNER_DENIED");
+      const leak = await fixture.provider.wrap(`type "${runnerPath}"`, policyOf(fixture.workspace));
+      const rl = await execLines(leak.command);
+      expect(rl.code).not.toBe(0);
+      expect(rl.stdout + rl.stderr).not.toContain("WinNT"); // runner 内容（含解密逻辑）不泄漏
     },
     LONG
   );

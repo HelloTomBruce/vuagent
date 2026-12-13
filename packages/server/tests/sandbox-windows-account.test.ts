@@ -69,8 +69,9 @@ describe("renderProvisioningScript", () => {
 
   it("账户单例 + 建户/重置密码幂等 + 登录 UI 隐藏（纯 ADSI，密码零命令行）", () => {
     expect(script).toContain(`$acct = '${WIN_SANDBOX_ACCOUNT}'`);
-    // 评审 R1：net.exe 的命令行参数可被本机任意进程读取——改用 ADSI SetPassword
-    expect(script).not.toContain("net user");
+    // 评审 R1：带密码的 net user 命令行可被本机任意进程读取——纯 ADSI SetPassword；
+    // 「net user $acct」（无密码纯查询，存在性探测）不涉密、允许
+    expect(script).not.toContain("net user $acct $pw");
     expect(script).toContain('WinNT://./$acct,user');
     expect(script).toContain("$existing.SetPassword($pw)");
     expect(script).toContain("$parent.Create('user', $acct)");
