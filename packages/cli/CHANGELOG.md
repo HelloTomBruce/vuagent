@@ -1,5 +1,12 @@
 # @vuagent/cli
 
+## 0.18.1
+
+### Patch Changes
+
+- @vuagent/console@0.18.1
+  - @vuagent/server@0.18.1
+
 ## 0.18.0
 
 ### Patch Changes

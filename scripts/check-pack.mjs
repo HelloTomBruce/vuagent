@@ -51,6 +51,22 @@ const FORBIDDEN = [
 ];
 
 const problems = [];
+/** 工作区内 private:true 的包名——发布产物引用它们就是缺陷（不发布、装不到） */
+const privatePackageNames = (() => {
+  const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+  const names = [];
+  for (const base of ["packages", "apps"]) {
+    const dirPath = path.join(root, base);
+    if (!fs.existsSync(dirPath)) continue;
+    for (const entry of fs.readdirSync(dirPath)) {
+      const pkgPath = path.join(dirPath, entry, "package.json");
+      if (!fs.existsSync(pkgPath)) continue;
+      const p = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
+      if (p.private === true && typeof p.name === "string") names.push(p.name);
+    }
+  }
+  return names;
+})();
 const warnings = [];
 const rows = [];
 
@@ -126,6 +142,27 @@ for (const { dir, rel, pkg } of packages) {
     );
     if (leakedDts.length) {
       problems.push(`${pkg.name}: 以下 .d.ts 泄露 GlobalComponents（skipLibCheck:false 会报错）：${leakedDts.join(", ")}`);
+    }
+  }
+
+  // 发布产物不得引用 private 工作区包（0.18.0 事故：ui 的 d.ts 保留
+  // "@vuagent/stream-domain/stream/sse" —— 消费者 typecheck 撞 TS2307。
+  // 私有包不发布，任何形式的 import 都会在消费方解析失败；单轨共享实现必须
+  // 走薄委托包装（本地签名）而不是 re-export。）
+  const privateNames = [...privatePackageNames];
+  if (privateNames.length) {
+    const privateImportRe = new RegExp(`from\\s+["'](${privateNames.join("|")})[/"']`);
+    const offenders = [];
+    for (const file of packed.files) {
+      if (!/\.(d\.ts|js|mjs|cjs)$/.test(file)) continue;
+      const text = fs.readFileSync(path.join(dir, file), "utf8");
+      if (privateImportRe.test(text)) offenders.push(file);
+    }
+    if (offenders.length) {
+      problems.push(
+        `${pkg.name}: 发布产物引用 private 工作区包（${privateNames.join(", ")}）——` +
+          `消费者安装后解析失败：${offenders.slice(0, 3).join(", ")}${offenders.length > 3 ? " …" : ""}`
+      );
     }
   }
 

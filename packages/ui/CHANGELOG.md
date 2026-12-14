@@ -1,5 +1,12 @@
 # @vuagent/ui
 
+## 0.18.1
+
+### Patch Changes
+
+- 修复 0.18.0 的发布缺陷：`dist/types/runtime/{sse,useDeltaBuffer}.d.ts` 仍用 re-export 指向 private 包 `@vuagent/stream-domain`，消费者 typecheck 撞 TS2307（`Cannot find module '@vuagent/stream-domain/stream/sse'`）。改为薄委托包装——d.ts 生成本地签名（类型自 `@vuagent/protocol`）、产物自包含，JS 侧仍由打包内联同一实现（单轨共享不变）。同时给 `check-pack` 加发布前红线：任何发布产物（d.ts/js）引用 private 工作区包即失败。
+- @vuagent/protocol@0.18.1
+
 ## 0.18.0
 
 ### Patch Changes
