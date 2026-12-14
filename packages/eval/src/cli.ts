@@ -3,6 +3,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { OpenAICompatibleDriver, type IModelDriver } from "@vuagent/server";
 import { parseSuite, type Suite } from "./schema.js";
+import { RecordingDriver, ReplayDriver, type MockScript } from "./replay.js";
 import { runSuite } from "./runner.js";
 import { summarize, formatSummary, writeReports } from "./report.js";
 import {
@@ -192,6 +193,38 @@ export async function main(
     }
   }
 
+  // ---- 录制回放（agent-evals-plan.md §4 P2）----
+  // --replay <file>：离线回放（$0，CI 回归形态）——注入 ReplayDriver，真实模型通道不启用
+  // --record-out <file>：录制（真实模型跑完后把每步决策写为 MockScript JSON）
+  const replayPath = get("--replay");
+  const recordOut = get("--record-out");
+  if (replayPath && recordOut) {
+    console.error("✗ --replay 与 --record-out 互斥（回放离线 / 录制在线）");
+    return 1;
+  }
+  let replayDriver: IModelDriver | undefined;
+  let recorder: RecordingDriver | undefined;
+  if (replayPath) {
+    const parsed = JSON.parse(await readFile(path.resolve(replayPath), "utf-8")) as MockScript & {
+      usages?: ConstructorParameters<typeof ReplayDriver>[1];
+    };
+    replayDriver = new ReplayDriver(parsed, parsed.usages ?? []);
+    console.log("回放驱动已注入：" + replayPath + "（" + parsed.steps.length + " turn，$0 离线）");
+  } else if (recordOut) {
+    if (!process.env.OPENAI_API_KEY) {
+      console.error("✗ --record-out 需要真实模型通道（OPENAI_API_KEY）——录制的是真实决策，$0 mock 无录制价值");
+      return 1;
+    }
+    // 与 runScenario 内部 env 构造同源（baseUrl/key 口径一致；model 由场景/DEFAULT_MODEL 决定）
+    recorder = new RecordingDriver(
+      new OpenAICompatibleDriver(
+        process.env.OPENAI_API_KEY,
+        process.env.OPENAI_BASE_URL || "https://api.openai.com/v1"
+      )
+    );
+    console.warn("⚠️ 录制模式：本次 run 的每步模型决策将写为回放脚本 → " + recordOut);
+  }
+
   // ---- judge 驱动构造（套件带 judge 才需要；同源 env 兜底链，不私接 API）----
   const suiteHasJudge = suite.scenarios.some((s) => s.scorers.some((sc) => sc.type === "judge"));
   let judgeDriver = deps.judgeDriver;
@@ -208,11 +241,12 @@ export async function main(
 
   // ---- 跑套件 ----
   const startedAt = new Date();
+  const modelDriver = replayDriver ?? recorder ?? deps.modelDriver;
   const verdicts: ScenarioVerdict[] = await runSuite(suite, {
     fixturesRoot,
     filter,
     verbose,
-    modelDriver: deps.modelDriver,
+    modelDriver,
     judgeDriver,
   });
 
@@ -220,6 +254,14 @@ export async function main(
   console.log(formatSummary(summary, verdicts));
   const { jsonlPath, summaryPath } = await writeReports(runsDir, summary, verdicts);
   console.log(`报告: ${jsonlPath}\n      ${summaryPath}`);
+
+  // 录制产物落盘（脚本 + 逐 turn usage；回放：--replay <file> 消费同一文件）
+  if (recorder) {
+    const asset = recorder.toReplayAsset();
+    const out = path.resolve(recordOut!);
+    await writeFile(out, JSON.stringify({ ...asset.script, usages: asset.usages }, null, 2), "utf-8");
+    console.log(`回放脚本已录制: ${out}（${asset.script.steps.length} turn）——CI 回归：pnpm eval --replay ${out}`);
+  }
 
   let exitCode = summary.failedIds.length > 0 ? 1 : 0;
 
