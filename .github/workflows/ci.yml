@@ -31,6 +31,11 @@ jobs:
       - name: Protocol sync check（契约副本卡口）
         run: pnpm protocol:sync-check
 
+      # 能力下沉依赖红线（console-capability-packages-p1-design.md §8）：
+      # stream-domain 禁 ui 运行时边 / workbench-ui 方向单向 / ui 禁 reactive 层反向
+      - name: Dependency red lines（依赖方向卡口）
+        run: pnpm depcruise
+
       - name: Build
         run: pnpm build
 

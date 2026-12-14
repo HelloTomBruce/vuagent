@@ -28,7 +28,8 @@
     "example:server": "pnpm --filter @examples/server dev",
     "example:gallery": "concurrently -k -n server,client -c yellow,green \"pnpm --filter @examples/server dev\" \"pnpm --filter @examples/agent-gallery dev\"",
     "check:console-css": "node scripts/check-console-css.mjs",
-    "locale:check": "node scripts/check-locale.mjs"
+    "locale:check": "node scripts/check-locale.mjs",
+    "depcruise": "dependency-cruiser --validate .dependency-cruiser.cjs packages/stream-domain packages/workbench-ui packages/ui packages/console --output-type err"
   },
   "repository": {
     "type": "git",
@@ -40,6 +41,7 @@
   },
   "devDependencies": {
     "@changesets/cli": "^3.0.3",
-    "concurrently": "^9.1.2"
+    "concurrently": "^9.1.2",
+    "dependency-cruiser": "^18.9.1"
   }
 }
