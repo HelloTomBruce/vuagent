@@ -37,7 +37,7 @@ export interface SessionItem {
   /** 已置顶（列表排序由前端负责：置顶会话浮到分组最前） */
   pinned?: boolean;
   isRunning?: boolean;
-  turns?: any[];
+  turns?: TurnView[];
 }
 
 export interface ModelProfileItem {

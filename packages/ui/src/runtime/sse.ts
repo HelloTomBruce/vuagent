@@ -5,4 +5,4 @@
  * 子模块允许 ui 反向消费，红线精确化见设计 §0.2）。
  */
 export { consumeSSEStream, parseSSEChunk } from "@vuagent/stream-domain/stream/sse";
-export type { SSEConsumeOptions, SSEConsumeResult, SSEParseResult } from "@vuagent/stream-domain/stream/sse";
+export type { SSEConsumeOptions, SSEConsumeResult, SSEParseResult } from "@vuagent/protocol";

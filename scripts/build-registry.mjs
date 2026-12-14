@@ -26,9 +26,16 @@ const REDIRECTED_SOURCES = {
   "runtime/sse.ts": "../../stream-domain/src/stream/sse.ts",
   "runtime/useDeltaBuffer.ts": "../../stream-domain/src/stream/delta-buffer.ts",
 };
+const PRIVATE_PACKAGE_IMPORT_RE = /from ["']@vuagent\/(stream-domain|workbench-ui)[/"']/;
 function readUiSource(rel) {
   const redirect = REDIRECTED_SOURCES[rel];
-  return fs.readFileSync(path.join(UI_SRC, redirect ?? rel), "utf8");
+  const src = fs.readFileSync(path.join(UI_SRC, redirect ?? rel), "utf8");
+  // 守卫不变式（评审 O8）：registry 条目是外部 shadcn 拷贝的独立产物——内嵌
+  // private 包 import 语句会让拷贝即编译失败（7dcd5d9 修复的同类问题升格为不变式）
+  if (PRIVATE_PACKAGE_IMPORT_RE.test(src)) {
+    throw new Error(`[registry] ${rel} 内嵌 private 包（stream-domain/workbench-ui）import——改用 REDIRECTED_SOURCES 指向实现源`);
+  }
+  return src;
 }
 const COMPONENTS_SRC = path.join(UI_SRC, "components");
 const OUT_DIR = path.join(ROOT, "packages/ui/registry");

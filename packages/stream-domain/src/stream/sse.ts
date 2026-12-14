@@ -31,12 +31,9 @@
  * ```
  */
 
-export interface SSEParseResult {
-  /** 本次完整取出的 data 载荷（JSON 字符串或 "[DONE]"） */
-  payloads: string[];
-  /** 未凑齐事件的残余 buffer，需带回下一次调用 */
-  buffer: string;
-}
+export type { SSEParseResult, SSEConsumeOptions, SSEConsumeResult } from "@vuagent/protocol";
+import type { SSEParseResult, SSEConsumeOptions, SSEConsumeResult } from "@vuagent/protocol";
+
 
 /**
  * SSE 文本流块解析（纯函数）：
@@ -66,33 +63,6 @@ export function parseSSEChunk(chunk: string, buffer: string): SSEParseResult {
   return { payloads, buffer: rest };
 }
 
-export interface SSEConsumeOptions<T = unknown> {
-  /**
-   * 打开流：唯一的传输扩展点（调用方完全掌控 fetch/headers/URL/重连策略——
-   * POST 发起、GET 重连、代理转发、自定义鉴权都在这里做）。
-   * 非 2xx 应在本函数内抛错（错误原样透传给调用方）。
-   */
-  open: () => Promise<Response>;
-  /**
-   * 已解析的事件对象（[DONE] 不经过此回调，走 onDone）。
-   * 泛型 T 指定事件类型，免去调用方断言。
-   */
-  onEvent: (event: T) => void;
-  /** 服务端收尾标记（data: [DONE]）；流自然读完但未发 [DONE] 时不会触发 */
-  onDone?: () => void;
-  /** 本地中止信号（兜底断开手段；中止 → 结果 aborted:true 而非抛错） */
-  signal?: AbortSignal;
-  /**
-   * 解析失败钩子（扩展点）：data 块 JSON 解析失败时调用（缺省 console.warn 后
-   * 跳过该块——单块损坏不拖垮整条流）。宿主可接告警/采样/降级渲染。
-   */
-  onParseError?: (payload: string, err: unknown) => void;
-}
-
-export interface SSEConsumeResult {
-  /** true = 因本地 abort 断开（非服务端正常收尾） */
-  aborted: boolean;
-}
 
 /**
  * 消费 SSE 流至收尾/断开。

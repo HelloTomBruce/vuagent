@@ -338,6 +338,9 @@ importers:
       '@lucide/vue':
         specifier: ^1.88.0
         version: 1.88.0(vue@3.5.45(typescript@5.9.3))
+      '@vuagent/protocol':
+        specifier: workspace:*
+        version: link:../protocol
       markdown-it:
         specifier: ^15.0.3
         version: 15.0.3

@@ -39,30 +39,8 @@
  * 依赖「schedule 返回句柄 → 句柄赋值 → 帧回调」的时序；同步调用回调会破坏
  * 防御语义。同步提交诉求走「无 rAF 缺省调度器」的自动降级路径。
  */
-export interface DeltaBufferScheduler {
-  /** 调度一帧，返回句柄（供 cancel 使用） */
-  schedule(callback: () => void): unknown;
-  /** 取消一帧（handle 为 schedule 的返回值） */
-  cancel(handle: unknown): void;
-}
-
-export interface DeltaBufferOptions {
-  /** 提交回调：缓冲 flush 时以累积文本调用（幂等：空缓冲不调用） */
-  commit: (accumulated: string) => void;
-  /** 帧调度器；缺省 rAF（无 rAF 环境同步降级） */
-  scheduler?: DeltaBufferScheduler;
-}
-
-export interface DeltaBuffer {
-  /** 累积一条 delta 并调度帧提交 */
-  push(delta: string): void;
-  /** 即时提交缓冲（幂等：空缓冲时 commit 不被调用） */
-  flush(): void;
-  /** 丢弃缓冲（不 commit） */
-  drop(): void;
-  /** 是否有未提交的累积文本（测试/防御断言用） */
-  readonly pendingText: string;
-}
+import type { DeltaBufferScheduler, DeltaBufferOptions, DeltaBuffer } from "@vuagent/protocol";
+export type { DeltaBufferScheduler, DeltaBufferOptions, DeltaBuffer } from "@vuagent/protocol";
 
 /** 缺省调度器：rAF；无 rAF 环境同步降级（schedule 即执行，句柄 null） */
 const defaultScheduler: DeltaBufferScheduler = {

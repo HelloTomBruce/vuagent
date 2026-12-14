@@ -21,6 +21,8 @@ import ConsoleRoot from "./Console.vue";
 import DeployStatusCard from "./console/custom-components/DeployStatusCard.vue";
 import { consoleZhCN, consoleEnUS } from "./console/locale";
 import { initLocalePreference, useLocaleStore } from "./console/composables/useLocale";
+import { setClientCopy, setAcceptLanguageProvider } from "@vuagent/stream-domain";
+import { defaultConsoleCopy } from "./console/locale";
 
 export { default as Console } from "./Console.vue";
 /** 主题状态（dev 壳 apps/playground 的主题切换复用；生产壳由 console 内部自用） */
@@ -49,6 +51,12 @@ export function mountConsole(el: string | Element, options: MountConsoleOptions 
   if (options.registerBuiltins !== false) registerBuiltinCardComponents();
   // 语言偏好初始化：storage（用户上次选择）> options.locale（宿主默认）> zh-CN
   initLocalePreference(options.locale);
+  // stream-domain 装配（评审 C3/R4 修复）：必须在首次请求前完成——
+  // ① copy 缺省 identityCopy（键名回显），不装配 = 用户看到裸键名；
+  // ② Accept-Language 缺省不下发，不装配 = 服务端 schema 文案语言静默回退。
+  // 进程级装配（后写覆盖），console 单例场景无碍；JSDoc 已标注。
+  setClientCopy(defaultConsoleCopy);
+  setAcceptLanguageProvider(() => useLocaleStore().preference.value);
   const app = createApp(ConsoleRoot);
   // i18n（i18n-plan §3.2）：app 级 provide **响应式**目录（读语言偏好 store）——
   // 设置弹窗切换即时全树生效（含 Console.vue 自身模板与 ui 组件内部文案）。

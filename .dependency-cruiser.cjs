@@ -17,7 +17,7 @@ module.exports = {
       name: "workbench-ui-direction",
       severity: "error",
       from: { path: "^packages/workbench-ui" },
-      to: { path: "^packages/(server|cli|console|console-app)" },
+      to: { path: "^packages/(server|cli)|^apps/(console|playground)" },
     },
     {
       // 红线 3：ui 禁 stream-domain 的 Vue/composables/api 层反向依赖——

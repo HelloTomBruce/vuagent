@@ -83,6 +83,7 @@
   ],
   "dependencies": {
     "@lucide/vue": "^1.88.0",
+    "@vuagent/protocol": "workspace:*",
     "markdown-it": "^15.0.3"
   }
 }
