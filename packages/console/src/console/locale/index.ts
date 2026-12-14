@@ -63,3 +63,14 @@ export function useConsoleCopy() {
 /** en-US 完整合并目录（mountConsole locale="en-US" 使用） */
 export { consoleEnUS as consoleEnUSCatalog };
 
+/**
+ * workbench-ui 取词桥（P2）：workbench-ui 组件内部用 wb.* 键（其内置目录缺省 zh），
+ * console 内使用时经组件的 copy prop 注入本桥——键名 wb.* → console.* 映射后走
+ * useConsoleCopy（merged 目录跟随宿主语言）。键零迁移、行为零漂移；
+ * 组件独立多语言时再迁 wb.* 目录（workbench-ui locale 留有 TODO）。
+ */
+export function wbConsoleCopy(): VaCopyFn {
+  const { t } = useConsoleCopy();
+  return (key, params) => t(key.replace(/^wb\./, "console."), params);
+}
+

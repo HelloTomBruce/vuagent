@@ -7,7 +7,8 @@
 import { computed } from "vue";
 import { useConsoleCopy } from "../locale";
 import { VaMessageActions } from "@vuagent/ui";
-import { abortReasonLabelOf } from "../composables/useProcessCollapse";
+import { abortReasonLabelOf } from "@vuagent/workbench-ui";
+import { wbConsoleCopy } from "../locale";
 import type { MessageTurn } from "../types";
 
 const props = defineProps<{ turn: MessageTurn }>();
@@ -18,9 +19,10 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useConsoleCopy();
+const wbT = wbConsoleCopy();
 
 // 中止事件流中到达（abortedReason 在轮存活期内变化）——必须 computed 保持响应
-const abortLabel = computed(() => abortReasonLabelOf(props.turn.abortedReason, t));
+const abortLabel = computed(() => abortReasonLabelOf(props.turn.abortedReason, wbT));
 </script>
 
 <template>

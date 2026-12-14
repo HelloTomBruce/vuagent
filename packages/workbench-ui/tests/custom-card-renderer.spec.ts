@@ -1,26 +1,22 @@
 // @vitest-environment happy-dom
+// P2 随迁自 console __tests__/custom-card-renderer.spec.ts（断言零改动；
+// 信封通道由 vi.mock(api/client) 改为 onSubmitAction prop 注入——组件不发 fetch，设计 §6）
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { mount, flushPromises, type VueWrapper } from "@vue/test-utils";
 import { defineComponent, h, nextTick } from "vue";
 import { registerCardComponent, clearCardComponents, clearFormFieldErrors, setupDefaultAgentRegistry } from "@vuagent/ui";
-import CardRenderer from "../components/CardRenderer.vue";
-import type { ActionCard } from "../types";
+import CardRenderer from "../src/CardRenderer.vue";
+import type { ActionCard, TurnView } from "@vuagent/stream-domain";
 
 // 交互挂起卡（L2/L3）渲染依赖 AgentUIRegistry 注册态——真实应用由 useChatStream
 // 模块级初始化，测试内显式调用（幂等），对齐 reducer.spec 的做法。
 setupDefaultAgentRegistry();
 
-import DeployStatusCard from "../custom-components/DeployStatusCard.vue";
+import DeployStatusCard from "./fixtures/DeployStatusCard.vue";
 import { applyUiComponentResult } from "@vuagent/stream-domain";
-import type { MessageTurn } from "../types";
-import { submitActionEnvelope } from "../api/client";
 
-// 交互挂起卡测试：拦截信封 HTTP 通道（保留模块其余导出，避免牵连挂载图内其他消费方）
-vi.mock("../api/client", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../api/client")>();
-  return { ...actual, submitActionEnvelope: vi.fn() };
-});
-const submitMock = vi.mocked(submitActionEnvelope);
+// 信封提交通道（P2 注入化）：经 onSubmitAction prop 传入 mock
+const submitMock = vi.fn();
 
 describe("CardRenderer 动态场景卡片分发", () => {
   const MyOrderCard = defineComponent({
@@ -106,7 +102,7 @@ describe("CardRenderer 动态场景卡片分发", () => {
   });
 
   it("reducer.applyUiComponentResult 对未硬编码的场景组件下发 type='ui' 卡片", () => {
-    const turn: MessageTurn = {
+    const turn: TurnView = {
       id: "t1",
       role: "assistant",
       content: "",
@@ -166,12 +162,12 @@ describe("CardRenderer 交互挂起卡（L2/L3 信封分流）", () => {
       fieldErrors: [{ path: "/selected", message: "至少选择一项" }],
     } as never);
     const card = formCard("ui_option_picker", { options: [{ id: "a", label: "A" }, { id: "b", label: "B" }] });
-    const wrapper = mount(CardRenderer, { props: { card } });
+    const wrapper = mount(CardRenderer, { props: { card, onSubmitAction: submitMock } });
 
     const picker = wrapper.findComponent('[data-testid="va-option-picker"]') as unknown as VueWrapper<any>;
     expect(picker.exists()).toBe(true);
 
-    // 组件 → propAdapter onSubmit → CardRenderer ctx.onSubmitAction → HTTP
+    // 组件 → propAdapter onSubmit → CardRenderer ctx.onSubmitAction → 注入通道
     // （submit 是 defineEmits 声明的事件：经 $emit 触发而非 props 调用）
     picker.vm.$emit("submit", ["a"]);
     await flushPromises();
@@ -192,7 +188,7 @@ describe("CardRenderer 交互挂起卡（L2/L3 信封分流）", () => {
       collaborative: true,
       steps: [{ id: "s1", title: "静态检查", status: "pending" }],
     });
-    const wrapper = mount(CardRenderer, { props: { card } });
+    const wrapper = mount(CardRenderer, { props: { card, onSubmitAction: submitMock } });
     // 协作出口可见（确认计划 / 放弃）
     expect(wrapper.find(".va-plan__confirm").exists()).toBe(true);
     expect(wrapper.find(".va-plan__giveup").exists()).toBe(true);
@@ -212,7 +208,7 @@ describe("CardRenderer 交互挂起卡（L2/L3 信封分流）", () => {
   it("cancel 信封成功后收敛 cancelled（放弃 ≠ 已提交）", async () => {
     submitMock.mockResolvedValueOnce({ ok: true, status: 200 } as never);
     const card = formCard("ui_option_picker", { options: [{ id: "a", label: "A" }] });
-    const wrapper = mount(CardRenderer, { props: { card } });
+    const wrapper = mount(CardRenderer, { props: { card, onSubmitAction: submitMock } });
     const picker = wrapper.findComponent('[data-testid="va-option-picker"]') as unknown as VueWrapper<any>;
     picker.vm.$emit("cancel");
     await flushPromises();
@@ -226,7 +222,7 @@ describe("CardRenderer 交互挂起卡（L2/L3 信封分流）", () => {
       { collaborative: true, steps: [{ id: "s1", title: "步骤", status: "pending" }] },
       "done"
     );
-    const wrapper = mount(CardRenderer, { props: { card } });
+    const wrapper = mount(CardRenderer, { props: { card, onSubmitAction: submitMock } });
     // 非 executing 态：propAdapter 不透出协作通道（ui 侧守卫），出口消失
     expect(wrapper.find(".va-plan__confirm").exists()).toBe(false);
     expect((wrapper.findComponent(".va-plan") as unknown as VueWrapper<any>).props("onConfirm")).toBeUndefined();
@@ -266,7 +262,7 @@ describe("CardRenderer ui_form 经注册表渲染（Phase 2.2）", () => {
   });
 
   it("渲染 VaForm（注册表条目）并透传表单字段", () => {
-    const wrapper = mount(CardRenderer, { props: { card: uiFormCard() } });
+    const wrapper = mount(CardRenderer, { props: { card: uiFormCard(), onSubmitAction: submitMock } });
     const form = wrapper.findComponent(".va-form");
     expect(form.exists()).toBe(true);
     expect(wrapper.text()).toContain("部署配置");
@@ -276,7 +272,7 @@ describe("CardRenderer ui_form 经注册表渲染（Phase 2.2）", () => {
   it("提交成功：submit 信封 + 收敛 done（显示已提交提示槽）", async () => {
     submitMock.mockResolvedValueOnce({ ok: true, status: 200 } as never);
     const card = uiFormCard();
-    const wrapper = mount(CardRenderer, { props: { card } });
+    const wrapper = mount(CardRenderer, { props: { card, onSubmitAction: submitMock } });
     (wrapper.findComponent(".va-form") as unknown as VueWrapper<any>).vm.$emit("submit", { env: "prod" }, ["env"]);
     await flushPromises();
     expect(submitMock).toHaveBeenCalledWith(
@@ -295,7 +291,7 @@ describe("CardRenderer ui_form 经注册表渲染（Phase 2.2）", () => {
       fieldErrors: [{ path: "/env", message: "环境必填" }],
     } as never);
     const card = uiFormCard();
-    const wrapper = mount(CardRenderer, { props: { card } });
+    const wrapper = mount(CardRenderer, { props: { card, onSubmitAction: submitMock } });
     (wrapper.findComponent(".va-form") as unknown as VueWrapper<any>).vm.$emit("submit", { env: "" }, []);
     await flushPromises();
     await nextTick();
@@ -306,7 +302,7 @@ describe("CardRenderer ui_form 经注册表渲染（Phase 2.2）", () => {
   it("cancel 信封：收敛 cancelled 并显示已放弃提示", async () => {
     submitMock.mockResolvedValueOnce({ ok: true, status: 200 } as never);
     const card = uiFormCard();
-    const wrapper = mount(CardRenderer, { props: { card } });
+    const wrapper = mount(CardRenderer, { props: { card, onSubmitAction: submitMock } });
     (wrapper.findComponent(".va-form") as unknown as VueWrapper<any>).vm.$emit("cancel");
     await flushPromises();
     expect(submitMock).toHaveBeenCalledWith("act-form-1", expect.objectContaining({ kind: "cancel" }));
@@ -316,7 +312,7 @@ describe("CardRenderer ui_form 经注册表渲染（Phase 2.2）", () => {
   });
 
   it("超时终态：显示已超时关闭提示（提示槽仍在统一渲染路径上）", () => {
-    const wrapper = mount(CardRenderer, { props: { card: uiFormCard("timeout") } });
+    const wrapper = mount(CardRenderer, { props: { card: uiFormCard("timeout"), onSubmitAction: submitMock } });
     expect(wrapper.find(".va-form").exists()).toBe(true);
     expect(wrapper.text()).toContain("已超时关闭");
   });

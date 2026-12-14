@@ -6,13 +6,16 @@
  * 助手头像由 console.css 的行级 ::before 呈现（不占本组件）。
  */
 import { VaThoughtBox } from "@vuagent/ui";
-import { useProcessCollapse } from "../composables/useProcessCollapse";
+import { useProcessCollapse } from "@vuagent/workbench-ui";
+import { useInteractionSettings } from "../composables/useInteractionSettings";
 import type { MessageTurn } from "../types";
 
 const props = defineProps<{ turn: MessageTurn }>();
 
+const { settings } = useInteractionSettings();
+
 const { processCollapsed, finishDurationSec, hasHideableProcess, processToolCount } =
-  useProcessCollapse(props.turn);
+  useProcessCollapse(props.turn, { settings });
 </script>
 
 <template>

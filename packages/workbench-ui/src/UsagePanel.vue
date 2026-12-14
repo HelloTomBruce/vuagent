@@ -1,31 +1,59 @@
 <script setup lang="ts">
 /**
- * 用量面板（TASK-075）：右侧栏「用量」tab
+ * 用量面板（TASK-075，自 console 平移，P2 workbench-ui）：右侧栏「用量」tab
  * - 窗口切换：预设滚动窗口（VaSegmentedControl）+ 自定义日期区间（VaDateRangePicker）
  * - KPI：token / 费用大数（VaNumberTicker 滚动动效）；按模型成本分解（VaBreakdownChart）
  * - 配额水位：finops.windowTokenLimit / windowUsdLimit 生效值 > 0 时渲染（VaUsageMeter）
  * - 加载态：VaSkeleton（语义性加载占位）
- * - 数据域由 Console 单实例持有经 prop 下发（与消息区迷你占比条共享）
+ * - 数据域由宿主单实例持有经 prop 下发（与消息区迷你占比条共享）
+ *
+ * P2 注入化改造：console 的 UsageState（useUsage 返回类型）→ 本包最小结构类型
+ * WbUsageState（结构兼容，console UsageState 直接可赋值）；copy 经 prop 注入。
  */
 import { computed } from "vue";
-import { useConsoleCopy } from "../locale";
+import { useWbCopy } from "./locale";
+import type { VaCopyFn } from "@vuagent/ui";
 import { VaBreakdownChart, VaDateRangePicker, VaNumberTicker, VaSegmentedControl, VaSkeleton, VaUsageMeter, formatTokens } from "@vuagent/ui";
-import type { UsageState, UsageWindowPreset } from "../composables/useUsage";
+import type { FinopsLimits, FinopsSummary } from "@vuagent/stream-domain";
+import type { Ref } from "vue";
 
-const props = defineProps<{ usage: UsageState }>();
+export type WbUsageWindowPreset = "24h" | "7d" | "30d";
 
-const { t } = useConsoleCopy();
+/** 当前会话成本条目（fetchFinopsBySession 单会话计费快照的最小消费面） */
+export interface WbSessionCost {
+  tokens: number;
+  costUsd: number;
+  recordCount: number;
+}
+
+/** 用量数据域最小结构（console useUsage 返回结构兼容） */
+export interface WbUsageState {
+  preset: Ref<WbUsageWindowPreset>;
+  isCustom: Ref<boolean>;
+  loading: Ref<boolean>;
+  summary: Ref<FinopsSummary | null>;
+  limits: Ref<FinopsLimits>;
+  quotaUsage: Ref<FinopsSummary | null>;
+  currentSessionCost: Ref<WbSessionCost | null>;
+  setPreset(preset: WbUsageWindowPreset): void;
+  setCustomRange(start: number, end: number): void;
+}
+
+const props = defineProps<{ usage: WbUsageState; copy?: VaCopyFn }>();
+
+const wbT = useWbCopy().t;
+const t: VaCopyFn = (key, params) => (props.copy ?? wbT)(key, params);
 
 const presetOptions = computed<Array<{ value: string; label: string }>>(() => [
-  { value: "24h", label: t("console.usagePanel.preset24h") },
-  { value: "7d", label: t("console.usagePanel.preset7d") },
-  { value: "30d", label: t("console.usagePanel.preset30d") },
+  { value: "24h", label: t("wb.usagePanel.preset24h") },
+  { value: "7d", label: t("wb.usagePanel.preset7d") },
+  { value: "30d", label: t("wb.usagePanel.preset30d") },
 ]);
 
 const activeSegment = computed(() => (props.usage.isCustom.value ? "" : props.usage.preset.value));
 
 function onPreset(value: string | number) {
-  props.usage.setPreset(String(value) as UsageWindowPreset);
+  props.usage.setPreset(String(value) as WbUsageWindowPreset);
 }
 
 function onCustomRange(range: { start: number; end: number }) {
@@ -51,11 +79,11 @@ const costByModel = computed(() =>
 
 /** 配额水位（limit=0 不限则隐藏）：used 取准入口径（config.windowMs 窗口），非分析窗口 */
 function humanWindow(ms: number): string {
-  if (ms < 3_600_000) return t("console.usagePanel.unitMinutes", { n: Math.round(ms / 60_000) });
-  if (ms < 86_400_000) return t("console.usagePanel.unitHours", { n: Math.round(ms / 3_600_000) });
-  return t("console.usagePanel.unitDays", { n: Math.round(ms / 86_400_000) });
+  if (ms < 3_600_000) return t("wb.usagePanel.unitMinutes", { n: Math.round(ms / 60_000) });
+  if (ms < 86_400_000) return t("wb.usagePanel.unitHours", { n: Math.round(ms / 3_600_000) });
+  return t("wb.usagePanel.unitDays", { n: Math.round(ms / 86_400_000) });
 }
-const quotaPeriod = computed(() => t("console.usagePanel.quotaPeriod", { window: humanWindow(props.usage.limits.value.windowMs) }));
+const quotaPeriod = computed(() => t("wb.usagePanel.quotaPeriod", { window: humanWindow(props.usage.limits.value.windowMs) }));
 const tokenQuota = computed(() => {
   const limit = props.usage.limits.value.windowTokenLimit;
   return limit > 0 ? { limit, used: props.usage.quotaUsage.value?.tokens ?? 0 } : null;
@@ -73,7 +101,7 @@ const usdQuota = computed(() => {
       <VaSegmentedControl
         size="sm"
         full-width
-        :aria-label="t('console.usagePanel.windowAria')"
+        :aria-label="t('wb.usagePanel.windowAria')"
         :options="presetOptions"
         :model-value="activeSegment"
         @update:model-value="onPreset"
@@ -81,12 +109,12 @@ const usdQuota = computed(() => {
       <VaDateRangePicker :months="1" @change="onCustomRange" />
     </div>
     <p class="va-usage__hint">
-      {{ usage.isCustom.value ? t('console.usagePanel.customRange') : t('console.usagePanel.rollingWindow') }}
-      <template v-if="recordCount > 0">{{ t('console.usagePanel.recordCount', { count: recordCount }) }}</template>
+      {{ usage.isCustom.value ? t('wb.usagePanel.customRange') : t('wb.usagePanel.rollingWindow') }}
+      <template v-if="recordCount > 0">{{ t('wb.usagePanel.recordCount', { count: recordCount }) }}</template>
     </p>
 
     <!-- 加载骨架（首次加载无数据时） -->
-    <div v-if="usage.loading.value && !usage.summary.value" class="va-usage__loading" :aria-label="t('console.usagePanel.loadingAria')">
+    <div v-if="usage.loading.value && !usage.summary.value" class="va-usage__loading" :aria-label="t('wb.usagePanel.loadingAria')">
       <VaSkeleton :height="44" radius="8px" />
       <VaSkeleton :height="44" radius="8px" />
       <VaSkeleton :height="72" radius="8px" />
@@ -94,8 +122,8 @@ const usdQuota = computed(() => {
 
     <template v-else>
       <!-- 当前会话成本（TASK-056；近 30 天窗口内该会话累计，无记账时隐藏） -->
-      <p v-if="sessionCost" class="va-usage__session-cost" :title="t('console.usagePanel.sessionCostTitle', { count: sessionCost.recordCount })">
-        {{ t('console.usagePanel.sessionCost', { tokens: formatTokens(sessionCost.tokens), cost: sessionCost.costUsd.toFixed(4) }) }}
+      <p v-if="sessionCost" class="va-usage__session-cost" :title="t('wb.usagePanel.sessionCostTitle', { count: sessionCost.recordCount })">
+        {{ t('wb.usagePanel.sessionCost', { tokens: formatTokens(sessionCost.tokens), cost: sessionCost.costUsd.toFixed(4) }) }}
       </p>
 
       <!-- KPI：token / 费用 -->
@@ -116,7 +144,7 @@ const usdQuota = computed(() => {
             :value="costTotal"
             :format="{ style: 'currency', currency: 'USD' }"
           />
-          <span class="va-usage__kpi-sub">{{ t('console.usagePanel.costNote') }}</span>
+          <span class="va-usage__kpi-sub">{{ t('wb.usagePanel.costNote') }}</span>
         </div>
       </div>
 
@@ -138,7 +166,7 @@ const usdQuota = computed(() => {
         />
       </div>
       <p v-if="!tokenQuota && !usdQuota" class="va-usage__hint">
-        {{ t('console.usagePanel.noQuota') }}
+        {{ t('wb.usagePanel.noQuota') }}
       </p>
 
       <!-- 按模型成本分解 -->
@@ -146,7 +174,7 @@ const usdQuota = computed(() => {
         <VaBreakdownChart :items="costByModel" unit="USD" bar-scale="max" :max-rows="5" />
       </div>
       <div v-else class="va-console__rtab-empty">
-        <p>{{ t('console.usagePanel.empty') }}</p>
+        <p>{{ t('wb.usagePanel.empty') }}</p>
       </div>
     </template>
   </div>

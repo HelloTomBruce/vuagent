@@ -1,11 +1,17 @@
 <script setup lang="ts">
 /**
- * Agent 动态操作卡片统一分发器
+ * Agent 动态操作卡片统一分发器（自 console 平移，P2 workbench-ui）
  * - 结构化卡片按 ActionCard.type 分发
  * - "ui" 持久化卡按 data.component（ui_* 契约名）动态分发到对应 Va* 组件
+ *
+ * P2 注入化改造（设计 §6：组件不发 fetch 硬边界）：
+ * - submitActionEnvelope（console api client）→ onSubmitAction prop 注入，宿主装配传真实通道；
+ * - useConsoleCopy（console 产品态）→ copy prop 注入，缺省 wb 内置 zh 目录；
+ * - useInteractionSettings（console 产品态）→ settings prop 注入，缺省安全默认。
  */
 import { computed, ref } from "vue";
-import { useConsoleCopy } from "../locale";
+import { useWbCopy } from "./locale";
+import type { VaCopyFn } from "@vuagent/ui";
 import {
   VaApprovalCard,
   VaCodeDiff,
@@ -17,24 +23,45 @@ import {
   VaTrajectory,
   vaToaster,
 } from "@vuagent/ui";
-import type { ActionCard } from "../types";
+import type { ActionCard, InteractionSettings } from "@vuagent/stream-domain";
 import { getAgentComponent, setFormFieldErrors, clearFormFieldErrors, toFieldErrorRecord } from "@vuagent/ui";
-import { toolCardDefaultOpen } from "../utils/auto-collapse";
-import { useInteractionSettings } from "../composables/useInteractionSettings";
-import { submitActionEnvelope } from "../api/client";
+import { toolCardDefaultOpen } from "@vuagent/stream-domain";
+import { DEFAULT_WB_INTERACTION_SETTINGS } from "./useProcessCollapse";
 
-const props = defineProps<{
-  card: ActionCard;
-  /** 所属 turn 是否仍在流式输出：工具卡「结束后一并折叠」的判定信号（TASK-016 修订） */
-  turnStreaming?: boolean;
-}>();
+/** 信封提交结果的最小形状（与 stream-domain submitActionEnvelope 返回结构兼容） */
+export interface WbActionSubmitResult {
+  ok: boolean;
+  status: number;
+  fieldErrors?: Record<string, string> | Array<{ path: string; message: string }>;
+}
+
+const props = withDefaults(
+  defineProps<{
+    card: ActionCard;
+    /** 所属 turn 是否仍在流式输出：工具卡「结束后一并折叠」的判定信号（TASK-016 修订） */
+    turnStreaming?: boolean;
+    /** 信封提交通道注入：组件不发 fetch（设计 §6 硬边界），console 装配传 submitActionEnvelope */
+    onSubmitAction?: (actionId: string, envelope: unknown) => Promise<WbActionSubmitResult>;
+    /** 交互偏好设置注入：缺省安全默认（与 console 默认值一致） */
+    settings?: InteractionSettings;
+    /** 取词注入：console 装配传 wbConsoleCopy 桥以跟随宿主语言；缺省 wb 内置 zh 目录 */
+    copy?: VaCopyFn;
+  }>(),
+  {
+    turnStreaming: undefined,
+    onSubmitAction: undefined,
+    settings: undefined,
+    copy: undefined,
+  }
+);
 
 defineEmits<{
   (e: "approve"): void;
   (e: "deny", reason?: string): void;
 }>();
 
-const { t } = useConsoleCopy();
+const wbT = useWbCopy().t;
+const t: VaCopyFn = (key, params) => (props.copy ?? wbT)(key, params);
 
 // toolcall 卡片状态映射：streaming/executing 统一为 VaToolCallCard 的 running
 const callStatus = computed(() => {
@@ -44,13 +71,13 @@ const callStatus = computed(() => {
 
 const callSummary = computed(() => {
   const s = props.card.data?.status as string | undefined;
-  if (s === "streaming") return t("console.cardRenderer.summaryGeneratingArgs");
-  if (s === "executing") return t("console.cardRenderer.summaryExecuting");
-  if (s === "error") return t("console.cardRenderer.summaryError");
-  return t("console.cardRenderer.summaryDone");
+  if (s === "streaming") return t("wb.cardRenderer.summaryGeneratingArgs");
+  if (s === "executing") return t("wb.cardRenderer.summaryExecuting");
+  if (s === "error") return t("wb.cardRenderer.summaryError");
+  return t("wb.cardRenderer.summaryDone");
 });
 
-const { settings } = useInteractionSettings();
+const settings = computed(() => props.settings ?? DEFAULT_WB_INTERACTION_SETTINGS);
 
 /**
  * 工具卡初始展开（TASK-016）：开关开时 streaming/executing 展开、done 收起；
@@ -59,7 +86,7 @@ const { settings } = useInteractionSettings();
  */
 const toolCallOpen = computed(() =>
   toolCardDefaultOpen(settings.value, {
-    turnStreaming: props.turnStreaming,
+    turnStreaming: props.turnStreaming ?? false,
     status: props.card.data?.status as string | undefined,
   })
 );
@@ -139,19 +166,19 @@ const interactiveProps = computed<Record<string, any> | undefined>(() => {
       if (env.kind === "cancel") {
         formSubmitting.value = true;
         try {
-          const res = await submitActionEnvelope(actionId, { kind: "cancel" });
-          if (res.ok) {
+          const res = await props.onSubmitAction?.(actionId, { kind: "cancel" });
+          if (res && res.ok) {
             if (props.card.data) props.card.data.status = "cancelled";
           } else {
             vaToaster.add({
-              title: t("console.cardRenderer.cancelFailed", { status: res.status }),
-              description: t("console.cardRenderer.retryLater"),
+              title: t("wb.cardRenderer.cancelFailed", { status: res?.status ?? "" }),
+              description: t("wb.cardRenderer.retryLater"),
               kind: "warning",
             });
           }
         } catch (err) {
           vaToaster.add({
-            title: t("console.cardRenderer.cancelNetworkError"),
+            title: t("wb.cardRenderer.cancelNetworkError"),
             description: err instanceof Error ? err.message : String(err),
             kind: "warning",
           });
@@ -164,23 +191,23 @@ const interactiveProps = computed<Record<string, any> | undefined>(() => {
       // 422 把错误写入通道就地回显（mirror 已由 propAdapter 维护，编辑不回弹）
       if (env.kind === "patch") {
         try {
-          const res = await submitActionEnvelope(actionId, {
+          const res = await props.onSubmitAction?.(actionId, {
             kind: "patch",
             values: env.values || {},
             meta: (env.meta as { editedFields?: string[] }) ?? { editedFields: [] },
           });
-          if (!res.ok && res.fieldErrors) {
+          if (res && !res.ok && res.fieldErrors) {
             setFormFieldErrors(actionId, toFieldErrorRecord(res.fieldErrors));
-          } else if (!res.ok) {
+          } else if (res && !res.ok) {
             vaToaster.add({
-              title: t("console.cardRenderer.patchSyncFailed", { status: res.status }),
-              description: t("console.cardRenderer.retryLaterCheckLogs"),
+              title: t("wb.cardRenderer.patchSyncFailed", { status: res.status }),
+              description: t("wb.cardRenderer.retryLaterCheckLogs"),
               kind: "warning",
             });
           }
         } catch (err) {
           vaToaster.add({
-            title: t("console.cardRenderer.patchNetworkError"),
+            title: t("wb.cardRenderer.patchNetworkError"),
             description: err instanceof Error ? err.message : String(err),
             kind: "warning",
           });
@@ -190,26 +217,26 @@ const interactiveProps = computed<Record<string, any> | undefined>(() => {
       // submit（终态）：提交在途置 done 防 双击/防重复信封（ctx.status 自查双保险）
       formSubmitting.value = true;
       try {
-        const res = await submitActionEnvelope(actionId, {
+        const res = await props.onSubmitAction?.(actionId, {
           kind: "submit",
           values: env.values || {},
           meta: (env.meta as { editedFields?: string[] }) ?? { editedFields: [] },
         });
-        if (res.ok) {
+        if (res && res.ok) {
           if (props.card.data) props.card.data.status = "done";
-        } else if (res.fieldErrors) {
+        } else if (res && res.fieldErrors) {
           // 校验失败非终态：保持 pending，422 fieldErrors 经通道就地回显供重填
           setFormFieldErrors(actionId, toFieldErrorRecord(res.fieldErrors));
         } else {
           vaToaster.add({
-            title: t("console.cardRenderer.submitFailed", { status: res.status }),
-            description: t("console.cardRenderer.retryLaterCheckLogs"),
+            title: t("wb.cardRenderer.submitFailed", { status: res?.status ?? "" }),
+            description: t("wb.cardRenderer.retryLaterCheckLogs"),
             kind: "warning",
           });
         }
       } catch (err) {
         vaToaster.add({
-          title: t("console.cardRenderer.submitNetworkError"),
+          title: t("wb.cardRenderer.submitNetworkError"),
           description: err instanceof Error ? err.message : String(err),
           kind: "warning",
         });
@@ -237,7 +264,7 @@ const interactiveProps = computed<Record<string, any> | undefined>(() => {
         class="va-custom-card-fallback"
         style="padding: 10px 14px; border: 1px dashed var(--va-color-border, #cbd5e1); border-radius: 8px; font-size: 13px; margin: 4px 0;"
       >
-        <div style="font-weight: 600; margin-bottom: 4px; color: var(--va-color-text-subtle, #64748b);">{{ t('console.cardRenderer.unknownComponent', { name: uiComponent }) }}</div>
+        <div style="font-weight: 600; margin-bottom: 4px; color: var(--va-color-text-subtle, #64748b);">{{ t('wb.cardRenderer.unknownComponent', { name: uiComponent }) }}</div>
         <pre style="margin: 0; font-size: 11px; overflow-x: auto; max-height: 160px; background: var(--va-color-bg-subtle, #f8fafc); padding: 8px; border-radius: 4px;">{{ JSON.stringify(uiProps, null, 2) }}</pre>
       </div>
     </template>
@@ -260,7 +287,7 @@ const interactiveProps = computed<Record<string, any> | undefined>(() => {
     <!-- HITL 审批卡片 (VaApprovalCard) -->
     <VaApprovalCard
       v-if="card.type === 'approval'"
-      :title="card.data.title || t('console.cardRenderer.approvalFallbackTitle', { name: card.data.toolName || t('console.cardRenderer.toolFallback') })"
+      :title="card.data.title || t('wb.cardRenderer.approvalFallbackTitle', { name: card.data.toolName || t('wb.cardRenderer.toolFallback') })"
       :risk="card.data.risk"
       :preview="card.data.command"
       :detail="card.data.detail"
@@ -282,13 +309,13 @@ const interactiveProps = computed<Record<string, any> | undefined>(() => {
     >
       <template v-if="isFormEntry" #after-actions>
         <p v-if="card.data.status === 'timeout'" class="va-console__form-note">
-          ⏱ {{ t('console.cardRenderer.formTimeout', { kind: card.data.toolName === "ui_wizard" ? t('console.cardRenderer.wizardLabel') : t('console.cardRenderer.formLabel') }) }}
+          ⏱ {{ t('wb.cardRenderer.formTimeout', { kind: card.data.toolName === "ui_wizard" ? t('wb.cardRenderer.wizardLabel') : t('wb.cardRenderer.formLabel') }) }}
         </p>
         <p v-else-if="card.data.status === 'done'" class="va-console__form-note">
-          {{ t('console.cardRenderer.submitted') }}
+          {{ t('wb.cardRenderer.submitted') }}
         </p>
         <p v-else-if="card.data.status === 'cancelled'" class="va-console__form-note">
-          {{ t('console.cardRenderer.cancelled') }}
+          {{ t('wb.cardRenderer.cancelled') }}
         </p>
       </template>
     </component>

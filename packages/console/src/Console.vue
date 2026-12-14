@@ -9,7 +9,7 @@
  * 本文件只保留：组合式装配、欢迎页 hero 文案与用户动作编排。
  */
 import { computed, nextTick, onMounted, onUnmounted, ref, useTemplateRef, watch } from "vue";
-import { useConsoleCopy } from "./console/locale";
+import { useConsoleCopy, wbConsoleCopy } from "./console/locale";
 import { ArrowRight, ChevronDown, History, PanelRight, Route } from "@lucide/vue";
 import { formatTokens, VaCommandMenu, VaComposer, VaConfirmHost, VaContextWindow, VaEmptyHero, VaPopover, VaQueueDock, VaSegmentedControl, VaSkeleton, VaSkillsPanel, VaToaster, VaTooltip, VaTrajectory, vaToaster } from "@vuagent/ui";
 import type { CommandItem, NotificationItem } from "@vuagent/ui";
@@ -18,7 +18,7 @@ import type { Decision } from "@vuagent/ui";
 import ConsoleSidebar from "./console/components/ConsoleSidebar.vue";
 import ComposerMenu from "./console/components/ComposerMenu.vue";
 import ConsoleRightSidebar from "./console/components/ConsoleRightSidebar.vue";
-import DockedPlanBar from "./console/components/DockedPlanBar.vue";
+import { DockedPlanBar } from "@vuagent/workbench-ui";
 import TextPromptHost from "./console/components/TextPromptHost.vue";
 import SettingsModal from "./console/components/settings/SettingsModal.vue";
 import ModelProfilesPanel from "./console/components/settings/ModelProfilesPanel.vue";
@@ -66,6 +66,7 @@ import type { SessionItem } from "./console/types";
    纯视图状态
    ========================================================================== */
 const { t } = useConsoleCopy();
+const wbT = wbConsoleCopy();
 const isNewChat = ref<boolean>(true);
 /** 主区视图 tab：对话 / 轨迹 / 上下文（三者宽幅并列，对话为默认视图） */
 const mainViewTab = ref<"chat" | "traj" | "ctx">("chat");
@@ -1164,6 +1165,7 @@ function quickFillPrompt(text: string) {
         <!-- 输入框上方的任务执行计划 -->
         <DockedPlanBar
           v-if="isPlanVisible"
+          :copy="wbT"
           :steps="planSteps"
           :completed="completedStepsCount"
           :running="currentRunningStep"

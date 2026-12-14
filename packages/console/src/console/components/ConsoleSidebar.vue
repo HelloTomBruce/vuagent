@@ -6,11 +6,11 @@
  * 宿主走 TASK-038 的模态确认）。
  */
 import { computed } from "vue";
-import { useConsoleCopy } from "../locale";
+import { useConsoleCopy, wbConsoleCopy } from "../locale";
 import { Bell, Gauge, Settings } from "@lucide/vue";
 import { VaButton, VaNotificationStack, VaPopover, VaSessionTree, VaSkeleton } from "@vuagent/ui";
 import type { NotificationItem } from "@vuagent/ui";
-import UsagePanel from "./UsagePanel.vue";
+import { UsagePanel } from "@vuagent/workbench-ui";
 import type { UsageState } from "../composables/useUsage";
 import { useInteractionSettings } from "../composables/useInteractionSettings";
 import type { SessionItem, WorkspaceItem } from "../types";
@@ -100,6 +100,7 @@ function sessionById(id: string) {
 }
 
 const { t } = useConsoleCopy();
+const wbT = wbConsoleCopy();
 </script>
 
 <template>
@@ -171,7 +172,7 @@ const { t } = useConsoleCopy();
               </button>
             </template>
             <div class="va-console__usage-panel">
-              <UsagePanel :usage="props.usage!" />
+              <UsagePanel :usage="props.usage!" :copy="wbT" />
             </div>
           </VaPopover>
           <VaButton variant="ghost" size="sm" block @click="emit('open-settings')">

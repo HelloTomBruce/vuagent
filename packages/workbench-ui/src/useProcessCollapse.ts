@@ -1,21 +1,36 @@
 /**
- * 统一过程折叠策略（自 AssistantTurn 平移，B2 迁移）：
+ * 统一过程折叠策略（自 console 平移，P2 workbench-ui）：
  * turn 结束后把「思考过程 + 工具调用卡片」收进「已完成 · 耗时 Ns」摘要条
  * （TASK-016 + 统一摘要条修订），点击摘要条随时展开回过程区。
  *
  * 按 turn.id 记忆化共享：VaMessageStream 的 #thought / #component 是两个独立插槽，
  * 各自的插槽内容组件都调用本 composable——同一轮共享同一份折叠状态
- * （摘要条展开/收起同时驱动思考框形态与卡片显隐，与旧 AssistantTurn 单实例行为一致）。
+ * （摘要条展开/收起同时驱动思考框形态与卡片显隐）。
  * 历史恢复：turn 挂载时已是完成态，直接落摘要条（真实耗时未知，不展示该段）。
+ *
+ * P2 注入化改造：useInteractionSettings（console 产品态）不再直接依赖——
+ * 折叠开关经 options.settings 注入（console 装配传其设置 store 的 settings ref）；
+ * 缺省安全默认（两开关均 true，与 console 默认值一致）。
  */
 import { computed, onMounted, ref, watch, type ComputedRef, type Ref } from "vue";
-import { defaultConsoleCopy, type VaCopyFn } from "../locale";
+import { wbDefaultCopy } from "./locale";
+import type { VaCopyFn } from "@vuagent/ui";
 import {
   shouldCollapseProcessOnFinish,
   shouldCollapseThoughtOnFinish,
-} from "../utils/auto-collapse";
-import { useInteractionSettings } from "./useInteractionSettings";
-import type { MessageTurn } from "../types";
+} from "@vuagent/stream-domain";
+import type { InteractionSettings, TurnView } from "@vuagent/stream-domain";
+
+/** 折叠判定消费的设置（缺省与 console defaultInteractionSettings 一致） */
+export const DEFAULT_WB_INTERACTION_SETTINGS: InteractionSettings = {
+  autoCollapseThought: true,
+  autoCollapseToolCards: true,
+  showApprovals: true,
+  showFileTree: true,
+  showUsage: true,
+  showGit: true,
+  showTerminal: true,
+};
 
 interface ProcessCollapseState {
   processCollapsed: Ref<boolean>;
@@ -24,13 +39,23 @@ interface ProcessCollapseState {
   processToolCount: ComputedRef<number>;
 }
 
+export interface ProcessCollapseOptions {
+  /** 交互偏好设置（响应式）：console 装配传 useInteractionSettings().settings；缺省安全默认 */
+  settings?: Ref<InteractionSettings>;
+}
+
 const stateByTurnId = new Map<string, ProcessCollapseState>();
 
-export function useProcessCollapse(turn: MessageTurn): ProcessCollapseState {
+export function useProcessCollapse(
+  turn: TurnView,
+  options: ProcessCollapseOptions = {}
+): ProcessCollapseState {
   const memoized = stateByTurnId.get(turn.id);
   if (memoized) return memoized;
 
-  const { settings } = useInteractionSettings();
+  const settings = computed(
+    () => options.settings?.value ?? DEFAULT_WB_INTERACTION_SETTINGS
+  );
 
   const processCollapsed = ref(false);
   /** 完成时刻的总耗时（秒）：完成后一次性计算；历史恢复的 turn 无从得知真实耗时，不展示该段 */
@@ -81,19 +106,19 @@ export function useProcessCollapse(turn: MessageTurn): ProcessCollapseState {
   return state;
 }
 
-/** 中止成因的可读标签（TASK-054，自 AssistantTurn 平移）；t 由调用方注入（跟随宿主语言），缺省 defaultConsoleCopy（zh-CN 默认目录） */
-export function abortReasonLabelOf(reason: string | undefined | null, t: VaCopyFn = defaultConsoleCopy): string {
+/** 中止成因的可读标签（TASK-054）；t 由调用方注入（跟随宿主语言），缺省 wb 内置 zh 目录 */
+export function abortReasonLabelOf(reason: string | undefined | null, t: VaCopyFn = wbDefaultCopy): string {
   switch (reason) {
     case "user":
-      return t("console.turnFoot.abortReasonUser");
+      return t("wb.turnFoot.abortReasonUser");
     case "timeout":
-      return t("console.turnFoot.abortReasonTimeout");
+      return t("wb.turnFoot.abortReasonTimeout");
     case "preempt":
-      return t("console.turnFoot.abortReasonPreempt");
+      return t("wb.turnFoot.abortReasonPreempt");
     case "process_restart":
-      return t("console.turnFoot.abortReasonRestart");
+      return t("wb.turnFoot.abortReasonRestart");
     case "token_budget":
-      return t("console.turnFoot.abortReasonTokenBudget");
+      return t("wb.turnFoot.abortReasonTokenBudget");
     default:
       return "";
   }

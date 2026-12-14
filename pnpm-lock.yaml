@@ -189,6 +189,9 @@ importers:
       '@vuagent/ui':
         specifier: workspace:*
         version: link:../ui
+      '@vuagent/workbench-ui':
+        specifier: workspace:*
+        version: link:../workbench-ui
       '@xterm/addon-fit':
         specifier: ^0.11.0
         version: 0.11.0
@@ -378,6 +381,9 @@ importers:
 
   packages/workbench-ui:
     dependencies:
+      '@lucide/vue':
+        specifier: ^1.88.0
+        version: 1.88.0(vue@3.5.45(typescript@5.9.3))
       '@vuagent/protocol':
         specifier: workspace:*
         version: link:../protocol
