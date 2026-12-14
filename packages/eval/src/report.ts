@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { ScenarioVerdict } from "./types.js";
 
@@ -71,4 +71,26 @@ export async function writeReports(
   await writeFile(jsonlPath, verdicts.map((v) => JSON.stringify(v)).join("\n") + "\n", "utf-8");
   await writeFile(summaryPath, JSON.stringify(summary, null, 2), "utf-8");
   return { jsonlPath, summaryPath };
+}
+
+/**
+ * 趋势追加（P2 / agent-evals-plan.md §4）：每次 run 向 trend.jsonl 追加一行
+ * 摘要（时间/套件/通过率/均步数/均成本）。**记录非门禁**——基线更新永远是
+ * 人工决策（--save-baseline 走 PR diff）；趋势文件供夜间 run 的人读对比。
+ * 文件放 runs 目录（evals/runs/trend.jsonl）——随 CI artifact 上传留存。
+ */
+export async function appendTrend(trendFile: string, summary: SuiteSummary): Promise<void> {
+  const line = JSON.stringify({
+    at: summary.finishedAt,
+    suite: summary.suite,
+    model: summary.model,
+    passRate: Number(summary.passRate.toFixed(4)),
+    total: summary.total,
+    passed: summary.passed,
+    failedIds: summary.failedIds,
+    avgSteps: Number(summary.avgSteps.toFixed(2)),
+    avgTokens: Math.round(summary.avgTokens),
+    avgDurationMs: Math.round(summary.avgDurationMs),
+  });
+  await appendFile(trendFile, line + "\n", "utf-8");
 }

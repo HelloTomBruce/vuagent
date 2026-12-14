@@ -145,7 +145,11 @@ pnpm eval --suite core.yaml --gate            # 对比基线：完成率下降 /
 |---|---|---|
 | **P0** | schema + runner（真实模型、手动触发）+ assertion/trajectory scorers + JSONL/汇总报告；2~3 条种子场景（修 failing test / 写带测试的小函数 / 文档问答） | 一条场景端到端跑通出报告；runner 自身有单测（MockDriver 注入跑通管道，不花钱） |
 | **P1** | 基线保存/对比/`--gate` + judge scorer + 失败案例入库模板（脱敏 checklist）+ CI：PR 只跑套件 lint（schema/夹具/rubric 非空），workflow_dispatch 手动全量 | 基线对比在种子套件上产出有效差异表；故意劣化提示词能被门禁拦下 |
-| **P2** | 每周夜间套件（低成本模型档）+ **录制回放**（真实轨迹 → MockDriver 脚本，离线免费回归）+ system-prompt PaC 化（提示词块外置版本化，对齐 5.5 三原则） | 夜间报告趋势可见；录制回放在 CI 免费捕获一次真实回归 |
+| **P2** | ✅ 已落地（2026-12-14）：夜间套件（eval.yml 每日 schedule + runs artifact 留存 30 天 + trend.jsonl 趋势行）+ **录制回放**（packages/eval/src/replay.ts：RecordingDriver/ReplayDriver，--record-out / --replay，MockScript 格式与 server 替身对齐）；**system-prompt PaC 化转留档**（见下方注记） | 夜间趋势 trend.jsonl 逐 run 追加；录制回放端到端测试（tool_call 多 turn verdict 一致 + 往返保真不变式） |
+
+> **PaC 化留档注记**（2026-12-14）：提示词块已是 TS 常量 + golden 快照逐字节钉死（system-prompt.test.ts）——PaC 三原则中的「版本化 + 可评审」实际已达成。「外置 .md 文件」的增量收益（非工程师可编辑）在当前维护形态（agent 维护）下≈0，而成本真实（tsx 直跑的 fs 路径解析 + 构建链改造）。触发条件：非工程师参与提示词维护时，把 builtin 块文本外置为 prompts/*.md 并加 fs 读取层。
+
+> **录制回放实现注记**：录制通道在 driver 层（RecordingDriver 包装，generateStream 逐字节透明）而非轨迹台账——TrajectoryEvent 只有 title/detail/result 文本粒度，不含模型原始决策。格式为 MockScript JSON（与 server tests 替身同形状；thought step 是 eval 扩展，server 替身对未知 step 静默跳过兼容）。用法：真实跑 `pnpm eval --suite core.yaml --record-out evals/replays/core.json` → CI/本地 `pnpm eval --suite core.yaml --replay evals/replays/core.json`（$0）。
 
 **远期（非本规划承诺）**：5.5 的自动变异演化（爬山/锦标赛）——基线数据积累充分后再议。
 

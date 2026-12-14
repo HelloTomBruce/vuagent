@@ -5,7 +5,7 @@ import { OpenAICompatibleDriver, type IModelDriver } from "@vuagent/server";
 import { parseSuite, type Suite } from "./schema.js";
 import { RecordingDriver, ReplayDriver, type MockScript } from "./replay.js";
 import { runSuite } from "./runner.js";
-import { summarize, formatSummary, writeReports } from "./report.js";
+import { summarize, formatSummary, writeReports, appendTrend } from "./report.js";
 import {
   buildBaseline,
   saveBaseline,
@@ -253,7 +253,9 @@ export async function main(
   const summary = summarize(suite.id, verdicts, startedAt);
   console.log(formatSummary(summary, verdicts));
   const { jsonlPath, summaryPath } = await writeReports(runsDir, summary, verdicts);
-  console.log(`报告: ${jsonlPath}\n      ${summaryPath}`);
+  const trendPath = path.join(runsDir, "trend.jsonl");
+  await appendTrend(trendPath, summary);
+  console.log(`报告: ${jsonlPath}\n      ${summaryPath}\n趋势: ${trendPath}（追加一行，夜间趋势人工审阅）`);
 
   // 录制产物落盘（脚本 + 逐 turn usage；回放：--replay <file> 消费同一文件）
   if (recorder) {

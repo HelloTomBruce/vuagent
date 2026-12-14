@@ -196,6 +196,8 @@ pnpm install
 pnpm dev            # 组件展示壳（playground，6995）：/ 总览、/c/<分类>、/hooks（90 组件 + 17 hooks 全量 demo）
 pnpm console        # 本地 Agent 控制台（server 6880 + apps/console 6996 双进程）
 pnpm eval           # Agent 行为评测（真实模型跑任务套件 + 确定性评分出报告；需模型凭据，见 packages/eval/README.md）
+pnpm eval --record-out evals/replays/core.json   # 录制真实轨迹为回放脚本（见上）
+pnpm eval --replay evals/replays/core.json       # 离线回放已录制场景（$0，CI 回归）
 pnpm registry       # 重新生成 shadcn registry 工件（packages/ui/registry/）
 pnpm registry:check # registry 自包含校验（悬空相对引用扫描）
 pnpm llms           # 重新生成 llms.txt / llms-full.txt
