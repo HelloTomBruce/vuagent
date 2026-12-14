@@ -18,6 +18,18 @@ import { checkItemSelfContainment, NAMED_IMPORT_RE, NAMED_IMPORT_ANY_RE } from "
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const UI_SRC = path.join(ROOT, "packages/ui/src");
+
+// P1-S3/S6 单轨反转（console 能力下沉）：sse/delta-buffer 实现已迁 stream-domain，
+// ui 源文件是 re-export 桥——registry 条目是外部 shadcn 拷贝的独立产物，必须内嵌
+// **实现源**（两文件均为零依赖纯函数，自包含；re-export 的跨包 import 在宿主解析不了）。
+const REDIRECTED_SOURCES = {
+  "runtime/sse.ts": "../../stream-domain/src/stream/sse.ts",
+  "runtime/useDeltaBuffer.ts": "../../stream-domain/src/stream/delta-buffer.ts",
+};
+function readUiSource(rel) {
+  const redirect = REDIRECTED_SOURCES[rel];
+  return fs.readFileSync(path.join(UI_SRC, redirect ?? rel), "utf8");
+}
 const COMPONENTS_SRC = path.join(UI_SRC, "components");
 const OUT_DIR = path.join(ROOT, "packages/ui/registry");
 
@@ -281,7 +293,8 @@ for (const c of components) {
     // index.ts 随条目携带：组件可能被其他组件以裸 barrel（../progress-tracker）引用，
     // 不携带会导致宿主拷贝断链（TASK-009）
     const full = path.join(dir, f);
-    let content = fs.readFileSync(full, "utf8");
+    const relInComponents = path.relative(UI_SRC, full).replaceAll("\\", "/");
+    let content = readUiSource(relInComponents);
     content = inlineSharedIntoFile(f, content); // 共享 composables/utils 内联（TASK-009）
     // locale（i18n 共享条目）说明符按目标布局改写：src/components/<dir>/VaXxx.vue 的
     // "../../locale" 在拷贝布局（components/ui/<slug>/）下解析为 ../locale（components/ui/locale/）。
@@ -328,7 +341,7 @@ for (const c of components) {
       if (carriedTargets.has(target) || carriedTargets.has(resolved)) continue;
       const full = path.join(UI_SRC, srcRel);
       if (!fs.existsSync(full)) continue; // 非文件引用（目录 index 兜底由跨组件检测处理）
-      let content = fs.readFileSync(full, "utf8");
+      let content = readUiSource(srcRel);
       // runtime 自身对组件目录的引用按目标布局改写：../components/x → ../ui/components/x
       // （runtime 携带在 components/runtime/，组件条目在 components/ui/<slug>/）
       for (const m of content.matchAll(NAMED_IMPORT_RE)) {
