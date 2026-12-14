@@ -7,6 +7,7 @@
  */
 import { computed } from "vue";
 import { useConsoleCopy, wbConsoleCopy } from "../locale";
+import { useLocaleStore } from "../composables/useLocale";
 import { Bell, Gauge, Settings } from "@lucide/vue";
 import { VaButton, VaNotificationStack, VaPopover, VaSessionTree, VaSkeleton } from "@vuagent/ui";
 import type { NotificationItem } from "@vuagent/ui";
@@ -101,6 +102,8 @@ function sessionById(id: string) {
 
 const { t } = useConsoleCopy();
 const wbT = wbConsoleCopy();
+/** 数字格式化语言跟随界面语言（走查修复：Intl compact 缺省取系统语言会串「万」） */
+const uiLocale = computed(() => useLocaleStore().preference.value);
 </script>
 
 <template>
@@ -172,7 +175,7 @@ const wbT = wbConsoleCopy();
               </button>
             </template>
             <div class="va-console__usage-panel">
-              <UsagePanel :usage="props.usage!" :copy="wbT" />
+              <UsagePanel :usage="props.usage!" :copy="wbT" :locale="uiLocale" />
             </div>
           </VaPopover>
           <VaButton variant="ghost" size="sm" block @click="emit('open-settings')">

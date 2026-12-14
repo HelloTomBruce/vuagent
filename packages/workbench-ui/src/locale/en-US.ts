@@ -38,6 +38,7 @@ export const wbEnUS = {
 "wb.usagePanel.preset30d": "30 days",
 "wb.usagePanel.preset7d": "7 days",
 "wb.usagePanel.quotaPeriod": "Admission window · {window} · new requests rejected with 429",
+  "wb.usagePanel.recordCountOne": "· {count} turn",
 "wb.usagePanel.recordCount": "· {count} turns",
 "wb.usagePanel.rollingWindow": "Rolling window · up to now",
 "wb.usagePanel.sessionCost": "Current session · {tokens} tokens · ${cost}",

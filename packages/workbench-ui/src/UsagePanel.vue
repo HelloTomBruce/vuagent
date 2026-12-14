@@ -39,7 +39,16 @@ export interface WbUsageState {
   setCustomRange(start: number, end: number): void;
 }
 
-const props = defineProps<{ usage: WbUsageState; copy?: VaCopyFn }>();
+const props = defineProps<{
+  usage: WbUsageState;
+  copy?: VaCopyFn;
+  /**
+   * 数字格式化语言（走查修复）：VaNumberTicker 的 compact 记数（万/K/M）与
+   * 货币符号由 Intl.NumberFormat 决定，缺省会取**系统**语言——英文界面 +
+   * 中文系统会渲染成「3.2万」。宿主持有界面语言，显式下传。
+   */
+  locale?: string;
+}>();
 
 const wbT = useWbCopy().t;
 const t: VaCopyFn = (key, params) => (props.copy ?? wbT)(key, params);
@@ -110,7 +119,7 @@ const usdQuota = computed(() => {
     </div>
     <p class="va-usage__hint">
       {{ usage.isCustom.value ? t('wb.usagePanel.customRange') : t('wb.usagePanel.rollingWindow') }}
-      <template v-if="recordCount > 0">{{ t('wb.usagePanel.recordCount', { count: recordCount }) }}</template>
+      <template v-if="recordCount > 0">{{ t(recordCount === 1 ? 'wb.usagePanel.recordCountOne' : 'wb.usagePanel.recordCount', { count: recordCount }) }}</template>
     </p>
 
     <!-- 加载骨架（首次加载无数据时） -->
@@ -133,6 +142,7 @@ const usdQuota = computed(() => {
           <VaNumberTicker
             class="va-usage__kpi-value"
             :value="tokensTotal"
+            :locale="props.locale"
             :format="{ notation: 'compact', maximumFractionDigits: 1 }"
           />
           <span class="va-usage__kpi-sub">{{ formatTokens(tokensTotal) }}</span>
@@ -142,6 +152,7 @@ const usdQuota = computed(() => {
           <VaNumberTicker
             class="va-usage__kpi-value"
             :value="costTotal"
+            :locale="props.locale"
             :format="{ style: 'currency', currency: 'USD' }"
           />
           <span class="va-usage__kpi-sub">{{ t('wb.usagePanel.costNote') }}</span>

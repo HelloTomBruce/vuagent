@@ -566,6 +566,7 @@ export const consoleEnUS: Record<keyof typeof consoleZhCN, string> = {
   "console.usagePanel.preset30d": "30 days",
   "console.usagePanel.preset7d": "7 days",
   "console.usagePanel.quotaPeriod": "Admission window · {window} · new requests rejected with 429",
+  "console.usagePanel.recordCountOne": "· {count} turn",
   "console.usagePanel.recordCount": "· {count} turns",
   "console.usagePanel.rollingWindow": "Rolling window · up to now",
   "console.usagePanel.sessionCost": "Current session · {tokens} tokens · ${cost}",

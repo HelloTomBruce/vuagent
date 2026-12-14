@@ -6,6 +6,8 @@ import { mount } from "@vue/test-utils";
 import UsagePanel, { type WbUsageState } from "../src/UsagePanel.vue";
 import DockedPlanBar from "../src/DockedPlanBar.vue";
 import type { PlanStep } from "@vuagent/stream-domain";
+import { wbEnUS } from "../src/locale/en-US";
+import type { VaCopyFn } from "@vuagent/ui";
 
 function fakeUsage(over: Partial<WbUsageState> = {}): WbUsageState {
   return {
@@ -64,6 +66,49 @@ describe("UsagePanel 基本渲染（冒烟）", () => {
     expect(wrapper.text()).toContain("Tokens");
     expect(wrapper.text()).toContain("Cost");
     expect(wrapper.find(".va-usage__quota").exists()).toBe(true);
+  });
+
+  it("走查修复①：recordCount=1 用单数文案（1 turn / 1 轮）", () => {
+    const usage = fakeUsage({
+      summary: ref({
+        tokens: 100,
+        costUsd: 0,
+        recordCount: 1,
+        byModel: {},
+      } as unknown as WbUsageState["summary"]["value"]),
+    });
+    const zh = mount(UsagePanel, { props: { usage } });
+    expect(zh.text()).toContain("1 轮");
+
+    // 英文目录 + 注入 copy（console 侧经 wbConsoleCopy 桥提供同形映射）
+    const enCopy: VaCopyFn = (key, params) => {
+      const raw = (wbEnUS as Record<string, string>)[key] ?? key;
+      return Object.entries(params ?? {}).reduce(
+        (acc, [k, v]) => acc.replace(`{${k}}`, String(v)),
+        raw
+      );
+    };
+    const en = mount(UsagePanel, { props: { usage, copy: enCopy, locale: "en-US" } });
+    expect(en.text()).toContain("Rolling window");
+    expect(en.text()).toContain("1 turn");
+    expect(en.text()).not.toContain("1 turns");
+  });
+
+  it("走查修复②：compact 记数跟随 locale（en 不出「万」，zh 出「万」）", () => {
+    const usage = fakeUsage({
+      summary: ref({
+        tokens: 32_000,
+        costUsd: 0,
+        recordCount: 3,
+        byModel: {},
+      } as unknown as WbUsageState["summary"]["value"]),
+    });
+    const zhTicker = mount(UsagePanel, { props: { usage, locale: "zh-CN" } }).find('[role="img"]');
+    const enTicker = mount(UsagePanel, { props: { usage, locale: "en-US" } }).find('[role="img"]');
+    // aria-label 是 Intl 格式化结果（滚筒动效的可见文本由字符列拼出）
+    expect(zhTicker.attributes("aria-label")).toContain("万");
+    expect(enTicker.attributes("aria-label")).not.toContain("万");
+    expect(enTicker.attributes("aria-label")).toMatch(/32K|3\.2万|32,000/);
   });
 });
 

@@ -43,6 +43,7 @@ export const wbZhCN = {
 "wb.usagePanel.preset30d": "30 天",
 "wb.usagePanel.preset7d": "7 天",
 "wb.usagePanel.quotaPeriod": "准入窗口 · {window} · 超限新请求 429",
+  "wb.usagePanel.recordCountOne": "· {count} 轮",
 "wb.usagePanel.recordCount": "· {count} 轮",
 "wb.usagePanel.rollingWindow": "滚动窗口 · 截止此刻",
 "wb.usagePanel.sessionCost": "当前会话 · {tokens} tokens · ${cost}",

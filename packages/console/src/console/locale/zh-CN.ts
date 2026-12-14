@@ -567,6 +567,7 @@ export const consoleZhCN = {
   "console.usagePanel.preset30d": "30 天",
   "console.usagePanel.preset7d": "7 天",
   "console.usagePanel.quotaPeriod": "准入窗口 · {window} · 超限新请求 429",
+  "console.usagePanel.recordCountOne": "· {count} 轮",
   "console.usagePanel.recordCount": "· {count} 轮",
   "console.usagePanel.rollingWindow": "滚动窗口 · 截止此刻",
   "console.usagePanel.sessionCost": "当前会话 · {tokens} tokens · ${cost}",
