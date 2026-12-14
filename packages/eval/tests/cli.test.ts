@@ -76,10 +76,19 @@ describe("评测 CLI（TASK-103）", () => {
     );
     expect(code).toBe(0);
     const files = await fs.readdir(runsDir);
-    expect(files).toHaveLength(1);
-    const summary = JSON.parse(await fs.readFile(path.join(runsDir, files[0], "summary.json"), "utf-8"));
+    // trend.jsonl（P2 夜间趋势追加）+ run 目录（jsonl/summary）
+    expect(files).toContain("trend.jsonl");
+    const runDirs = files.filter((f) => f !== "trend.jsonl");
+    expect(runDirs).toHaveLength(1);
+    const summary = JSON.parse(
+      await fs.readFile(path.join(runsDir, runDirs[0]!, "summary.json"), "utf-8")
+    );
     expect(summary.passed).toBe(1);
     expect(summary.failedIds).toEqual([]);
+    // trend 行落盘（P2-b）：与 writeReports 同步追加
+    const trend = (await fs.readFile(path.join(runsDir, "trend.jsonl"), "utf-8")).trim().split("\n");
+    expect(trend).toHaveLength(1);
+    expect(JSON.parse(trend[0]!).failedIds).toEqual([]);
   });
 
   it("场景 fail → 退出码 1；坏套件 → 解析即拒绝", async () => {
