@@ -3,15 +3,7 @@
   "compilerOptions": {
     "types": [
       "vite/client"
-    ],
-    "paths": {
-      "@vuagent/stream-domain/stream/sse": [
-        "../stream-domain/src/stream/sse.ts"
-      ],
-      "@vuagent/stream-domain/stream/delta-buffer": [
-        "../stream-domain/src/stream/delta-buffer.ts"
-      ]
-    }
+    ]
   },
   "include": [
     "src",

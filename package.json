@@ -29,7 +29,7 @@
     "example:gallery": "concurrently -k -n server,client -c yellow,green \"pnpm --filter @examples/server dev\" \"pnpm --filter @examples/agent-gallery dev\"",
     "check:console-css": "node scripts/check-console-css.mjs",
     "locale:check": "node scripts/check-locale.mjs",
-    "depcruise": "dependency-cruiser --validate .dependency-cruiser.cjs packages/stream-domain packages/workbench-ui packages/ui packages/console --output-type err"
+    "depcruise": "dependency-cruiser --validate .dependency-cruiser.cjs packages/stream-domain/src packages/workbench-ui/src packages/ui/src packages/console/src --output-type err"
   },
   "repository": {
     "type": "git",
