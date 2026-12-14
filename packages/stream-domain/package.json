@@ -1,0 +1,33 @@
+{
+  "name": "@vuagent/stream-domain",
+  "version": "0.17.0",
+  "private": true,
+  "description": "Vuagent 数据域层（自建数据域路径）：流归约/Harness API 客户端/多会话运行态 hooks——console 能力下沉（console-capability-packages-p1-design.md）",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./stream/sse": "./src/stream/sse.ts",
+    "./stream/delta-buffer": "./src/stream/delta-buffer.ts"
+  },
+  "scripts": {
+    "typecheck": "vue-tsc --noEmit -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@vuagent/protocol": "workspace:*",
+    "@vuagent/ui": "workspace:*",
+    "vue": "^3.5.21"
+  },
+  "devDependencies": {
+    "typescript": "~5.9.2",
+    "vite": "^7.1.0",
+    "vitest": "^3.2.4",
+    "happy-dom": "^21.0.4",
+    "vue-tsc": "^3.0.0"
+  }
+}

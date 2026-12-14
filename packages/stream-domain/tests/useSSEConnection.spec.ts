@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { consumeSSEStream } from "../composables/hooks/useSSEConnection";
+import { consumeSSEStream } from "../src/composables/useSSEConnection";
 
 /** 构造 SSE Response（chunk 数组按序推送后收尾） */
 function sseResponse(chunks: string[]): Response {

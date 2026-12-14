@@ -9,3 +9,9 @@ allowBuilds:
   esbuild: true
   protobufjs: true
   node-pty: true
+
+# stream-domain ↔ ui 存在有意的工作区依赖环（ui 反向 re-export stream/sse、
+# stream/delta-buffer 零依赖纯函数单轨；stream-domain 对 ui 仅 type-only）。
+# 允许 pnpm -r 按任意顺序跑任务（typecheck/test 不受拓扑影响），详见
+# docs/design/console-capability-packages-p1-design.md §0.2/§4.3。
+ignoreWorkspaceCycles: true

@@ -1,7 +1,6 @@
 /**
- * SSE 连接消费器（TASK-114 双轨归一）：实现收口至 @vuagent/ui runtime/sse
- * （库 useAgentChat 与宿主流式数据域同一实现），本文件仅保留宿主侧导入面。
- * 语义：fetch Response → 事件流（reader / 半包 / [DONE] / AbortError 分类）。
+ * SSE 连接消费器已上移 @vuagent/stream-domain（P1-S6 / 设计 §1.1）：
+ * console 反向消费桥（re-export 单轨，与 ui runtime/sse 同一实现）。
  */
-export { consumeSSEStream } from "@vuagent/ui";
-export type { SSEConsumeOptions, SSEConsumeResult } from "@vuagent/ui";
+export { consumeSSEStream } from "@vuagent/stream-domain";
+export type { SSEConsumeOptions, SSEConsumeResult } from "@vuagent/stream-domain";

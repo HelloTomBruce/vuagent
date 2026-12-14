@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { applyStreamEvent, applyUiComponentResult, recordSeq, type ReducerSink } from "../stream/reducer";
-import { setupDefaultAgentRegistry } from "@vuagent/ui";
-import type { MessageTurn, PlanStep, ActionCard } from "../types";
+import { identityCopy } from "../src/locale.js";
+import { applyStreamEvent, applyUiComponentResult, recordSeq, type ReducerSink } from "../src/stream/reducer";
+import type { TurnView, PlanStep, ActionCard } from "../src/types";
 
 // 0.9.0 W3：L2 分发依赖 registry 注册态（ui_option_picker/wizard/data_table）
-setupDefaultAgentRegistry();
 
-function makeTurn(): MessageTurn {
+function makeTurn(): TurnView {
   return { id: "t1", role: "assistant", content: "", thought: "", cards: [], timestamp: 0 };
 }
 
@@ -133,7 +132,9 @@ describe("applyStreamEvent", () => {
         timeoutMs: 60000,
       },
       { isActiveSession: true },
-      sink
+      sink,
+      identityCopy,
+      { interactionLevelOf: (t) => (t === "ui_option_picker" ? "L2" : undefined) } // 适配：registry 查表 → 注入（设计 §4.1）
     );
     expect(turn.cards).toHaveLength(1);
     expect(turn.cards![0].type).toBe("form"); // 非 approval
@@ -174,7 +175,9 @@ describe("applyStreamEvent", () => {
         timeoutMs: 60000,
       },
       { isActiveSession: true },
-      sink
+      sink,
+      identityCopy,
+      { interactionLevelOf: (t) => (t === "ui_option_picker" ? "L2" : t === "ui_agent_plan" ? "L3" : undefined) } // 适配：registry 查表 → 注入（设计 §4.1）
     );
     expect(turn.cards).toHaveLength(1);
     expect(turn.cards![0].type).toBe("form"); // 非 approval
@@ -204,7 +207,9 @@ describe("applyStreamEvent", () => {
         timeoutMs: 60000,
       },
       { isActiveSession: true },
-      sink
+      sink,
+      identityCopy,
+      { interactionLevelOf: (t) => (t === "ui_option_picker" ? "L2" : t === "ui_agent_plan" ? "L3" : undefined) } // 适配：registry 查表 → 注入（设计 §4.1）
     );
     applyStreamEvent(
       turn,
@@ -513,7 +518,7 @@ describe("输出时序块 blocks（审批卡回到发生位置）", () => {
 
   it("无块信息的旧数据由视图回退 content+cards 两段式（blocks 为 undefined 不报错）", () => {
     const turn = makeTurn();
-    delete (turn as Partial<MessageTurn>).blocks;
+    delete (turn as Partial<TurnView>).blocks;
     const { sink } = makeSink();
     applyStreamEvent(turn, { type: "text_delta", delta: "x", messageId: "m" }, { isActiveSession: true }, sink);
     expect(turn.blocks).toEqual([{ kind: "text", content: "x" }]);
@@ -523,7 +528,7 @@ describe("输出时序块 blocks（审批卡回到发生位置）", () => {
 // 双卡治理（决策 A）：纯展示 UI 工具成功出业务卡后，伴生 VaToolCallCard 被移除；
 // L1/L2/L3 交互工具保留审计轨迹；失败路径不产出业务卡、call 卡保留报错详情。
 describe("双卡治理（纯 UI 工具调用卡抑制）", () => {
-  function turnWithCallCard(toolCallId: string): MessageTurn {
+  function turnWithCallCard(toolCallId: string): TurnView {
     const turn = makeTurn();
     applyStreamEvent(
       turn,

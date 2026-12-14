@@ -1,6 +1,6 @@
 # Console 能力下沉子包设计：让「console 级能力」成为用户可搭配的积木
 
-> 状态：**设计待评审**（方向已与用户对齐：console 的能力抽象落实到子包，用户按需搭配使用；包拆分粒度与迁移节奏见 §7 拍板项）
+> 状态：**已拍板，实施级详细设计见 [console-capability-packages-p1-design.md](./console-capability-packages-p1-design.md)**（2026-12-14 拍板：两包拆分 / 子包 private 起步 / TurnView 超集不强行归一 / P4 按需下沉；本文档保留为总纲与能力盘点，实施细节以详细设计为准）
 > 事实基础：console 包 10,023 行，其中可复用能力层约 2,864 行（api client 895 / reducer 444 / useSessions 406 / CardRenderer 331 / 运行态 hooks 集群 ~350 / 过程折叠与查表渲染 ~300）——这些是历经 0.7→0.13 十余轮打磨的成熟实现（双卡治理、seq 重连、deny-wins、墙钟倒计时、过程折叠），当前**锁死在 console 包内**，其他宿主用不到。
 > 定位主张：**产品包（console）是子包的组装物**——console 瘦身为「布局 + 组网 + 产品化拼装」，能力全部下沉为可独立安装的子包。
 

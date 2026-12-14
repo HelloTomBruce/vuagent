@@ -1,5 +1,5 @@
 /**
- * 流事件 → MessageTurn 归约器（纯函数，可单测）
+ * 流事件 → TurnView 归约器（纯函数，可单测）
  * 事件类型来自 @vuagent/protocol 的 HarnessStreamEvent（TASK-002 统一契约）。
  * - 卡片写入直接原地修改 turn（保持引用语义，流式期间视图即时更新）
  * - ui_agent_plan 仅在事件属于当前激活会话时通过 sink 上抛
@@ -10,9 +10,8 @@ import type {
   HarnessStreamEvent,
   UiComponentRenderResult,
 } from "@vuagent/protocol";
-import type { ActionCard, MessageTurn, PlanStep } from "../types";
-import { getAgentComponent } from "@vuagent/ui";
-import { defaultConsoleCopy, type VaCopyFn } from "../locale";
+import type { ActionCard, TurnView, PlanStep } from "../types";
+import { identityCopy, type VaCopyFn } from "../locale.js";
 
 export interface StreamEventContext {
   /** 该事件是否属于当前激活会话 */
@@ -24,13 +23,13 @@ export interface ReducerSink {
   setPlanSteps: (steps: PlanStep[]) => void;
 }
 
-function ensureCards(turn: MessageTurn): NonNullable<MessageTurn["cards"]> {
+function ensureCards(turn: TurnView): NonNullable<TurnView["cards"]> {
   turn.cards = turn.cards || [];
   return turn.cards;
 }
 
 /** 按 id 去重写入卡片（重连重放场景下同一 toolCallId 的卡片不重复） */
-function pushCardUnique(turn: MessageTurn, card: ActionCard): ActionCard {
+function pushCardUnique(turn: TurnView, card: ActionCard): ActionCard {
   const cards = ensureCards(turn);
   const existing = cards.find((c) => c.id === card.id);
   if (existing) return existing;
@@ -42,7 +41,7 @@ function pushCardUnique(turn: MessageTurn, card: ActionCard): ActionCard {
    输出时序块（blocks）：卡片按发生位置插入文本流
    ========================================================================== */
 
-function appendTextBlock(turn: MessageTurn, text: string): void {
+function appendTextBlock(turn: TurnView, text: string): void {
   if (!text) return;
   if (!turn.blocks) turn.blocks = [];
   const last = turn.blocks[turn.blocks.length - 1];
@@ -53,13 +52,13 @@ function appendTextBlock(turn: MessageTurn, text: string): void {
   }
 }
 
-function placeCardBlock(turn: MessageTurn, cardId: string): void {
+function placeCardBlock(turn: TurnView, cardId: string): void {
   if (!turn.blocks) turn.blocks = [];
   if (turn.blocks.some((b) => b.kind === "card" && b.cardId === cardId)) return;
   turn.blocks.push({ kind: "card", cardId });
 }
 
-function placeTurnCard(turn: MessageTurn, card: ActionCard): ActionCard {
+function placeTurnCard(turn: TurnView, card: ActionCard): ActionCard {
   const placed = pushCardUnique(turn, card);
   placeCardBlock(turn, placed.id);
   return placed;
@@ -78,11 +77,11 @@ function placeTurnCard(turn: MessageTurn, card: ActionCard): ActionCard {
  * 免得只留一张裸工具调用卡（B2 后修复：原实现无条件丢弃，演示场景审批卡不渲染）。
  */
 export function applyUiComponentResult(
-  turn: MessageTurn,
+  turn: TurnView,
   data: unknown,
   toolCallId: string,
   sink: ReducerSink,
-  t: VaCopyFn = defaultConsoleCopy
+  t: VaCopyFn = identityCopy
 ): void {
   const result = data as UiComponentRenderResult | null | undefined;
   if (!result || typeof result !== "object" || !result.component) return;
@@ -201,19 +200,29 @@ export function applyUiComponentResult(
 
 /** TASK-054：seq 广播序号记录（R7 修复后由 handleStreamEvent 入口统一调用，
  *  usage/traj 拦截分支不再绕过；增量重连去重寻址备用） */
-export function recordSeq(turn: MessageTurn, event: HarnessStreamEvent): void {
+export function recordSeq(turn: TurnView, event: HarnessStreamEvent): void {
   const seq = (event as { seq?: unknown }).seq;
   if (typeof seq === "number") {
     turn.lastSeq = seq;
   }
 }
 
+export interface ReducerDeps {
+  /**
+   * ui registry 查表注入（评审设计 §4.1）：form 卡分发按组件声明的
+   * interaction.level（L2 值采集 / L3 协作）。缺省 undefined = 不检测
+   * （未装配宿主的 form 卡退化 approval 通道——console 装配时必须注入）。
+   */
+  interactionLevelOf?: (toolName: string) => "L2" | "L3" | undefined;
+}
+
 export function applyStreamEvent(
-  turn: MessageTurn,
+  turn: TurnView,
   event: HarnessStreamEvent,
   ctx: StreamEventContext,
   sink: ReducerSink,
-  t: VaCopyFn = defaultConsoleCopy
+  t: VaCopyFn = identityCopy,
+  deps: ReducerDeps = {}
 ): void {
   switch (event.type) {
     case "turn_start":
@@ -311,7 +320,7 @@ export function applyStreamEvent(
         // 修正：if(toolName) 分支会把新交互组件错误渲染成审批卡——抽象泄漏信号
         // 按 plan §6.3 回修抽象）。interactionLevel 落到卡 data 上：历史恢复与
         // CardRenderer 渲染据此区分 L2/L3（L3 patch 增量、L2 仅 submit/cancel）。
-        const interactionLevel = getAgentComponent(event.toolName || "")?.interaction?.level;
+        const interactionLevel = deps.interactionLevelOf?.(event.toolName || "");
         if (interactionLevel === "L2" || interactionLevel === "L3") {
           const formCard: ActionCard = {
             id: event.actionId,

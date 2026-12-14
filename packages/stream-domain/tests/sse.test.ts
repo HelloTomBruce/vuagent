@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { consumeSSEStream, parseSSEChunk } from "../src/runtime/sse";
+import { consumeSSEStream, parseSSEChunk } from "../src/stream/sse";
 
 /** 构造 SSE Response（chunk 数组按序推送后收尾） */
 function sseResponse(chunks: string[]): Response {

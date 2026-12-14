@@ -3,13 +3,13 @@ import { reactive, ref } from "vue";
 import {
   appendReactiveTurn,
   useSessionRunRegistry,
-} from "../composables/hooks/useSessionRunRegistry";
-import type { MessageTurn } from "../types";
+} from "../src/composables/useSessionRunRegistry";
+import type { TurnView } from "../src/types";
 
 const getActiveSessionId = () => "sess-active";
 
-const turn = (id: string): MessageTurn =>
-  ({ id, role: "assistant", content: "", blocks: [] }) as unknown as MessageTurn;
+const turn = (id: string): TurnView =>
+  ({ id, role: "assistant", content: "", blocks: [] }) as unknown as TurnView;
 
 describe("useSessionRunRegistry（TASK-113）", () => {
   it("markRunning/markStopped：运行态与控制器登记/清理", () => {
@@ -49,7 +49,7 @@ describe("useSessionRunRegistry（TASK-113）", () => {
 
 describe("appendReactiveTurn 代理陷阱防线（TASK-113）", () => {
   it("返回数组内的响应式代理引用（修改经代理写入同一底层数据）", () => {
-    const list = ref<MessageTurn[]>([]);
+    const list = ref<TurnView[]>([]);
     const raw = turn("t1");
     const proxied = appendReactiveTurn(list, raw);
 

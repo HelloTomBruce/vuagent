@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { rebuildBlocksFromHistory } from "../stream/blocks";
-import type { ActionCard } from "../types";
+import { rebuildBlocksFromHistory } from "../src/stream/blocks";
+import type { ActionCard } from "../src/types";
 
 function approvalCard(id: string, offset?: number): ActionCard {
   return {

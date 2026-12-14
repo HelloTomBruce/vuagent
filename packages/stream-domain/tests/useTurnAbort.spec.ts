@@ -2,16 +2,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // vi.mock 会被提升到文件顶部——被提升工厂引用的变量必须经 vi.hoisted 创建
 const { serverCalls } = vi.hoisted(() => ({ serverCalls: [] as string[] }));
 
-// 路径说明：spec 位于 src/console/__tests__/，"../api/client" 与
-// hooks 内 "../../api/client" 解析到同一模块（vi.mock 按解析后模块键生效）
-vi.mock("../api/client", () => ({
+// 路径说明：spec 位于 packages/stream-domain/tests/，"../src/api/client" 与
+// composable 内 "../api/client.js" 解析到同一模块（vi.mock 按解析后模块键生效）
+vi.mock("../src/api/client", () => ({
   abortSession: vi.fn(async () => {
     serverCalls.push("server-abort");
   }),
 }));
 
-import { useTurnAbort } from "../composables/hooks/useTurnAbort";
-import { useSessionRunRegistry } from "../composables/hooks/useSessionRunRegistry";
+import { useTurnAbort } from "../src/composables/useTurnAbort";
+import { useSessionRunRegistry } from "../src/composables/useSessionRunRegistry";
 
 beforeEach(() => {
   serverCalls.length = 0; // 文件级 mock 的调用记录按用例隔离

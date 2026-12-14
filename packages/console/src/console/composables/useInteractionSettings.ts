@@ -5,6 +5,10 @@
  * - 纯逻辑（load/save/merge）与 Vue 响应式解耦，node 环境下可注入 storage 适配器单测
  */
 import { ref, watch, type Ref } from "vue";
+// InteractionSettings 类型已上移 @vuagent/stream-domain（P1-S6 type-only 上移），
+// console 反向 re-export 保持既有 import 面不变；持久化/merge 逻辑仍留 console。
+export type { InteractionSettings } from "@vuagent/stream-domain";
+import type { InteractionSettings } from "@vuagent/stream-domain";
 
 /** localStorage 持久化 key */
 export const INTERACTION_SETTINGS_STORAGE_KEY = "vuagent:interaction-settings";
@@ -12,27 +16,6 @@ export const INTERACTION_SETTINGS_STORAGE_KEY = "vuagent:interaction-settings";
 /** 当前设置结构版本；新增字段/语义变更时递增并在 load 中做迁移 */
 export const INTERACTION_SETTINGS_VERSION = 1;
 
-/**
- * 交互偏好设置（v1）
- * - autoCollapseThought：思考过程在产出结论后自动折叠
- * - autoCollapseToolCards：工具执行卡跟随本轮输出状态——输出期间保持展开，
- *   流结束后与思考过程一并折叠收起，只展示最终结果
- *   （执行失败的卡片始终展开，不受此开关影响）
- * - showApprovals：右侧边栏显示审批收件箱
- * - showFileTree：右侧边栏显示当前工作区文件目录树
- * - showUsage：侧边栏显示成本用量入口（TASK-075；自右栏 tab 迁至左栏 footer）
- * - showGit：右侧边栏显示 Git 状态 tab（当前工作区分支与变更文件）
- * - showTerminal：右侧边栏显示终端 tab（node-pty 交互 shell）
- */
-export interface InteractionSettings {
-  autoCollapseThought: boolean;
-  autoCollapseToolCards: boolean;
-  showApprovals: boolean;
-  showFileTree: boolean;
-  showUsage: boolean;
-  showGit: boolean;
-  showTerminal: boolean;
-}
 
 /** 持久化 JSON 的顶层结构 */
 interface StoredInteractionSettings {

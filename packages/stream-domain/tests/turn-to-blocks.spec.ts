@@ -1,6 +1,6 @@
 /**
  * B2 迁移适配器单测（turn-to-blocks）：
- * MessageTurn → ui ChatMessage 块模型映射表逐格断言 + VaTurnRail 锚点契约（turn id 直通）。
+ * TurnView → ui ChatMessage 块模型映射表逐格断言 + VaTurnRail 锚点契约（turn id 直通）。
  * 渲染端契约（VaMessageStream 原生 data-turn-id）由 packages/ui/tests/message-stream.slots.test.ts 钉死。
  */
 import { describe, expect, it } from "vitest";
@@ -10,8 +10,8 @@ import {
   turnIndexById,
   cardTurnIndex,
   turnsToChatMessages,
-} from "./turn-to-blocks";
-import type { ActionCard, MessageTurn } from "../types";
+} from "../src/adapter/turn-to-blocks";
+import type { ActionCard, TurnView } from "../src/types";
 
 const textCard: ActionCard = {
   id: "card-1",
@@ -21,7 +21,7 @@ const textCard: ActionCard = {
 
 describe("displayBlocksOf（回退两段式）", () => {
   it("reducer blocks 在场 → 原样透传", () => {
-    const turn: MessageTurn = {
+    const turn: TurnView = {
       id: "t1", role: "assistant", content: "", timestamp: 1,
       blocks: [{ kind: "text" as const, content: "a" }, { kind: "card" as const, cardId: "card-1" }],
     };
@@ -29,7 +29,7 @@ describe("displayBlocksOf（回退两段式）", () => {
   });
 
   it("无块信息 → content + 卡片两段式（旧语义逐字节一致）", () => {
-    const turn: MessageTurn = {
+    const turn: TurnView = {
       id: "t2", role: "assistant", content: "正文", timestamp: 1,
       cards: [textCard],
     };
@@ -47,7 +47,7 @@ describe("turnToChatMessage", () => {
   });
 
   it("助手轮：thought 块先行 + 文本/卡片交错时序 + ActionCard 原引用随块携带", () => {
-    const turn: MessageTurn = {
+    const turn: TurnView = {
       id: "turn-a",
       role: "assistant",
       content: "结论正文",
@@ -87,7 +87,7 @@ describe("turnToChatMessage", () => {
 });
 
 describe("索引辅助", () => {
-  const turns: MessageTurn[] = [
+  const turns: TurnView[] = [
     { id: "tu", role: "user", content: "q", timestamp: 1 },
     { id: "ta", role: "assistant", content: "a", timestamp: 2, cards: [textCard] },
   ];

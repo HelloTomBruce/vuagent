@@ -12,15 +12,15 @@ const { openChatStream } = vi.hoisted(() => ({
   openChatStream: vi.fn(),
 }));
 
-vi.mock("../api/client", () => ({
+vi.mock("../src/api/client", () => ({
   openChatStream,
   openSessionStream: vi.fn(),
   abortSession: vi.fn(async () => {}),
 }));
 
 import { ref } from "vue";
-import { useChatStream } from "../composables/useChatStream";
-import type { MessageTurn } from "../types";
+import { useChatStream } from "../src/composables/useChatStream";
+import type { TurnView } from "../src/types";
 
 /** 构造 SSE Response（chunk 数组按序推送后收尾） */
 function sseResponse(chunks: string[]): Response {
@@ -63,7 +63,7 @@ describe("useChatStream text_delta rAF 合帧（TASK-114）", () => {
     // 等待流被完整消费（node 微任务 + read 循环）
     await new Promise((r) => setTimeout(r, 10));
 
-    const assistantTurn = chat.chatTurns.value.find((t) => t.role === "assistant") as MessageTurn;
+    const assistantTurn = chat.chatTurns.value.find((t) => t.role === "assistant") as TurnView;
     // 合帧证据：3 条 delta 只入队 1 次帧回调
     expect(frameQueue.length).toBe(1);
     // [DONE] 收尾 flush 同步提交：全文完整无丢字
@@ -135,7 +135,7 @@ describe("useChatStream text_delta rAF 合帧（TASK-114）", () => {
     chat.sendPrompt("hello", { sessionId: "sess-1", workspaceId: "w", permission: "auto" });
     await new Promise((r) => setTimeout(r, 10));
 
-    const assistantTurn = chat.chatTurns.value.find((t) => t.role === "assistant") as MessageTurn;
+    const assistantTurn = chat.chatTurns.value.find((t) => t.role === "assistant") as TurnView;
     // thought 到达前 flush "a"，之后 "b" 入缓冲随收尾提交——正文序保持 a→b
     expect(assistantTurn.content).toBe("ab");
     expect(assistantTurn.thought).toBe("thinking");

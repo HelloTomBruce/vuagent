@@ -8,8 +8,19 @@ import {
   shouldCollapseProcessOnFinish,
   shouldCollapseThoughtOnFinish,
   toolCardDefaultOpen,
-} from "../utils/auto-collapse";
-import { defaultInteractionSettings } from "../composables/useInteractionSettings";
+} from "../src/auto-collapse";
+// console 的 defaultInteractionSettings 属产品态（留 console），随迁适配：
+// 注入本地字面量等价默认值（与 console useInteractionSettings v1 默认值同源）
+const defaultInteractionSettings = () =>
+  ({
+    autoCollapseThought: true,
+    autoCollapseToolCards: true,
+    showApprovals: true,
+    showFileTree: true,
+    showUsage: true,
+    showGit: true,
+    showTerminal: true,
+  }) as const;
 
 describe("shouldCollapseProcessOnFinish（统一摘要条折叠）", () => {
   it("两项开关均开（默认）→ 收进「已完成」摘要条", () => {

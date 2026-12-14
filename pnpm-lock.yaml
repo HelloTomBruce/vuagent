@@ -180,6 +180,9 @@ importers:
       '@vuagent/protocol':
         specifier: workspace:*
         version: link:../protocol
+      '@vuagent/stream-domain':
+        specifier: workspace:*
+        version: link:../stream-domain
       '@vuagent/ui':
         specifier: workspace:*
         version: link:../ui
@@ -296,6 +299,34 @@ importers:
         specifier: ^3.2.4
         version: 3.2.7(@types/node@22.20.5)(happy-dom@21.0.4)(supports-color@8.1.1)(tsx@4.23.15)(yaml@2.9.1)
 
+  packages/stream-domain:
+    dependencies:
+      '@vuagent/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+      '@vuagent/ui':
+        specifier: workspace:*
+        version: link:../ui
+      vue:
+        specifier: ^3.5.21
+        version: 3.5.45(typescript@5.9.3)
+    devDependencies:
+      happy-dom:
+        specifier: ^21.0.4
+        version: 21.0.4
+      typescript:
+        specifier: ~5.9.2
+        version: 5.9.3
+      vite:
+        specifier: ^7.1.0
+        version: 7.3.7(@types/node@22.20.5)(tsx@4.23.15)(yaml@2.9.1)
+      vitest:
+        specifier: ^3.2.4
+        version: 3.2.7(@types/node@22.20.5)(happy-dom@21.0.4)(supports-color@8.1.1)(tsx@4.23.15)(yaml@2.9.1)
+      vue-tsc:
+        specifier: ^3.0.0
+        version: 3.3.14(typescript@5.9.3)
+
   packages/ui:
     dependencies:
       '@lucide/vue':
@@ -311,6 +342,9 @@ importers:
       '@vitejs/plugin-vue':
         specifier: ^6.0.1
         version: 6.0.10(vite@7.3.7(@types/node@22.20.5)(tsx@4.23.15)(yaml@2.9.1))(vue@3.5.45(typescript@5.9.3))
+      '@vuagent/stream-domain':
+        specifier: workspace:*
+        version: link:../stream-domain
       '@vue/server-renderer':
         specifier: ^3.5.45
         version: 3.5.45
@@ -335,6 +369,43 @@ importers:
       vue:
         specifier: ^3.5.21
         version: 3.5.45(typescript@5.9.3)
+      vue-tsc:
+        specifier: ^3.0.0
+        version: 3.3.14(typescript@5.9.3)
+
+  packages/workbench-ui:
+    dependencies:
+      '@vuagent/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+      '@vuagent/stream-domain':
+        specifier: workspace:*
+        version: link:../stream-domain
+      '@vuagent/ui':
+        specifier: workspace:*
+        version: link:../ui
+      vue:
+        specifier: ^3.5.21
+        version: 3.5.45(typescript@5.9.3)
+    devDependencies:
+      '@vitejs/plugin-vue':
+        specifier: ^6.0.1
+        version: 6.0.10(vite@7.3.7(@types/node@22.20.5)(tsx@4.23.15)(yaml@2.9.1))(vue@3.5.45(typescript@5.9.3))
+      '@vue/test-utils':
+        specifier: ^2.6.0
+        version: 2.6.0(@vue/compiler-dom@3.5.45)(@vue/server-renderer@3.5.45)(vue@3.5.45(typescript@5.9.3))
+      happy-dom:
+        specifier: ^21.0.4
+        version: 21.0.4
+      typescript:
+        specifier: ~5.9.2
+        version: 5.9.3
+      vite:
+        specifier: ^7.1.0
+        version: 7.3.7(@types/node@22.20.5)(tsx@4.23.15)(yaml@2.9.1)
+      vitest:
+        specifier: ^3.2.4
+        version: 3.2.7(@types/node@22.20.5)(happy-dom@21.0.4)(supports-color@8.1.1)(tsx@4.23.15)(yaml@2.9.1)
       vue-tsc:
         specifier: ^3.0.0
         version: 3.3.14(typescript@5.9.3)

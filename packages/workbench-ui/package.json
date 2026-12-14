@@ -1,0 +1,28 @@
+{
+  "name": "@vuagent/workbench-ui",
+  "version": "0.17.0",
+  "private": true,
+  "description": "Vuagent console 级组合组件（P2）：CardRenderer/AssistantTurn/UsagePanel/DockedPlanBar——props 驱动消费 TurnView（console-capability-packages-p1-design.md §6）",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "scripts": {
+    "typecheck": "vue-tsc --noEmit -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@vuagent/protocol": "workspace:*",
+    "@vuagent/stream-domain": "workspace:*",
+    "@vuagent/ui": "workspace:*",
+    "vue": "^3.5.21"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^6.0.1",
+    "@vue/test-utils": "^2.6.0",
+    "happy-dom": "^21.0.4",
+    "typescript": "~5.9.2",
+    "vite": "^7.1.0",
+    "vitest": "^3.2.4",
+    "vue-tsc": "^3.0.0"
+  }
+}

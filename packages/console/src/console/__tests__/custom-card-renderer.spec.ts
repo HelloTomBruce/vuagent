@@ -11,7 +11,7 @@ import type { ActionCard } from "../types";
 setupDefaultAgentRegistry();
 
 import DeployStatusCard from "../custom-components/DeployStatusCard.vue";
-import { applyUiComponentResult } from "../stream/reducer";
+import { applyUiComponentResult } from "@vuagent/stream-domain";
 import type { MessageTurn } from "../types";
 import { submitActionEnvelope } from "../api/client";
 

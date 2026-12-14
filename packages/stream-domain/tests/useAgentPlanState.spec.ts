@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { useAgentPlanState } from "../composables/hooks/useAgentPlanState";
-import type { PlanStep } from "../types";
+import { useAgentPlanState } from "../src/composables/useAgentPlanState";
+import type { PlanStep } from "../src/types";
 
 const step = (id: string, status: PlanStep["status"]): PlanStep =>
   ({ id, title: id, status }) as PlanStep;
