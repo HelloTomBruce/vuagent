@@ -85,6 +85,67 @@ async function runTurn(turn: TurnView, prompt: string) {
 | `UsagePanel` | `WbUsageState`（分段/窗口/计费） | — |
 | `DockedPlanBar` | `planSteps: PlanStep[]` + streaming 态 | 折叠/展开 |
 
+## API 参考（stream-domain composables）
+
+所有 composable 尾参 `copy?: VaCopyFn` 缺省 `identityCopy`（键名回显）；交互回调缺省 no-op（fail-closed）——宿主装配见上文注入点表。
+
+### useSessions(options, copy?) —— 多会话数据域（最大组合面）
+
+```ts
+interface SessionsOptions {
+  chat: ChatStreamApi;                          // useChatStream 返回值
+  isNewChat: Ref<boolean>;
+  activeWorkspaceId: Ref<string>;
+  activePermission: Ref<string>;                // 切会话时从 session.permission 恢复
+  getWorkspaceRootPath: () => string;
+  scrollToBottom: (options?: ScrollToBottomOptions) => void;
+  onActiveDeleted: () => void;                  // 删除激活会话时回调
+  confirm?: (options: ConfirmOptions) => Promise<boolean>;  // 缺省恒 false（删除永不执行）
+}
+```
+
+返回：`chatTurns`（响应式 TurnView[]）· `planSteps/isPlanVisible/isPlanExpanded/completedStepsCount/currentRunningStep` · `isRunning` · `contextUsed/contextLimit/sessionTokensUsed/ctxParts` · `sessionTurnsCache/cacheTurns`（LRU=4 + 运行中豁免）· 会话 CRUD（selectSession/deleteSessionById/loadHistory…）。
+
+### useChatStream(options, copy?) —— 流编排
+
+```ts
+interface ChatStreamOptions {
+  getActiveSessionId: () => string;
+  refreshSessions: () => Promise<void>;
+  scrollToBottom: (options?: ScrollToBottomOptions) => void;
+  interactionLevelOf?: (toolName: string) => "L2" | "L3" | undefined;  // form 卡分发查表（缺省不检测）
+}
+```
+
+返回：`openChatStream / openSessionStream / sendPrompt / abort / flushTurnDelta` 等——rAF 合帧（每帧一次归约提交）、seq 寻址、abort 分类都在此层。
+
+### useWorkspaces(options?, copy?) —— 工作区 CRUD
+
+返回：`workspaces / activeWorkspaceId / currentWorkspace / fetchWorkspaces / pickAndCreateWorkspace / activateWorkspace / selectWorkspace / askDeleteWorkspace / deleteWorkspace`。注入：`toaster?` / `confirm?` / `inputText?`（缺省 no-op）。
+
+### 小构件
+
+| composable | 入参 | 返回 |
+|---|---|---|
+| `useSessionRunRegistry(getActiveSessionId)` | 激活会话 getter | 多会话 turns 缓存（`sessionTurnsCache / cacheTurns / appendReactiveTurn`） |
+| `useContextGauge(getActiveSessionId, copy?)` | 激活会话 getter | 双口径水位（`contextUsed / contextLimit / ctxParts / applyUsageEvent / reset`） |
+| `useTurnAbort(deps)` | 注册表/连接句柄依赖 | 中止编排（R1 顺序固化：服务端通知→标记→本地兜底） |
+| `useAgentPlanState()` | — | 计划条派生计数（`planSteps / isPlanVisible / completedStepsCount`） |
+
+### 纯函数（零 Vue 依赖，可独立单测）
+
+`applyStreamEvent(turn, event, ctx, sink, t?, deps?)`（事件归约）· `rebuildBlocksFromHistory(content, cards)`（历史时序块重建）· `parseSSEChunk(chunk, buffer)`（SSE 块解析）· `consumeSSEStream(options)`（流消费循环）· `createDeltaBuffer(options)`（rAF 合帧）· `recordSeq(turn, event)`。
+
+## API 参考（workbench-ui 组件）
+
+| 组件 | props | emits |
+|---|---|---|
+| `CardRenderer` | `card: ActionCard` · `turnStreaming?: boolean` · `onSubmitAction?: (actionId, envelope) => Promise<WbActionSubmitResult>` · `settings?: InteractionSettings` · `copy?: VaCopyFn` | `approve` · `deny(reason?)` |
+| `UsagePanel` | `usage: WbUsageState` · `copy?: VaCopyFn` | — |
+| `DockedPlanBar` | `steps: PlanStep[]` · `completed: number` · `running?: PlanStep` · `expanded: boolean` · `copy?: VaCopyFn` | `toggle` |
+
+约定：组件**零 fetch**——所有网络动作经回调 props 上抛（设计 §6 硬边界）；`copy` 缺省 wb 内置 zh 目录，console 内使用传 `wbConsoleCopy()` 桥跟随宿主语言。
+
 ## 依赖红线（CI dependency-cruiser 断言）
 
 - stream-domain **禁止** `@vuagent/ui` 运行时依赖（type-only 豁免）；

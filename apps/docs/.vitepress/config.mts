@@ -118,7 +118,7 @@ export default defineConfig({
                 { text: "Custom tools & UI", link: "/en/guide/custom-tools-and-ui" },
                 { text: "Custom interactive components", link: "/en/guide/custom-interactive-components" },
                 { text: "Streaming hooks", link: "/en/guide/streaming-hooks" },
-                { text: "Capability packages", link: "/guide/capability-packages" },
+                { text: "Capability packages", link: "/en/guide/capability-packages" },
                 { text: "Theming & styling", link: "/en/guide/theming" },
                 { text: "Internationalization (i18n)", link: "/en/guide/internationalization" },
                 { text: "CLI", link: "/en/guide/cli" },
