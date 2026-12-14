@@ -1,5 +1,12 @@
 # @vuagent/server
 
+## 0.18.0
+
+### Patch Changes
+
+- Updated dependencies [b2aa616]
+  - @vuagent/protocol@0.18.0
+
 ## 0.17.0
 
 ### Minor Changes
