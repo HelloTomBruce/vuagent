@@ -246,6 +246,12 @@ pnpm --filter @vuagent/server verify:redis redis://127.0.0.1:6379  # Redis 形�
 
 `security.sandboxProvider = seatbelt` 时，`bash_run` 的每条命令都经 `sandbox-exec` 在系统沙箱内执行（macOS 自带，零安装）。默认 `direct`（无沙箱）——**零回归**是默认值。
 
+**macOS 27+ 双形态自适应**：macOS 27.2 起，`(deny default)` 起步的经典 SBPL profile 会被内核进程启动链路 SIGABRT（stderr 全空，业界 deny-default 形态整体失效）。probe 先试经典形态、失败自动回落 **allow-deny 写隔离墙**（`(allow default)` + 定向写拒绝，与 DSH 生产实现同构，真机实证可用）：
+
+- 经典形态（旧 macOS）：完整四墙——工作区可写、凭据目录不可读、网络按白名单、env 净化；
+- allow-deny 形态（macOS 27+）：**只保证写墙**（工作区外不可写），读与网络不受系统级限制（读侧隔离由 env 净化与 fs 工具应用层围栏承担）；
+- 墙体验证断言集随形态分流，三道 fail-closed 闸语义不变（墙立不起来 = 拒绝执行，绝不降级直跑）。
+
 三道 **fail-closed** 闸，任一不过即拒绝该次调用并返回多行诊断，**绝不降级为无沙箱执行**：
 
 1. **probe**：`sandbox-exec` 可用性 + 嵌套检测（macOS 沙箱不可嵌套；服务本身跑在另一沙箱内时如实拒绝，结果实例级缓存）；

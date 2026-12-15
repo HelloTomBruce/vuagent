@@ -17,6 +17,7 @@ import {
 import {
   evaluateWallCheck,
   renderWallCheckScript,
+  WALL_CHECK_FAILURES,
 } from "../src/core/sandbox/wall-check.js";
 import { SeatbeltSandboxProvider, buildProbeFailureDetail } from "../src/core/sandbox/seatbelt-provider.js";
 import { createBashRunTool } from "../src/tools/system/bash-tool.js";
@@ -329,7 +330,7 @@ describe.skipIf(process.platform !== "darwin")("seatbelt 真机集成（sandbox-
     expect(r.reason).toContain("另一个沙箱内");
   });
 
-  it("probe 通过 + wrap 后墙真的立起来：工作区可写、凭据目录不可读、直连外网失败", async (ctx) => {
+  it("probe 通过 + wrap 后墙真的立起来（断言按探测选定的墙形态分流）", async (ctx) => {
     if (await hostInsideSandbox()) ctx.skip();
     const dir = await mkdtemp(path.join(tmpdir(), "vuagent-sbx-e2e-"));
     try {
@@ -342,23 +343,154 @@ describe.skipIf(process.platform !== "darwin")("seatbelt 真机集成（sandbox-
         proxyEnabled: false,
         baseEnv: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: process.env.HOME ?? "" },
       });
+      // 墙外探测点用 $HOME（mkdtemp 在 tmp 物理根下，父目录在两种形态都可能可写）；
+      // 探测后自清理，防泄漏
       const w = await provider.wrap(
-        "pwd && (ls $HOME/.ssh >/dev/null 2>&1 && echo SSH_READABLE || echo SSH_BLOCKED) && (curl -sS --max-time 2 https://github.com >/dev/null 2>&1 && echo NET_OPEN || echo NET_BLOCKED) && echo local-ok > sandboxed.txt && cat sandboxed.txt",
+        'pwd && echo local-ok > sandboxed.txt && cat sandboxed.txt && (echo x > "$HOME/vuagent-wall-outside-probe" 2>/dev/null && rm -f "$HOME/vuagent-wall-outside-probe" && echo OUTSIDE_WRITABLE || echo OUTSIDE_BLOCKED)',
         policy
       );
+      const probe = await provider.probe(); // probe 缓存命中，零开销取形态
       const { exec } = await import("node:child_process");
       const { promisify } = await import("node:util");
       const run = promisify(exec);
       const { stdout } = await run(w.command, { cwd: w.cwd, env: w.env, timeout: 30_000 });
       expect(stdout).toContain(dir); // pwd = 真实工作区
-      expect(stdout).toContain("SSH_BLOCKED"); // 凭据目录墙
-      expect(stdout).toContain("NET_BLOCKED"); // 网络墙
-      expect(stdout).toContain("local-ok"); // 工作区可写
+      expect(stdout).toContain("local-ok"); // 工作区可写（两形态都是主保证）
+      if (probe.style === "allow-deny") {
+        // macOS 27+ 写隔离墙：墙外不可写；读与网络不受系统级限制（不做 SSH/NET 断言）
+        expect(stdout).toContain("OUTSIDE_BLOCKED");
+      } else {
+        // 经典 deny-default 四墙
+        expect(stdout).toContain("SSH_BLOCKED"); // 凭据目录墙
+        expect(stdout).toContain("NET_BLOCKED"); // 网络墙
+      }
       await writeFile(path.join(dir, ".gitkeep"), ""); // 目录留痕（mkdtemp 清理前）
       await readFile(path.join(dir, "sandboxed.txt"), "utf8"); // 墙内写盘真实落盘
     } finally {
       await rm(dir, { recursive: true, force: true }).catch(() => {});
     }
+  });
+});
+
+/* ============================== 双形态渲染 + probe 自适应（单测） ============================== */
+
+describe("renderSeatbeltProfile allow-deny 形态（macOS 27+ 写隔离墙）", () => {
+  const input = {
+    writableRoots: ["/Users/x/ws"],
+    extraReadPaths: [] as string[],
+    networkProfile: "allowlist" as const,
+    proxyPort: 0,
+    proxyEnabled: false,
+    tmpDir: "/var/folders/xx/T",
+    style: "allow-deny" as const,
+  };
+
+  it("allow default 起步 + 定向写拒绝；无 deny default / 读 / 网络子句", () => {
+    const p = renderSeatbeltProfile(input);
+    expect(p).toContain("(version 1)");
+    expect(p).toContain("(allow default)");
+    expect(p).toContain("(deny file-write*)");
+    expect(p).toContain('(literal "/dev/null")');
+    expect(p).toContain('(subpath "/Users/x/ws")');
+    expect(p).toContain('(subpath "/private/var/folders")');
+    expect(p).not.toContain("(deny default)");
+    expect(p).not.toContain("network");
+    expect(p).not.toContain("file-read");
+  });
+
+  it("缺省 style = deny-default（历史渲染字节不变，旧 macOS 零回归）", () => {
+    const p = renderSeatbeltProfile({ ...input, style: undefined });
+    expect(p).toContain("(deny default)");
+    expect(p).not.toContain("(allow default)");
+  });
+
+  it("hashPolicy 纳入墙形态（两形态 profile 文件与墙验缓存互不串用）", () => {
+    const shared = { writableRoots: ["/w"], extraReadPaths: [], networkProfile: "open", proxyPort: 0, proxyEnabled: false, tmpDir: "/t" };
+    expect(hashPolicy({ ...shared, style: "deny-default" })).not.toBe(
+      hashPolicy({ ...shared, style: "allow-deny" })
+    );
+  });
+});
+
+describe("probe 自适应双形态选择（macOS 27 兼容）", () => {
+  /** 注入逐次 probe 结果的替身 provider（platform 钉 darwin 走选择逻辑） */
+  class ScriptedProbeProvider extends SeatbeltSandboxProvider {
+    calls = 0;
+    constructor(private readonly script: Array<{ ok: true } | { ok: false; detail: string }>) {
+      super(undefined, "darwin");
+    }
+    protected override async runProbeProfile(_profileText: string) {
+      const result = this.script[Math.min(this.calls, this.script.length - 1)];
+      this.calls += 1;
+      return result;
+    }
+  }
+
+  it("经典形态通过 → 选 deny-default（旧 macOS 行为不变，且不再试第二形态）", async () => {
+    const p = new ScriptedProbeProvider([{ ok: true }]);
+    const r = await p.probe();
+    expect(r.ok).toBe(true);
+    expect(r.style).toBe("deny-default");
+    expect(p.calls).toBe(1);
+  });
+
+  it("经典形态 SIGABRT 失败 → 回落 allow-deny（macOS 27.2 实证路径）", async () => {
+    const p = new ScriptedProbeProvider([
+      { ok: false, detail: "内核输出：探测进程被信号终止（signal=SIGABRT，非超时）" },
+      { ok: true },
+    ]);
+    const r = await p.probe();
+    expect(r.ok).toBe(true);
+    expect(r.style).toBe("allow-deny");
+    expect(p.calls).toBe(2);
+  });
+
+  it("双形态均失败 → 合并双份诊断 fail-closed（不降级直跑）", async () => {
+    const p = new ScriptedProbeProvider([
+      { ok: false, detail: "经典诊断 A" },
+      { ok: false, detail: "反转诊断 B" },
+    ]);
+    const r = await p.probe();
+    expect(r.ok).toBe(false);
+    expect(r.reason).toContain("两种墙形态");
+    expect(r.reason).toContain("经典诊断 A");
+    expect(r.reason).toContain("反转诊断 B");
+  });
+});
+
+describe("wall-check allow-deny 断言集（写墙 + env 净化）", () => {
+  it("脚本含工作区写断言与墙外反向断言，无凭据/网络断言", () => {
+    const s = renderWallCheckScript({
+      workspaceRoot: "/Users/x/ws",
+      credentialDirs: ["/Users/x/.ssh"],
+      networkProfile: "allowlist",
+      style: "allow-deny",
+    });
+    expect(s).toContain(".vuagent-wallcheck-");
+    expect(s).toContain("/Users/x/.vuagent-wall-probe"); // dirname(ws) 反向探测点
+    expect(s).toContain("exit 15");
+    expect(s).toContain("exit 16");
+    expect(s).toContain("printenv");
+    expect(s).not.toContain(".ssh");
+    expect(s).not.toContain("curl");
+  });
+
+  it("ws 挂在 tmp 物理根下 → 反向断言跳过（父目录在可写根内，防误判）", () => {
+    const s = renderWallCheckScript({
+      workspaceRoot: "/tmp/foo",
+      credentialDirs: [],
+      networkProfile: "open",
+      style: "allow-deny",
+    });
+    expect(s).toContain("反向断言跳过");
+    expect(s).not.toContain("exit 15");
+  });
+
+  it("失败码 15/16 入诊断码表", () => {
+    expect(WALL_CHECK_FAILURES[15]?.label).toBe("墙外可写");
+    expect(WALL_CHECK_FAILURES[16]?.label).toBe("工作区不可写");
+    const e = evaluateWallCheck(15, "", "");
+    expect(e.ok).toBe(false);
   });
 });
 

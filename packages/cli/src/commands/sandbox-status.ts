@@ -71,7 +71,7 @@ export async function runSandboxStatus(
   // windows-account 的凭据 blob 落「库文件同级 sandbox/」（与 server 接线同口径）
   const sandboxDataDir = opts.dbPath ? dirname(opts.dbPath) : undefined;
 
-  let probe: { ok: boolean; reason?: string } = { ok: true };
+  let probe: { ok: boolean; reason?: string; style?: "deny-default" | "allow-deny" } = { ok: true };
   if (provider === "seatbelt") {
     probe = await new SeatbeltSandboxProvider().probe();
   } else if (provider === "windows-account") {
@@ -121,6 +121,12 @@ export async function runSandboxStatus(
       // 多行自检原因按状态行缩进，避免续行顶格
       const reason = (probe.reason ?? "").split("\n").join("\n  ");
       console.log(probe.ok ? t("c.sandbox.probeOk") : t("c.sandbox.probeFail", { reason }));
+      // 墙形态如实披露（macOS 27+ probe 自适应选 allow-deny = 写隔离墙，能力弱于经典四墙）
+      if (probe.ok && provider === "seatbelt" && probe.style) {
+        console.log(
+          t(probe.style === "allow-deny" ? "c.sandbox.styleAllowDeny" : "c.sandbox.styleDenyDefault")
+        );
+      }
     } else {
       console.log(t("c.sandbox.directHint"));
     }

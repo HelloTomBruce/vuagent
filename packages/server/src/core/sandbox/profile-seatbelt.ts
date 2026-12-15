@@ -12,6 +12,13 @@
  *   policy 变化自动生成新 profile 文件，等价于"新墙"）；
  * - 网络：allowlist=物理断网（M3 起仅放行本地代理端口）；open=全通、文件墙仍在。
  *
+ * macOS 27+ 双形态（自适应，provider probe 选定）：
+ * - deny-default：上述经典形态，旧 macOS 完整四墙（读/网络/写 + env 净化）；
+ * - allow-deny：`(allow default)` + 定向写拒绝——macOS 27.2 上 deny default
+ *   形态会被内核启动链路 SIGABRT（stdout/stderr 全空），经典形态整体不可用；
+ *   反转形态只保证写墙（工作区外不可写），读与网络不受系统级限制——形态与
+ *   DSH 生产实现（@deepseek-ai/dsh-sandbox-local profiles.ts）同构，本机真机实证。
+ *
  * 首次调通纪律（§5.1）：node/dyld/git 链跑不起来时按"墙内探测报错驱动"
  * 逐项补只读白名单——本表是初版基线（系统目录 + Homebrew 双架构），
  * 真机验证（sandbox-hardfloor M2-9）如遇 dyld/解释器拒绝，在 SYSTEM_READ_ROOTS
@@ -19,6 +26,7 @@
  */
 
 import { createHash } from "node:crypto";
+import type { SeatbeltWallStyle } from "./types.js";
 
 /* 系统只读根：解释器、dyld 缓存、Git、Homebrew（AS/Intel）依赖面 */
 const SYSTEM_READ_ROOTS = [
@@ -33,8 +41,8 @@ const SYSTEM_READ_ROOTS = [
   "/dev",
 ] as const;
 
-/** 临时目录的墙内可写口径（macOS /var/folders 符号链接的物理侧） */
-const TMP_PHYSICAL_ROOTS = ["/private/tmp", "/private/var/folders", "/tmp"] as const;
+/** 临时目录的墙内可写口径（macOS /var/folders 符号链接的物理侧；wall-check 反向断言跳过判定共用） */
+export const TMP_PHYSICAL_ROOTS = ["/private/tmp", "/private/var/folders", "/tmp"] as const;
 
 /** SBPL 字符串路径转义：反斜杠与双引号（Windows 盘符路径 / 含引号路径防注入） */
 export function escapeSbplPath(path: string): string {
@@ -50,10 +58,43 @@ export interface SeatbeltProfileInput {
   proxyEnabled: boolean;
   /** 墙内私有 tmp（调用方归一后的真实路径，如 /var/folders/…/T） */
   tmpDir: string;
+  /**
+   * 墙形态（缺省 deny-default = 历史「默认拒绝」形态，旧 macOS 字节不变）。
+   * allow-deny（macOS 27+ 自适应选中）：`(allow default)` + 定向写拒绝——
+   * 只保证写墙；读与网络不受系统级限制。形态选择由 provider probe 自适应。
+   */
+  style?: SeatbeltWallStyle;
+}
+
+/**
+ * allow-deny 形态渲染（macOS 27+ 写隔离墙；形态与 DSH 生产实现同构）。
+ * 背景：macOS 27.2 内核进程启动链路（ignition）在 `(deny default)` profile 下
+ * 直接 SIGABRT（stderr 为空，实证见诊断记录）——经典形态在新系统整体不可用；
+ * `(allow default)` + 定向 deny 不触发该路径，且写墙语义可完整表达。
+ */
+function renderAllowDenyProfile(input: SeatbeltProfileInput): string {
+  const lines: string[] = [
+    "(version 1)",
+    "(allow default)",
+    "(deny file-write*)",
+    "",
+    "; --- 写墙：仅 /dev/null 与会话可写根（工作区为唯一持久可写根） ---",
+    `(allow file-write*`,
+    `  (literal "/dev/null")`,
+  ];
+  const writable = [...input.writableRoots, input.tmpDir, ...TMP_PHYSICAL_ROOTS].map(escapeSbplPath);
+  lines.push(...writable.map((p) => `  (subpath "${p}")`));
+  lines.push(`)`);
+  lines.push(
+    "",
+    "; --- 读与网络不受系统级限制（allow default；形态为写隔离墙，见头注释） ---"
+  );
+  return lines.join("\n") + "\n";
 }
 
 /** 渲染 SBPL profile（换行结尾；表驱动段落顺序即诊断阅读顺序，勿重排） */
 export function renderSeatbeltProfile(input: SeatbeltProfileInput): string {
+  if (input.style === "allow-deny") return renderAllowDenyProfile(input);
   const lines: string[] = [
     "(version 1)",
     "(deny default)",
@@ -113,6 +154,8 @@ export function hashPolicy(policy: {
   proxyPort: number;
   proxyEnabled: boolean;
   tmpDir: string;
+  /** 墙形态进哈希：不同形态的 profile 文件与墙体验证缓存互不串用 */
+  style?: SeatbeltWallStyle;
 }): string {
   const normalized = JSON.stringify({
     w: [...policy.writableRoots].sort(),
@@ -121,6 +164,7 @@ export function hashPolicy(policy: {
     p: policy.proxyEnabled ? policy.proxyPort : 0,
     pe: policy.proxyEnabled,
     t: policy.tmpDir,
+    s: policy.style ?? "deny-default",
   });
   return createHash("sha256").update(normalized).digest("hex").slice(0, 16);
 }

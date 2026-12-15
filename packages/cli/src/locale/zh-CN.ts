@@ -151,7 +151,9 @@ export const cliZhCN = {
   "c.sandbox.probeOk": "  自检：✓ 系统沙箱可用（未处于嵌套环境）",
   "c.sandbox.probeFail": "  自检：✗ {reason}",
   "c.sandbox.directHint": "  当前未开启沙箱：命令可访问任意文件与网络（密钥环境变量仍会剥离，危险命令仍会强制人工审批）",
-  "c.sandbox.darwinEnableHint": "  提示：开启后命令只能读写工作区，读不到 ~/.ssh 等敏感目录",
+  "c.sandbox.styleDenyDefault": "  墙形态：完整墙（工作区外不可写；凭据目录不可读；网络按白名单；env 净化）",
+  "c.sandbox.styleAllowDeny": "  墙形态：写隔离（macOS 27+）——仅保证工作区外不可写；读与网络不受系统级限制，「网络白名单」在此形态下不生效",
+  "c.sandbox.darwinEnableHint": "  提示：开启后命令在系统沙箱内执行；macOS 27+ 自动选用写隔离形态（仅保证工作区外不可写），旧系统为完整墙（读不到 ~/.ssh 等）——详情见 `vuagent sandbox status`",
   "c.sandbox.winEnableHint": "  提示：开启 Windows 账户沙箱后，命令以低权账户运行，读不到 ~/.ssh 等敏感目录（网络为代理软约束）",
   "c.sandbox.platformNote": "  当前平台暂无系统级沙箱支持；危险命令仍需人工审批，密钥环境变量仍会剥离",
 

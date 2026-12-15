@@ -41,7 +41,7 @@ Intersection and deny-wins decide *whether* approval is needed; the hard floor d
 
 ## Command sandbox & egress allowlist (opt-in, macOS / Windows)
 
-With `security.sandboxProvider = seatbelt`, every `bash_run` command executes inside the macOS system sandbox (`sandbox-exec`); with `= windows-account`, commands run as a low-privilege Windows local account (`vua_sbx`, Users group only) — that account has no NTFS rights at all on other users' profiles (`~/.ssh`, browser cookies, …), so the file wall is the account identity itself; the default `direct` keeps zero regression.
+With `security.sandboxProvider = seatbelt`, every `bash_run` command executes inside the macOS system sandbox (`sandbox-exec`); with `= windows-account`, commands run as a low-privilege Windows local account (`vua_sbx`, Users group only) — that account has no NTFS rights at all on other users' profiles (`~/.ssh`, browser cookies, …), so the file wall is the account identity itself; the default `direct` keeps zero regression. On macOS 27+ the sandbox automatically switches to a "write-isolation" profile (the system broke classic `deny default` profiles): only "no writes outside the workspace" is guaranteed; reads and network are no longer OS-restricted — see the dual-style notes in the server README.
 
 All four knobs live in the `security` namespace and are **server-level** (workspace / session cannot override them, so a cloned repo cannot lower its own fence); each has a deployment-level env lock:
 

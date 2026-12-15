@@ -11,6 +11,15 @@
  *   （`buildChildEnv`）在 bash-tool 侧注入 `baseEnv`。
  */
 
+/**
+ * Seatbelt 墙形态（macOS 27 兼容，见 profile-seatbelt.ts 头注释）：
+ * - deny-default：经典形态，`(deny default)` 起步逐项放行——读/网络/写全墙（旧 macOS）；
+ * - allow-deny：反转形态，`(allow default)` + 定向写拒绝——只保证写墙，
+ *   读与网络不受系统级限制（macOS 27+ 上 deny-default 形态会被内核启动链路
+ *   SIGABRT，实证见 sandbox-hardfloor 诊断记录；形态与 DSH 生产实现同构）。
+ */
+export type SeatbeltWallStyle = "deny-default" | "allow-deny";
+
 /** 沙箱策略（provider 无关的策略面；baseEnv 由调用方在 wrap 前注入） */
 export interface SandboxPolicy {
   /** 会话可写根（[0] 约定为 workspace.rootPath，同时是命令 cwd） */
@@ -43,6 +52,8 @@ export interface SandboxProbeResult {
   ok: boolean;
   /** 失败原因（多行诊断的第一行；wall-check 失败时附完整修复指引） */
   reason?: string;
+  /** 探测通过时选定的墙形态（wrap 渲染与 wall-check 断言集据此分流） */
+  style?: SeatbeltWallStyle;
 }
 
 export interface SandboxProvider {

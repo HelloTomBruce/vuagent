@@ -24,6 +24,7 @@ import {
   type SandboxPolicy,
   type SandboxProbeResult,
   type SandboxProvider,
+  type SeatbeltWallStyle,
   type WrappedCommand,
 } from "./types.js";
 import { hashPolicy, renderSeatbeltProfile } from "./profile-seatbelt.js";
@@ -31,7 +32,7 @@ import { evaluateWallCheck, renderWallCheckScript } from "./wall-check.js";
 
 const execAsync = promisify(execCb);
 
-/** probe 用最小 profile：只够跑 /bin/echo（deny default + 只读 + 进程 + tmp 写） */
+/** probe 用最小 profile：只够跑 /bin/echo（deny default + 只读 + 进程 + tmp 写）——经典形态（旧 macOS） */
 const SEATBELT_PROBE_PROFILE = [
   "(version 1)",
   "(deny default)",
@@ -41,6 +42,18 @@ const SEATBELT_PROBE_PROFILE = [
   "(allow process-exec)",
   "(allow process-fork)",
   '(allow file-write* (subpath "/private/tmp") (subpath "/tmp") (subpath "/private/var/folders"))',
+].join("\n");
+
+/**
+ * probe 用最小 profile：allow-deny 反转形态（macOS 27+ 自适应第二跳；形态与
+ * DSH 生产实现同构）。deny-default 形态在 macOS 27.2 会被内核启动链路 SIGABRT
+ * （stderr 全空）——probe 先试经典形态，失败即试本形态，谁通过用谁。
+ */
+const SEATBELT_PROBE_PROFILE_ALLOW_DENY = [
+  "(version 1)",
+  "(allow default)",
+  "(deny file-write*)",
+  '(allow file-write* (literal "/dev/null"))',
 ].join("\n");
 
 /** POSIX 单引号转义（包装外层 shell 时保证 cmd 原样到达内层 /bin/sh -c） */
@@ -126,7 +139,32 @@ export class SeatbeltSandboxProvider implements SandboxProvider {
     if (this.platform !== "darwin") {
       return { ok: false, reason: `系统沙箱目前仅支持 macOS（当前平台：${this.platform}）` };
     }
-    const profileFile = await this.writeTempProfile("probe", SEATBELT_PROBE_PROFILE);
+    // macOS 27+ 自适应双形态（实证：27.2 内核启动链路会让 deny-default 形态
+    // SIGABRT）——先试经典形态，失败即试 allow-deny 反转形态，谁通过用谁；
+    // 两者都挂才 fail-closed（合并双份诊断）
+    const legacy = await this.runProbeProfile(SEATBELT_PROBE_PROFILE);
+    if (legacy.ok) return { ok: true, style: "deny-default" };
+    const inverted = await this.runProbeProfile(SEATBELT_PROBE_PROFILE_ALLOW_DENY);
+    if (inverted.ok) return { ok: true, style: "allow-deny" };
+    return {
+      ok: false,
+      reason: [
+        "系统沙箱自检失败：两种墙形态（经典 deny-default / macOS 27+ 写隔离反转形态）均不可用。",
+        "沙箱开启期间命令会被拒绝，不会降级直跑；关闭沙箱（设置 → 安全 → Bash 沙箱）可恢复。",
+        `  经典形态：${legacy.detail}`,
+        `  反转形态：${inverted.detail}`,
+      ].join("\n"),
+    };
+  }
+
+  /**
+   * 用给定 profile 跑一次功能性 probe（sandbox-exec + /bin/echo 标记）。
+   * protected：测试注入替身用（形态选择逻辑单测）；生产路径不被替换。
+   */
+  protected async runProbeProfile(
+    profileText: string
+  ): Promise<{ ok: true } | { ok: false; detail: string }> {
+    const profileFile = await this.writeTempProfile("probe", profileText);
     try {
       const cmd = `sandbox-exec -f ${shQuote(profileFile)} /bin/sh -c ${shQuote("echo vuagent-seatbelt-probe-ok")}`;
       const { stdout } = await execAsync(cmd, { timeout: 10_000, env: { PATH: process.env.PATH ?? "/usr/bin:/bin" } });
@@ -135,14 +173,14 @@ export class SeatbeltSandboxProvider implements SandboxProvider {
       }
       return {
         ok: false,
-        reason: `sandbox-exec 探测输出异常：${stdout.trim().slice(0, 200)}`,
+        detail: `sandbox-exec 探测输出异常：${stdout.trim().slice(0, 200)}`,
       };
     } catch (err: unknown) {
       const e = err as ProbeExecError;
       const detail = buildProbeFailureDetail(e);
       return {
         ok: false,
-        reason: [
+        detail: [
           "探测未通过（可能原因：已在另一个沙箱内——macOS 沙箱不可嵌套；或系统对经典 profile 的兼容性限制）。",
           `  内核输出：${detail}`,
         ].join("\n"),
@@ -153,7 +191,7 @@ export class SeatbeltSandboxProvider implements SandboxProvider {
   }
 
   async wrap(cmd: string, policy: SandboxPolicy): Promise<WrappedCommand> {
-    // 闸 1：probe（墙能不能立起来）
+    // 闸 1：probe（墙能不能立起来；macOS 27+ 自适应选定墙形态）
     const probe = await this.probe();
     if (!probe.ok) {
       throw new SandboxRefusedError(
@@ -163,6 +201,7 @@ export class SeatbeltSandboxProvider implements SandboxProvider {
         ].join("\n")
       );
     }
+    const style: SeatbeltWallStyle = probe.style ?? "deny-default";
 
     // 路径归一（符号链接 /tmp → /private/tmp、/var/folders → /private/var/folders）
     const workspaceRoot = await realpathSafe(policy.writableRoots[0] ?? process.cwd());
@@ -176,10 +215,11 @@ export class SeatbeltSandboxProvider implements SandboxProvider {
       proxyPort: policy.proxyEnabled ? policy.proxyPort : 0,
       proxyEnabled: policy.proxyEnabled,
       tmpDir,
+      style, // 形态进哈希：两种形态的 profile 文件与墙体验证缓存互不串用
     };
     const hash = hashPolicy(policyForHash);
 
-    // 闸 2：墙体验证（首个调用前，真墙内四项断言；按 policy 哈希缓存）
+    // 闸 2：墙体验证（首个调用前，真墙内断言集按形态分流；按 policy 哈希缓存）
     // 评审 R2：自检用**独立** profile 文件名（-wc 后缀）——与执行 profile 共用同一
     // hash 路径时，并发首个 bash 会互相 unlink 掉对方正在使用的文件（ENOENT 偶发）
     let wall = this.wallCache.get(hash);
@@ -193,6 +233,7 @@ export class SeatbeltSandboxProvider implements SandboxProvider {
           proxyPort: policy.proxyPort,
           proxyEnabled: policy.proxyEnabled,
           tmpDir,
+          style,
         },
         "-wc"
       );
@@ -204,7 +245,8 @@ export class SeatbeltSandboxProvider implements SandboxProvider {
           wallProfile,
           workspaceRoot,
           policy.networkProfile,
-          policy.baseEnv
+          policy.baseEnv,
+          style
         );
       } finally {
         await unlink(wallProfile).catch(() => {});
@@ -223,6 +265,7 @@ export class SeatbeltSandboxProvider implements SandboxProvider {
       proxyPort: policy.proxyPort,
       proxyEnabled: policy.proxyEnabled,
       tmpDir,
+      style, // 闸 3：正式 profile 按选定形态渲染（allow-deny = macOS 27+ 写隔离墙）
     });
     // M3 出口代理（§6）：allowlist 档注入代理变量——curl/git/npm 等代理感知程序
     // 的出口经本地 allowlist 代理（不走代理变量的程序由 SBPL 端口子句物理兜底）
@@ -265,12 +308,14 @@ export class SeatbeltSandboxProvider implements SandboxProvider {
     profileFile: string,
     workspaceRoot: string,
     networkProfile: "allowlist" | "open",
-    env: Record<string, string>
+    env: Record<string, string>,
+    style: SeatbeltWallStyle
   ): Promise<{ ok: true } | { ok: false; diagnosis: string }> {
     const script = renderWallCheckScript({
       workspaceRoot,
       credentialDirs: this.credentialDirs,
       networkProfile,
+      style,
     });
     try {
       const cmd = `sandbox-exec -f ${shQuote(profileFile)} /bin/sh -c ${shQuote(script)}`;

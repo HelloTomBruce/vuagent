@@ -41,7 +41,7 @@
 
 ## 命令沙箱与出口白名单（opt-in，macOS / Windows）
 
-`security.sandboxProvider = seatbelt` 时，`bash_run` 的每条命令都在 macOS 系统沙箱（`sandbox-exec`）内执行；`= windows-account` 时，命令以 Windows 低权本地账户（`vua_sbx`，仅 Users 组）执行——该账户对其他用户的 profile（`~/.ssh`、浏览器 Cookie 等）默认没有任何 NTFS 权限，文件墙由账户身份保证；默认 `direct` 保持零回归。
+`security.sandboxProvider = seatbelt` 时，`bash_run` 的每条命令都在 macOS 系统沙箱（`sandbox-exec`）内执行；`= windows-account` 时，命令以 Windows 低权本地账户（`vua_sbx`，仅 Users 组）执行——该账户对其他用户的 profile（`~/.ssh`、浏览器 Cookie 等）默认没有任何 NTFS 权限，文件墙由账户身份保证；默认 `direct` 保持零回归。macOS 27+ 上沙箱自动切换为「写隔离」形态（系统破坏了经典 `deny default` profile）：只保证工作区外不可写，读与网络不再受系统级限制，详见 server README 的双形态说明。
 
 四项配置都在 `security` 命名空间、均为**服务器级**（工作区 / 会话不可覆盖，防被 clone 的仓库自降围栏），并各带一个部署级 env 锁：
 

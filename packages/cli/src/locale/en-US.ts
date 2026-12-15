@@ -151,7 +151,9 @@ Environment:
   "c.sandbox.probeOk": "  Self-check: ✓ system sandbox available (not nested)",
   "c.sandbox.probeFail": "  Self-check: ✗ {reason}",
   "c.sandbox.directHint": "  Sandbox is off: commands can reach any file and network (secret env vars are still stripped and dangerous commands still require human approval)",
-  "c.sandbox.darwinEnableHint": "  Tip: once enabled, commands can only read/write the workspace and cannot reach sensitive directories such as ~/.ssh",
+  "c.sandbox.styleDenyDefault": "  Wall style: full wall (no writes outside workspace; credential dirs unreadable; network per allowlist; env sanitized)",
+  "c.sandbox.styleAllowDeny": "  Wall style: write-isolation (macOS 27+) — only guarantees no writes outside the workspace; reads and network are not OS-restricted, and the network allowlist does not apply in this style",
+  "c.sandbox.darwinEnableHint": "  Tip: once enabled, commands run inside the macOS system sandbox; on macOS 27+ a write-isolation style is auto-selected (only guarantees no writes outside the workspace), older systems get the full wall (~/.ssh etc. unreadable) — see `vuagent sandbox status`",
   "c.sandbox.winEnableHint": "  Tip: with the Windows account sandbox enabled, commands run as a low-privilege account and cannot reach sensitive directories such as ~/.ssh (network is a proxy-based soft constraint)",
   "c.sandbox.platformNote": "  No system-level sandbox on this platform; dangerous commands still require human approval and secret env vars are still stripped",
 
