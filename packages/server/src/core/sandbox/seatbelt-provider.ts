@@ -48,6 +48,45 @@ function shQuote(s: string): string {
   return `'${s.replace(/'/g, "'\\''")}'`;
 }
 
+/* ==========================================================================
+   probe 失败归因（纯函数，可单测）
+   旧实现 `e.stderr ?? e.message ?? ...` 在 stderr 为【空字符串】时 ?? 短路返回 ""，
+   真实原因被吞掉，用户只能看到「不可用或嵌套」的泛化文案无法定位。
+   修复：非空才取的降级链；超时被杀（killed/signal）与退出码一并进诊断——
+   嵌套冲突/安全软件拦截常表现为 SIGKILL/SIGTERM 静默退出，没有这一行无从归因。
+   ========================================================================== */
+
+/** child_process.exec reject 出来的错误形态（字段全可选） */
+export interface ProbeExecError {
+  code?: string | number | null;
+  stderr?: string;
+  stdout?: string;
+  killed?: boolean;
+  signal?: string;
+  message?: string;
+}
+
+export function buildProbeFailureDetail(e: ProbeExecError): string {
+  const parts: string[] = [];
+  const body = ((e.stderr ?? "").trim() || (e.message ?? "").trim()).slice(0, 300);
+  if (body) parts.push(body);
+  if (e.signal) {
+    // 被信号终止（含非超时形态）：SIGABRT = libsandbox 崩溃（新 macOS 版本 profile 兼容性），
+    // SIGKILL = 安全软件/MDM 击杀——node 只在超时击杀时置 killed:true，外部信号 killed=false
+    parts.push(
+      `探测进程被信号终止（signal=${e.signal}${e.killed ? "，疑似探测超时" : "，非超时"}；` +
+        `SIGABRT 多为 sandbox-exec/libsandbox 崩溃或 profile 与当前 macOS 版本不兼容，SIGKILL 多为安全软件拦截）`
+    );
+  } else if (e.killed) {
+    parts.push(`探测进程被杀死（疑似 10s 探测超时，或被安全软件/外层沙箱拦截）`);
+  } else if (typeof e.code === "number") {
+    parts.push(`退出码 ${e.code}`);
+  } else if (e.code !== undefined && e.code !== null) {
+    parts.push(`错误码 ${e.code}`);
+  }
+  return parts.length > 0 ? parts.join("；") : "无 stderr 输出（进程静默退出，无任何内核回显）";
+}
+
 /** realpath 归一（不存在/不可达路径保留原值——探测阶段由断言裁决） */
 async function realpathSafe(p: string): Promise<string> {
   try {
@@ -99,17 +138,14 @@ export class SeatbeltSandboxProvider implements SandboxProvider {
         reason: `sandbox-exec 探测输出异常：${stdout.trim().slice(0, 200)}`,
       };
     } catch (err: unknown) {
-      const e = err as { code?: string | number; stderr?: string; message?: string };
-      const detail = (e.stderr ?? e.message ?? String(e.code ?? "")).trim().slice(0, 300);
+      const e = err as ProbeExecError;
+      const detail = buildProbeFailureDetail(e);
       return {
         ok: false,
         reason: [
-          "系统沙箱自检失败：不可用，或当前进程已在另一个沙箱内（macOS 沙箱不可嵌套）。",
-          "沙箱开启期间命令会被拒绝，不会降级直跑；关闭沙箱（设置 → 安全 → Bash 沙箱）可恢复。",
-          detail ? `  内核输出：${detail}` : "",
-        ]
-          .filter(Boolean)
-          .join("\n"),
+          "探测未通过（可能原因：已在另一个沙箱内——macOS 沙箱不可嵌套；或系统对经典 profile 的兼容性限制）。",
+          `  内核输出：${detail}`,
+        ].join("\n"),
       };
     } finally {
       await unlink(profileFile).catch(() => {});

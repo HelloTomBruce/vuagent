@@ -18,7 +18,7 @@ import {
   evaluateWallCheck,
   renderWallCheckScript,
 } from "../src/core/sandbox/wall-check.js";
-import { SeatbeltSandboxProvider } from "../src/core/sandbox/seatbelt-provider.js";
+import { SeatbeltSandboxProvider, buildProbeFailureDetail } from "../src/core/sandbox/seatbelt-provider.js";
 import { createBashRunTool } from "../src/tools/system/bash-tool.js";
 import type { SandboxSession } from "../src/tools/system/bash-tool.js";
 
@@ -359,5 +359,44 @@ describe.skipIf(process.platform !== "darwin")("seatbelt 真机集成（sandbox-
     } finally {
       await rm(dir, { recursive: true, force: true }).catch(() => {});
     }
+  });
+});
+
+/* ============================== probe 失败归因 ============================== */
+
+describe("buildProbeFailureDetail（probe 失败诊断，不再吞空 stderr）", () => {
+  it("stderr 为空字符串时不吞 message（旧 ?? 短路回归：用户只见泛化文案）", () => {
+    const d = buildProbeFailureDetail({ stderr: "", message: "Command failed: sandbox-exec -f /tmp/x.sb" });
+    expect(d).toContain("Command failed: sandbox-exec");
+  });
+
+  it("超时/被杀（killed + signal）→ 诊断带 signal 与拦截来源提示（嵌套/安全软件常表现为静默死）", () => {
+    const d = buildProbeFailureDetail({ killed: true, signal: "SIGTERM", code: null, stderr: "", message: "" });
+    expect(d).toContain("SIGTERM");
+    expect(d).toContain("被信号终止");
+    expect(d).toContain("疑似探测超时");
+    expect(d).not.toContain("退出码");
+  });
+
+  it("外部信号杀死（SIGABRT，killed=false）→ 也认得出：libsandbox 崩溃/profile 兼容性（macOS 27 实证形态）", () => {
+    const d = buildProbeFailureDetail({ signal: "SIGABRT", code: null, killed: false, stderr: "", message: "" });
+    expect(d).toContain("SIGABRT");
+    expect(d).toContain("非超时");
+    expect(d).toContain("libsandbox");
+  });
+
+  it("静默非零退出（如 SIGKILL→137）→ 至少给出退出码", () => {
+    const d = buildProbeFailureDetail({ code: 137, stderr: "", message: "" });
+    expect(d).toContain("退出码 137");
+  });
+
+  it("stderr 有内容 → 原样呈现并带上退出码（command not found 场景）", () => {
+    const d = buildProbeFailureDetail({ code: 127, stderr: "/bin/sh: sandbox-exec: command not found\n" });
+    expect(d).toContain("command not found");
+    expect(d).toContain("退出码 127");
+  });
+
+  it("全空 → 明示无输出（不再静默渲染成空 detail）", () => {
+    expect(buildProbeFailureDetail({})).toContain("无 stderr 输出");
   });
 });
