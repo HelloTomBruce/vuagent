@@ -266,6 +266,44 @@ describe("applyStreamEvent", () => {
     expect(turn.cards).toHaveLength(1);
     expect(turn.cards![0].type).toBe("terminal");
   });
+
+  it("bash_run 终端卡状态行标注执行环境级别（M5 审计面可见化）", () => {
+    // 模拟 console 装配的取词器（键表直查 + {param} 插值）
+    const dict: Record<string, string> = {
+      "console.reducer.terminalStatusLabel": "$ [状态: {status} · 执行环境: {enforcement}]",
+      "console.reducer.enforcement.direct": "direct（无沙箱）",
+      "console.reducer.enforcement.seatbelt": "macOS 系统沙箱",
+      "console.reducer.enforcement.windows-account": "Windows 账户沙箱",
+    };
+    const t: (key: string, params?: Record<string, string | number>) => string = (key, params) => {
+      let out = dict[key] ?? key;
+      for (const [k, v] of Object.entries(params ?? {})) out = out.replaceAll(`{${k}}`, String(v));
+      return out;
+    };
+    const turn = makeTurn();
+    const { sink } = makeSink();
+
+    // 事件携带 enforcement → 状态行如实标注
+    applyStreamEvent(
+      turn,
+      { type: "tool_call_result", toolName: "bash_run", toolCallId: "c1", status: "done", data: "ok", enforcement: "seatbelt" },
+      { isActiveSession: true },
+      sink,
+      t
+    );
+    // 旧 server 无 enforcement 字段 → 协议口径回退 direct 呈现
+    applyStreamEvent(
+      turn,
+      { type: "tool_call_result", toolName: "bash_run", toolCallId: "c2", status: "done", data: "ok" },
+      { isActiveSession: true },
+      sink,
+      t
+    );
+
+    const lines = turn.cards!.map((c) => (c.data as { lines: Array<{ text: string }> }).lines[0].text);
+    expect(lines[0]).toContain("状态: done · 执行环境: macOS 系统沙箱");
+    expect(lines[1]).toContain("状态: done · 执行环境: direct（无沙箱）");
+  });
 });
 
 describe("工具调用链生命周期（TASK-004 渐进渲染）", () => {

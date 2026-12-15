@@ -161,7 +161,10 @@ export const serverZhCN = {
   "s.toolStep.approvalTitle": "申请执行工具: {name}",
   "s.toolStep.execTitle": "工具执行: {name}",
   "s.toolStep.terminalTitle": "终端执行: {name}",
-  "s.toolStep.terminalStatusLine": "$ [状态: {status}]",
+  "s.toolStep.terminalStatusLine": "$ [状态: {status} · 执行环境: {enforcement}]",
+  "s.toolStep.enforcement.direct": "direct（无沙箱）",
+  "s.toolStep.enforcement.seatbelt": "macOS 系统沙箱",
+  "s.toolStep.enforcement.windows-account": "Windows 账户沙箱",
 
   // ---------- context-handle.ts（context_recall 工具结果 hint） ----------
   "s.contextHandle.recallEmptyHint": "没有匹配的归档。可用归档见 context_status 的 archives 列表（含 tags）。",

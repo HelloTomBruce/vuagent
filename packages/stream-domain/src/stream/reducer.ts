@@ -13,6 +13,13 @@ import type {
 import type { ActionCard, TurnView, PlanStep } from "../types";
 import { identityCopy, type VaCopyFn } from "../locale.js";
 
+/** enforcement → 终端卡状态行标签的 i18n key（封闭映射：key 可检索、拼错编译期报错） */
+const ENFORCEMENT_LABEL_KEY: Record<"direct" | "seatbelt" | "windows-account", string> = {
+  direct: "console.reducer.enforcement.direct",
+  seatbelt: "console.reducer.enforcement.seatbelt",
+  "windows-account": "console.reducer.enforcement.windows-account",
+};
+
 export interface StreamEventContext {
   /** 该事件是否属于当前激活会话 */
   isActiveSession: boolean;
@@ -460,7 +467,15 @@ export function applyStreamEvent(
           data: {
             title: t("console.reducer.terminalExecTitle", { toolName: event.toolName }),
             lines: [
-              { text: t("console.reducer.terminalStatusLabel", { status: event.status }), kind: "cmd" },
+              {
+                // M5 审计面可见化：状态行标注执行环境级别（旧 server 无 enforcement
+                // 字段时按协议注释口径回退 direct 呈现）
+                text: t("console.reducer.terminalStatusLabel", {
+                  status: event.status,
+                  enforcement: t(ENFORCEMENT_LABEL_KEY[event.enforcement ?? "direct"]),
+                }),
+                kind: "cmd",
+              },
               {
                 text:
                   typeof event.data === "string"

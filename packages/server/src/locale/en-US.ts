@@ -175,7 +175,10 @@ export const serverEnUS: Record<ServerCopyKey, string> = {
   "s.toolStep.approvalTitle": "Tool approval requested: {name}",
   "s.toolStep.execTitle": "Tool execution: {name}",
   "s.toolStep.terminalTitle": "Terminal execution: {name}",
-  "s.toolStep.terminalStatusLine": "$ [status: {status}]",
+  "s.toolStep.terminalStatusLine": "$ [status: {status} · enforcement: {enforcement}]",
+  "s.toolStep.enforcement.direct": "direct (unsandboxed)",
+  "s.toolStep.enforcement.seatbelt": "macOS system sandbox",
+  "s.toolStep.enforcement.windows-account": "Windows account sandbox",
 
   // ---------- context-handle.ts (context_recall tool result hint) ----------
   "s.contextHandle.recallEmptyHint":

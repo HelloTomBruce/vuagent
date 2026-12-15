@@ -168,6 +168,8 @@ describe("AgentLoop 工具卡片持久化（TASK-006）", () => {
     expect(termCard).toBeDefined();
     expect(termCard.type).toBe("terminal");
     expect(termCard.data.title).toContain("bash_run");
+    // M5 审计面可见化：终端卡状态行标注执行环境级别（未注入 resolver → direct）
+    expect(termCard.data.lines[0].text).toContain("执行环境: direct");
     expect(termCard.data.lines.some((l: any) => l.text.includes("command output text"))).toBe(true);
     expect(typeof termCard.data.contentOffset).toBe("number");
   });

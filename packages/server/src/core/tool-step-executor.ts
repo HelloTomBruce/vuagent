@@ -6,6 +6,13 @@ import type { ActionHub } from "./action-hub.js";
 import type { WorkspaceEntity } from "../storage/interfaces.js";
 import type { EffectivePermissionMode } from "./permissions.js";
 import { resolveLivePermissionMode } from "./permissions.js";
+
+/** enforcement → 终端卡状态行标签的 i18n key（封闭映射：key 可检索、拼错编译期报错） */
+const ENFORCEMENT_LABEL_KEY: Record<"direct" | "seatbelt" | "windows-account", string> = {
+  direct: "s.toolStep.enforcement.direct",
+  seatbelt: "s.toolStep.enforcement.seatbelt",
+  "windows-account": "s.toolStep.enforcement.windows-account",
+};
 import { sanitizeForLog } from "../security.js";
 import { parsePartialJson } from "./stream-orchestrator.js";
 import { clipTrajectoryEvent, type TelemetryLedger } from "./telemetry.js";
@@ -808,6 +815,11 @@ function finalizeAndEmit(
           {
             text: (deps.t ?? defaultServerCopy)("s.toolStep.terminalStatusLine", {
               status: isError ? "error" : "done",
+              // M5 审计面可见化：终端卡状态行标注本次执行环境级别——用户扫一眼即知
+              // 命令是否在沙箱内执行（direct=无沙箱，与配置中心 sandboxProvider 同源）
+              enforcement: (deps.t ?? defaultServerCopy)(
+                ENFORCEMENT_LABEL_KEY[decision.enforcement ?? "direct"]
+              ),
             }),
             kind: "cmd",
           },
