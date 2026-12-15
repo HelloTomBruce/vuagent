@@ -109,6 +109,14 @@ export function buildEnvironmentBlock(
     opts?.bashRunVisible === false
       ? `- Shell: ${env.shell}`
       : `- Shell: ${env.shell}（bash_run 工具经 /bin/sh -c 执行）`;
+  // cwd 显式披露（对齐 Codex ## Environment / Claude Code <env> 的 Working directory 行）：
+  // 命令执行目录就是工作区根——没有这一行时，模型只能从工具描述里间接推断 cwd，
+  // 会回落到「先 cd 到绝对路径再执行」的防御性习惯（每次调用都是新 shell，cd 无法省略）。
+  // 被裁分支同样不出现 bash_run 工具名。
+  const cwdLine =
+    opts?.bashRunVisible === false
+      ? `- 命令执行目录: ${workspace.rootPath}（相对路径以此为准）`
+      : `- 命令执行目录: ${workspace.rootPath}（bash_run 在此目录启动命令，无需在命令前手动 cd）`;
   return [
     "## 运行环境（Runtime Environment）",
     "以下环境信息为运行时实测注入，以此为准——不要凭训练印象假设平台、路径或日期：",
@@ -118,6 +126,7 @@ export function buildEnvironmentBlock(
     `- Node.js: ${env.nodeVersion}`,
     `- HOME: ${env.homeDir}`,
     `- 工作区: ${workspace.name}（路径: ${workspace.rootPath}）`,
+    cwdLine,
     `- 工作区是 Git 仓库: ${env.isGitRepo ? "是" : "否"}`,
     `- 当前时间: ${formatLocalTime(env.now, env.timezone)}`,
   ].join("\n");

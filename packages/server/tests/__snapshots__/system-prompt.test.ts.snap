@@ -11,6 +11,7 @@ exports[`系统提示块化（上下文审视面数据源） > 块化后的完�
 - Node.js: v22.11.0
 - HOME: /Users/demo
 - 工作区: Demo Workspace（路径: /tmp/demo）
+- 命令执行目录: /tmp/demo（bash_run 在此目录启动命令，无需在命令前手动 cd）
 - 工作区是 Git 仓库: 是
 - 当前时间: 2026-11-18 11:56:42 (Asia/Shanghai, UTC+8)
 

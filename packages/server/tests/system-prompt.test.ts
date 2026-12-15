@@ -119,6 +119,22 @@ describe("① 运行时环境披露块", () => {
     expect(block).toContain("2026-11-18");
   });
 
+  it("cwd 显式披露：命令执行目录 = 工作区根，教模型不要手动 cd", () => {
+    // 背景：环境块缺 cwd 行时模型回落「先 cd 绝对路径」的防御习惯——
+    // 每次调用都是新 shell，cd 无法省略，白耗每条命令的前缀
+    const block = buildEnvironmentBlock(fakeWorkspace(), fakeEnv());
+    expect(block).toContain("- 命令执行目录: /tmp/demo");
+    expect(block).toContain("bash_run 在此目录启动命令");
+    expect(block).toContain("无需在命令前手动 cd");
+  });
+
+  it("bash_run 被裁（bashRunVisible:false）时 cwd 行保留但不出现工具名", () => {
+    const block = buildEnvironmentBlock(fakeWorkspace(), fakeEnv(), { bashRunVisible: false });
+    expect(block).toContain("- 命令执行目录: /tmp/demo（相对路径以此为准）");
+    expect(block).not.toContain("bash_run");
+    expect(block).not.toContain("bash_run 工具经");
+  });
+
   it("时间按传入时区换算，不随进程时区漂移（CI 曾因此把 golden 钉红）", () => {
     // 同一时刻（2026-11-18T03:56:42Z）在 Asia/Shanghai 恒为 11:56:42：
     // 断言与进程 TZ 无关，CI（UTC）与本机（+08）必须给同一串
