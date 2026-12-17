@@ -1,5 +1,29 @@
 # @vuagent/ui
 
+## 0.19.0
+
+### Minor Changes
+
+- 4118526: 终端执行卡（VaTerminalLog / ui_terminal_log）支持折叠：完成即收起（error 保持展开供诊断），标题栏点击/键盘切换，行数徽标常显；引擎投影的结构化卡自动启用，历史 { title, lines } 形态保持静态不折叠。
+- 73727fc: 思考过程按工具边界分段交错展示：思考₁ → 工具₁ → 思考₂ 按真实时序穿插，不再全部堆在轮次开头。首段仍由顶部思考框承载，后续分段以可折叠内联框渲染（流式活跃段自动展开，完成默认收起）；块模型新增 per-message streaming 字段（多轮宿主按轮携带，runtime 未携带时回落全局契约）；宿主过程折叠口径经 hideInlineThoughtBlocks 统一——「已完成」摘要条收起时思考分段与工具卡一并隐藏。已知取舍：服务端持久化 thought 为平铺字符串，刷新后恢复顶部平铺样式（段落边界持久化留作后续增强）。
+- f26906f: 统一引擎卡片投影与动态 UI 卡渲染：
+  
+  - `@vuagent/protocol` 新增 `card-projectors.ts`：`registerToolProjector` / `projectToolCard` 纯函数注册表，内置 `bash_run → ui_terminal_log` 与 `fs_edit → ui_code_diff`，支持宿主为自定义工具（如 `ui_deploy_status`）注册投影器。
+  - `@vuagent/ui` 默认注册表新增 `ui_terminal_log` 组件适配器（含结构化字段→本地化状态行/输出组装与旧 `{title, lines}` 兼容）。
+  - 服务端执行器与前端 reducer 共用同一投影器，产出卡片统一为 `type: "ui"`；`bash_run` 成功时仅保留终端卡（单卡治理），失败/沙箱拒绝时保留调用链卡供展开诊断。
+  - `CardRenderer.vue` 移除冗余的 `diff`/`terminal`/`metric` 硬编码分支，旧 checkpoint 中的这三类卡片经只读兼容映射走同一 `AgentUIRegistry` 渲染，宿主覆盖内置组件时新旧卡片一并生效。
+
+### Patch Changes
+
+- 686f93a: 模型重试/降级状态实时可见 + 韧性参数可配置：
+  - `agent-loop` 在模型请求退避重试（`onRetry`）与降级切换备用档案（`onFallback`）时，即时下发带 `noticeKind` 的 `traj` 事件；前端轮尾流式指示器显示具体状态（如「模型请求异常，1.4s 后重试（第 1/2 次）」），正文/思考/工具事件到达或出错时自动清除，避免终端卡渲染后静默等待看似卡死。
+  - 配置中心「执行」新增 `execution.modelRequestTimeoutMs`（默认 60000，范围 5000–300000）与 `execution.modelMaxRetries`（默认 2，范围 0–5），同时透传至 OpenAI 兼容与 Anthropic 驱动。
+- Updated dependencies [a18593b]
+- Updated dependencies [3440562]
+- Updated dependencies [686f93a]
+- Updated dependencies [f26906f]
+  - @vuagent/protocol@0.19.0
+
 ## 0.18.2
 
 ### Patch Changes

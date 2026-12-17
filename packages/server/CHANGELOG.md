@@ -1,5 +1,57 @@
 # @vuagent/server
 
+## 0.19.0
+
+### Minor Changes
+
+- 686f93a: 模型重试/降级状态实时可见 + 韧性参数可配置：
+  - `agent-loop` 在模型请求退避重试（`onRetry`）与降级切换备用档案（`onFallback`）时，即时下发带 `noticeKind` 的 `traj` 事件；前端轮尾流式指示器显示具体状态（如「模型请求异常，1.4s 后重试（第 1/2 次）」），正文/思考/工具事件到达或出错时自动清除，避免终端卡渲染后静默等待看似卡死。
+  - 配置中心「执行」新增 `execution.modelRequestTimeoutMs`（默认 60000，范围 5000–300000）与 `execution.modelMaxRetries`（默认 2，范围 0–5），同时透传至 OpenAI 兼容与 Anthropic 驱动。
+- 7a69f95: 系统提示词对齐 DSH 缓存与工具引导实践：
+  
+  - 新增「工具使用引导」块：按工具真实可见性注入 `fs_read`/`fs_edit`/`glob`/`grep` 优先于 shell 命令的强指令（跨工具引用双向门控），修正 `bash_run` 中鼓励绕过工作区边界的表述，并为文件工具越界报错补充「向用户确认、勿用 bash_run 绕过」指引。
+  - 自动发现并分层加载项目指令文件：全局数据目录 `~/.vuagent/AGENTS.md` + 按 `.git` 定位项目根逐层加载 `AGENTS.md` / `CLAUDE.md`（含 `.local.md` 覆盖与 32KB 预算截断），新增 `prompt.includeInstructionFiles` / `prompt.instructionFilesMaxBytes` 配置。
+  - 静态 System Prompt 与动态运行时上下文分离：时间戳、权限模式与 Bash 沙箱策略作为独立 `system` 快照注入，保持静态前缀跨轮字节稳定以命中 Prompt Cache；新增 `prompt.includeRuntimeContext` 回退开关。
+  - 统一 code-unit 工具名排序比较器，沙箱拒绝（`sandboxRefused: true`）附带模型可执行的 `hint` 指引。
+  - 内部将系统提示块组装提炼为轻量 `PromptSectionRegistry`（显式 order 排序、重复 id 校验）。
+  - 修复评审发现的问题：checkpoint 续跑过滤旧 system 快照；项目指令文件增加 realpath 边界校验（防软链读取工作区外密钥）与限量读取；`AnthropicDriver` 归一化尾部 `/v1`，避免拼出 `/v1/v1/messages`。
+- f26906f: 统一引擎卡片投影与动态 UI 卡渲染：
+  
+  - `@vuagent/protocol` 新增 `card-projectors.ts`：`registerToolProjector` / `projectToolCard` 纯函数注册表，内置 `bash_run → ui_terminal_log` 与 `fs_edit → ui_code_diff`，支持宿主为自定义工具（如 `ui_deploy_status`）注册投影器。
+  - `@vuagent/ui` 默认注册表新增 `ui_terminal_log` 组件适配器（含结构化字段→本地化状态行/输出组装与旧 `{title, lines}` 兼容）。
+  - 服务端执行器与前端 reducer 共用同一投影器，产出卡片统一为 `type: "ui"`；`bash_run` 成功时仅保留终端卡（单卡治理），失败/沙箱拒绝时保留调用链卡供展开诊断。
+  - `CardRenderer.vue` 移除冗余的 `diff`/`terminal`/`metric` 硬编码分支，旧 checkpoint 中的这三类卡片经只读兼容映射走同一 `AgentUIRegistry` 渲染，宿主覆盖内置组件时新旧卡片一并生效。
+
+### Patch Changes
+
+- 4799034: 强化工作区文件树（`GET /api/workspaces/:id/files`）过滤：所有以 `.` 开头的目录一律隐藏；新增零依赖 `.gitignore` 解析匹配（支持通配符、`**`、根锚定、目录后缀 `/`、`!` 取反与子目录嵌套规则），被忽略的文件与目录在占用节点上限前剪枝，避免大目录挤占正常源码展示配额。
+- a18593b: 补全主流供应商的编程订阅、区域双站与 Anthropic 兼容端点预设：
+  
+  - **Kimi / Moonshot**：新增编程订阅 `kimi-coding`（`https://api.kimi.com/coding/v1`，`KIMI_API_KEY`）及 Anthropic 变体 `kimi-coding-anthropic`，并补开放平台 `moonshot-anthropic`。
+  - **智谱 GLM / Z.ai**：新增 GLM Coding Plan（`zhipu-coding` / `zhipu-coding-anthropic`）与国际站 Z.ai（`zai` / `zai-coding` / `zai-coding-anthropic`）。
+  - **通义千问 / 百炼**：新增 Coding Plan（`qwen-coding` / `qwen-coding-anthropic`，`coding.dashscope.aliyuncs.com`）与 Token Plan 国内/国际网关（`qwen-token-plan` / `qwen-token-plan-intl`）。
+  - **MiniMax**：新增国内站 OpenAI 协议 `minimax-openai`、国际站 `minimax-global`（Anthropic）与 `minimax-global-openai`。
+  - **豆包 / 火山方舟**：新增 Coding Plan `doubao-coding` 与 `doubao-coding-anthropic`（`ark-code-latest`）。
+  - **DeepSeek**：新增 `deepseek-anthropic`（`https://api.deepseek.com/anthropic`）。
+  
+  同时修复同域双协议（如 `api.kimi.com`、`open.bigmodel.cn`）在拉取模型列表与能力验证时的鉴权头判定：优先按供应商协议选择 `x-api-key` 或 `Authorization: Bearer`，避免同主机下 OpenAI 网关误发 Anthropic 头。
+  
+  预设表新增 `category` 分组字段并按「国内厂商 → 国际厂商 → 聚合与编程订阅网关 → 本地部署 → 自定义」重排，同厂商家族变体相邻；Console 供应商下拉启用 `VaSelect` 分组标题与「预填模型 · 协议」辅助描述，并在表单下方展示预设 `note` 提醒。
+- 3440562: 对齐 Kimi K3 官方 API 契约，修复思考过程卡空白与请求参数冲突：
+  - `openai-driver` 对 Kimi K3 / 思考模型清洗固定参数（剔除冲突的 `temperature: 0.2`、`top_p`、惩罚项与 K3 不支持的 `thinking` 字段），`reasoning_effort` 将 OpenAI 风格的 `minimal`/`medium` 映射为 K3 支持的 `low`/`high`；
+  - 内联 `<think>...</think>` 解析升级为跨 chunk 缓冲状态机，标签被流式拆分时不再泄漏到正文或丢失思考内容，并兼容 `reasoning_details` / `thinking` 字段；
+  - `agent-loop` 在多轮工具调用的 assistant 历史消息中保留 `reasoning_content`（满足 K3 保留式思考要求）；
+  - `moonshot` / `moonshot-global` 预设默认模型更新为 `kimi-k3`（上下文窗口 1M）。
+- 70f3e29: 任务计划卡（ui_agent_plan）更新纪律：开始执行前声明步骤清单，每完成一步立即重发更新状态（done/running 推进、单一 running、失败置 error），不再攒到全部完成才一次性刷新；collaborative 协作模式下避免频繁全量重发覆盖用户编辑。
+- f57cf2f: 移除模型温度（temperature）配置：
+  - 新建/编辑模型不再展示温度滑块，也不再有默认 `0.2`——请求不带 `temperature`，由各模型使用官方默认采样参数（部分推理模型如 Kimi K3 固定温度，传入其他值会报错）；
+  - 供应商默认参数不再预填 `temperature`；无档案时的服务端兜底档案同样不再携带默认温度。
+- Updated dependencies [a18593b]
+- Updated dependencies [3440562]
+- Updated dependencies [686f93a]
+- Updated dependencies [f26906f]
+  - @vuagent/protocol@0.19.0
+
 ## 0.18.2
 
 ### Patch Changes

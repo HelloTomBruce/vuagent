@@ -1,5 +1,39 @@
 # @vuagent/protocol
 
+## 0.19.0
+
+### Minor Changes
+
+- f26906f: 统一引擎卡片投影与动态 UI 卡渲染：
+  
+  - `@vuagent/protocol` 新增 `card-projectors.ts`：`registerToolProjector` / `projectToolCard` 纯函数注册表，内置 `bash_run → ui_terminal_log` 与 `fs_edit → ui_code_diff`，支持宿主为自定义工具（如 `ui_deploy_status`）注册投影器。
+  - `@vuagent/ui` 默认注册表新增 `ui_terminal_log` 组件适配器（含结构化字段→本地化状态行/输出组装与旧 `{title, lines}` 兼容）。
+  - 服务端执行器与前端 reducer 共用同一投影器，产出卡片统一为 `type: "ui"`；`bash_run` 成功时仅保留终端卡（单卡治理），失败/沙箱拒绝时保留调用链卡供展开诊断。
+  - `CardRenderer.vue` 移除冗余的 `diff`/`terminal`/`metric` 硬编码分支，旧 checkpoint 中的这三类卡片经只读兼容映射走同一 `AgentUIRegistry` 渲染，宿主覆盖内置组件时新旧卡片一并生效。
+
+### Patch Changes
+
+- a18593b: 补全主流供应商的编程订阅、区域双站与 Anthropic 兼容端点预设：
+  
+  - **Kimi / Moonshot**：新增编程订阅 `kimi-coding`（`https://api.kimi.com/coding/v1`，`KIMI_API_KEY`）及 Anthropic 变体 `kimi-coding-anthropic`，并补开放平台 `moonshot-anthropic`。
+  - **智谱 GLM / Z.ai**：新增 GLM Coding Plan（`zhipu-coding` / `zhipu-coding-anthropic`）与国际站 Z.ai（`zai` / `zai-coding` / `zai-coding-anthropic`）。
+  - **通义千问 / 百炼**：新增 Coding Plan（`qwen-coding` / `qwen-coding-anthropic`，`coding.dashscope.aliyuncs.com`）与 Token Plan 国内/国际网关（`qwen-token-plan` / `qwen-token-plan-intl`）。
+  - **MiniMax**：新增国内站 OpenAI 协议 `minimax-openai`、国际站 `minimax-global`（Anthropic）与 `minimax-global-openai`。
+  - **豆包 / 火山方舟**：新增 Coding Plan `doubao-coding` 与 `doubao-coding-anthropic`（`ark-code-latest`）。
+  - **DeepSeek**：新增 `deepseek-anthropic`（`https://api.deepseek.com/anthropic`）。
+  
+  同时修复同域双协议（如 `api.kimi.com`、`open.bigmodel.cn`）在拉取模型列表与能力验证时的鉴权头判定：优先按供应商协议选择 `x-api-key` 或 `Authorization: Bearer`，避免同主机下 OpenAI 网关误发 Anthropic 头。
+  
+  预设表新增 `category` 分组字段并按「国内厂商 → 国际厂商 → 聚合与编程订阅网关 → 本地部署 → 自定义」重排，同厂商家族变体相邻；Console 供应商下拉启用 `VaSelect` 分组标题与「预填模型 · 协议」辅助描述，并在表单下方展示预设 `note` 提醒。
+- 3440562: 对齐 Kimi K3 官方 API 契约，修复思考过程卡空白与请求参数冲突：
+  - `openai-driver` 对 Kimi K3 / 思考模型清洗固定参数（剔除冲突的 `temperature: 0.2`、`top_p`、惩罚项与 K3 不支持的 `thinking` 字段），`reasoning_effort` 将 OpenAI 风格的 `minimal`/`medium` 映射为 K3 支持的 `low`/`high`；
+  - 内联 `<think>...</think>` 解析升级为跨 chunk 缓冲状态机，标签被流式拆分时不再泄漏到正文或丢失思考内容，并兼容 `reasoning_details` / `thinking` 字段；
+  - `agent-loop` 在多轮工具调用的 assistant 历史消息中保留 `reasoning_content`（满足 K3 保留式思考要求）；
+  - `moonshot` / `moonshot-global` 预设默认模型更新为 `kimi-k3`（上下文窗口 1M）。
+- 686f93a: 模型重试/降级状态实时可见 + 韧性参数可配置：
+  - `agent-loop` 在模型请求退避重试（`onRetry`）与降级切换备用档案（`onFallback`）时，即时下发带 `noticeKind` 的 `traj` 事件；前端轮尾流式指示器显示具体状态（如「模型请求异常，1.4s 后重试（第 1/2 次）」），正文/思考/工具事件到达或出错时自动清除，避免终端卡渲染后静默等待看似卡死。
+  - 配置中心「执行」新增 `execution.modelRequestTimeoutMs`（默认 60000，范围 5000–300000）与 `execution.modelMaxRetries`（默认 2，范围 0–5），同时透传至 OpenAI 兼容与 Anthropic 驱动。
+
 ## 0.18.2
 
 No changes in this release.
