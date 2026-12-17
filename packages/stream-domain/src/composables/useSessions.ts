@@ -53,6 +53,8 @@ export function useSessions(options: SessionsOptions, copy: VaCopyFn = identityC
   });
 
   const sessionsLoading = ref(false);
+  /** 会话切换请求序号：防止较慢返回的旧会话详情覆盖当前已切换的会话视图 */
+  let selectRequestSeq = 0;
 
   /**
    * 拉取会话列表
@@ -102,6 +104,7 @@ export function useSessions(options: SessionsOptions, copy: VaCopyFn = identityC
    * 与原实现逐行对应
    */
   async function selectSession(session: SessionItem) {
+    const requestSeq = ++selectRequestSeq;
     // 1. 切换前暂存当前离开会话的视图消息，防止会话切换状态丢失
     if (activeSessionId.value && chat.chatTurns.value.length > 0) {
       chat.cacheTurns(activeSessionId.value, [...chat.chatTurns.value]);
@@ -134,6 +137,8 @@ export function useSessions(options: SessionsOptions, copy: VaCopyFn = identityC
     // 3. 从服务端加载会话历史与运行态
     try {
       const detail = await getSessionDetail(session.id);
+      // 过期响应守卫：等待期间用户已切到其他会话，丢弃本次迟到结果
+      if (requestSeq !== selectRequestSeq || activeSessionId.value !== session.id) return;
       if (detail) {
         const unpacked: TurnView[] = [];
 
@@ -164,6 +169,13 @@ export function useSessions(options: SessionsOptions, copy: VaCopyFn = identityC
                 chat.contextUsed.value = ctxTokens;
               }
 
+              // 运行中的轮次行 + 服务端确认仍在执行：活跃运行块（下方 activeRun）
+              // 已渲染「实时提问 + 流式助手」对话对，历史占位不再重复推送——
+              // 否则会出现 假「已完成」气泡 + 提问重复 + 实时轮 三段并排（评审 Required 回归）
+              if (turn.status === "running" && detail.isRunning) {
+                continue;
+              }
+
               if (turn.prompt) {
                 unpacked.push({
                   id: `turn-user-${turn.id}`,
@@ -187,9 +199,21 @@ export function useSessions(options: SessionsOptions, copy: VaCopyFn = identityC
                   if (found) asstContent = found.content;
                 }
               }
+              const turnMeta = turn as { abortedReason?: string; errorMessage?: string };
+              const isRestartError =
+                turn.status === "error" &&
+                (turnMeta.abortedReason === "process_restart" || turnMeta.errorMessage === "process_restart");
+              // 服务端无活跃 run（如刚重启、恢复扫描尚未落库），但库内仍停留 running：
+              // 诚实呈现「已中断」，绝不落入 turnDoneFallback 谎称已完成
+              const isOrphanRunningTurn = turn.status === "running" && !detail.isRunning;
+
               if (!asstContent) {
-                if (turn.status === "error") {
+                if (isRestartError) {
+                  asstContent = t("console.sessions.turnRestartFallback");
+                } else if (turn.status === "error") {
                   asstContent = t("console.sessions.turnErrorFallback");
+                } else if (isOrphanRunningTurn) {
+                  asstContent = t("console.sessions.turnInterruptedFallback");
                 } else if (turn.telemetry?.durationMs) {
                   asstContent = t("console.sessions.turnDoneWithDuration", {
                     duration: Math.round(turn.telemetry.durationMs / 100) / 10,
@@ -252,10 +276,11 @@ export function useSessions(options: SessionsOptions, copy: VaCopyFn = identityC
                 cards: restoredCards,
                 // 按 contentOffset 重建输出时序块（审批卡回到发生位置）
                 blocks: rebuildBlocksFromHistory(asstContent, restoredCards),
-                // R8：中止徽标历史恢复（server 落库的 abortedReason；旧数据兼容 errorMessage 推导）
+                // R8：中止徽标历史恢复（server 落库的 abortedReason；旧数据兼容 errorMessage 推导；
+                // 修复此前误把取词函数 t 当作 turn 读取导致历史徽标丢失的问题）
                 abortedReason:
-                  (t as { abortedReason?: string }).abortedReason ??
-                  ((t as { errorMessage?: string }).errorMessage === "process_restart"
+                  turnMeta.abortedReason ??
+                  (turnMeta.errorMessage === "process_restart" || isOrphanRunningTurn
                     ? "process_restart"
                     : undefined),
                 // 恢复三泳道轨迹（落库时 detail/result 已截断）
@@ -324,6 +349,8 @@ export function useSessions(options: SessionsOptions, copy: VaCopyFn = identityC
         }
       }
     } catch (e) {
+      // 过期守卫同样覆盖拒绝路径：等待期间已切会话时，旧会话的失败不骚扰当前视图
+      if (requestSeq !== selectRequestSeq || activeSessionId.value !== session.id) return;
       console.error("加载会话详情失败:", e);
     }
 
