@@ -280,7 +280,7 @@ export class SettingsRepository {
       model: process.env.DEFAULT_MODEL || "gpt-4o",
       baseUrl: process.env.OPENAI_BASE_URL,
       apiKey: process.env.OPENAI_API_KEY,
-      parameters: { temperature: 0.7 },
+      parameters: {},
       createdAt: Date.now(),
       updatedAt: Date.now(),
     };

@@ -185,6 +185,5 @@ export const DEFAULT_MODEL_FORM: ModelProfileItem = {
   baseUrl: "https://api.deepseek.com/v1",
   apiKey: "",
   contextWindow: 128000,
-  temperature: 0.2,
   isDefault: false,
 };

@@ -27,7 +27,6 @@ import {
   Loader2,
   Plus,
   RefreshCw,
-  Sliders,
   Sparkles,
   Trash2,
   Wrench,
@@ -511,20 +510,7 @@ const editingModelId = computed(() => props.modelDraft?.id || "");
 
             <div class="va-console__form-row">
               <div class="va-console__form-group flex-1">
-                <label class="va-console__label">
-                  <Sliders :size="12" /> {{ t('console.modelProfiles.defaultTemp', { value: modelDraft.temperature ?? "" }) }}
-                </label>
-                <input
-                  v-model.number="modelDraft.temperature"
-                  class="va-console__range"
-                  type="range"
-                  min="0"
-                  max="1"
-                  step="0.05"
-                />
-              </div>
-              <div class="va-console__form-group flex-1">
-                <div class="va-console__checkbox-row" style="margin-top: 22px">
+                <div class="va-console__checkbox-row">
                   <label class="va-console__checkbox-label">
                     <input v-model="modelDraft.isDefault" type="checkbox" />
                     <span>{{ t('console.modelProfiles.setGlobalDefault') }}</span>

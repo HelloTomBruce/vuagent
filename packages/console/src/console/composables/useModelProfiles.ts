@@ -47,7 +47,7 @@ const EMPTY_PROVIDER_FORM = (): ProviderPayload & { id?: string; maskedApiKey?: 
   provider: "deepseek",
   baseUrl: "",
   apiKey: "",
-  parameters: { temperature: 0.2 },
+  parameters: {},
 });
 
 export function useModelProfiles(options: ModelProfilesOptions = {}) {
@@ -470,7 +470,6 @@ export function useModelProfiles(options: ModelProfilesOptions = {}) {
       maskedApiKey: m.maskedApiKey,
       contextWindow: m.contextWindow || m.capabilities?.contextWindow || 128000,
       capabilities: m.capabilities ? { ...m.capabilities } : { source: "declared" },
-      temperature: m.temperature ?? 0.2,
       isDefault: !!m.isDefault,
     };
     // 编辑已有模型同样预拉取候选列表（静默，同 provider 已拉取过则跳过）
@@ -504,7 +503,6 @@ export function useModelProfiles(options: ModelProfilesOptions = {}) {
       model: form.model.trim(),
       contextWindow: form.contextWindow || undefined,
       capabilities,
-      temperature: form.temperature,
       isDefault: form.isDefault,
     };
 
