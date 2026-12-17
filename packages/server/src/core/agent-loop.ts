@@ -1206,6 +1206,8 @@ export class AgentLoop {
           }
 
           if (chunk.type === "thought_delta" && chunk.text) {
+            // 平铺累加（前端已按工具边界分段交错展示）。已知取舍：持久化的 thought
+            // 无段落边界，刷新后恢复为顶部平铺样式，交错仅存在于实时流。
             accumulatedThought += chunk.text;
             stepThought += chunk.text;
             yield {

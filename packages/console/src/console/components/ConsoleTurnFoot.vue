@@ -26,7 +26,7 @@ const abortLabel = computed(() => abortReasonLabelOf(props.turn.abortedReason, w
 </script>
 
 <template>
-  <!-- 消息操作：复制 / 重发 / 反馈（输出结束后可操作） -->
+  <!-- 消息操作：复制 / 重发 / 反馈（输出结束后可操作）；过程折叠由顶部摘要条承担 -->
   <VaMessageActions
     v-if="!turn.isStreaming && turn.content"
     :text="turn.content"
