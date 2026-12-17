@@ -12,6 +12,9 @@
  *
  * 参考实现：DSH 的 pi-ai 供应商目录（`providers/*.js` 的 id/name/baseUrl 口径），
  * 只保留「国内可直连 + 主流网关 + 常见自建」这些真正会被用到的，不做无脑堆砌。
+ *
+ * 排序约定：先按 `category`（国内 → 国际 → 聚合网关 → 本地 → 自定义），同厂商家族聚簇，
+ * 家族内统一按「按量 OpenAI → 按量 Anthropic → 编程订阅 → 节省计划 / 国际站」排列。
  */
 
 /** 协议族：决定走哪个 driver 与鉴权头形态 */
@@ -19,6 +22,18 @@ export type ProviderProtocol = "openai" | "anthropic" | "azure" | "gemini" | "na
 
 /** 鉴权头形态（由协议族与端点共同决定，域名规则可覆盖） */
 export type AuthStyle = "bearer" | "x-api-key" | "api-key" | "none";
+
+/** 供应商分组：驱动 Console 下拉的分组标题与展示顺序 */
+export type ProviderCategory = "domestic" | "global" | "gateway" | "local" | "custom";
+
+/** 分组展示顺序（UI 按此顺序渲染 role=group） */
+export const PROVIDER_CATEGORY_ORDER: readonly ProviderCategory[] = [
+  "domestic",
+  "global",
+  "gateway",
+  "local",
+  "custom",
+] as const;
 
 /**
  * 供应商 id 的**字面量联合**，与下面的预设表互为约束：
@@ -30,6 +45,7 @@ export type AuthStyle = "bearer" | "x-api-key" | "api-key" | "none";
  * 新增供应商时「迁移默认名是 undefined」这类 bug 编译期再也拦不住（评审 R1）。
  */
 export const PROVIDER_PRESET_IDS = [
+  // ── 国内厂商 ──
   "deepseek",
   "deepseek-anthropic",
   "qwen",
@@ -37,8 +53,7 @@ export const PROVIDER_PRESET_IDS = [
   "qwen-coding-anthropic",
   "qwen-token-plan",
   "qwen-token-plan-intl",
-  "anthropic",
-  "openai",
+  "bailian-intl",
   "zhipu",
   "zhipu-coding",
   "zhipu-coding-anthropic",
@@ -47,31 +62,36 @@ export const PROVIDER_PRESET_IDS = [
   "zai-coding-anthropic",
   "moonshot",
   "moonshot-anthropic",
-  "minimax",
+  "kimi-coding",
+  "kimi-coding-anthropic",
+  "moonshot-global",
   "minimax-openai",
-  "minimax-global",
+  "minimax",
   "minimax-global-openai",
+  "minimax-global",
   "doubao",
   "doubao-coding",
   "doubao-coding-anthropic",
-  "openrouter",
-  "opencode",
-  "opencode-go",
   "siliconflow",
-  "ollama",
-  "lmstudio",
-  "azure-openai",
+  // ── 国际厂商 ──
+  "openai",
+  "anthropic",
   "gemini",
-  "groq",
-  "mistral",
+  "azure-openai",
   "xai",
-  "moonshot-global",
-  "kimi-coding",
-  "kimi-coding-anthropic",
+  "mistral",
+  "groq",
   "together",
   "fireworks",
   "cerebras",
-  "bailian-intl",
+  // ── 聚合与编程订阅网关 ──
+  "openrouter",
+  "opencode",
+  "opencode-go",
+  // ── 本地部署 ──
+  "ollama",
+  "lmstudio",
+  // ── 自定义 ──
   "custom",
 ] as const;
 
@@ -82,13 +102,15 @@ export interface ProviderPreset {
   id: ProviderId;
   /** UI 显示名 */
   label: string;
+  /** 下拉分组归类 */
+  category: ProviderCategory;
   protocol: ProviderProtocol;
   /** 默认端点（用户可覆盖） */
   baseUrl: string;
   authStyle: AuthStyle;
   /** 建议的密钥环境变量名（doctor / 提示文案用） */
   keyEnv?: string;
-  /** 端点主机名（用于域名规则匹配与「端点是否被改过」的提示） */
+  /** 端点主机名（用于「端点是否被改过」的提示；域名请求头规则按 baseUrl host 匹配） */
   domain?: string;
   /** 新建第一个模型时的预填值 */
   suggestedModel?: string;
@@ -97,17 +119,20 @@ export interface ProviderPreset {
   /** 特殊说明（展示在供应商表单下方） */
   note?: string;
   docsUrl?: string;
-  /** 是否参与下拉默认排序（false 者排在「更多」区） */
+  /** 常用主力供应商标记（保留字段；下拉分组内顺序统一按数组顺序） */
   featured?: boolean;
 }
 
 /**
- * 预设清单。顺序即下拉顺序：featured 在前（国内常用 + 主流），其余按需补充。
+ * 预设清单。顺序即下拉组内顺序：category 聚簇 → 同厂商家族聚簇。
  */
 export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
+  /* ==================== 国内厂商（domestic） ==================== */
+  // ── DeepSeek ──
   {
     id: "deepseek",
     label: "DeepSeek（官方）",
+    category: "domestic",
     protocol: "openai",
     baseUrl: "https://api.deepseek.com/v1",
     authStyle: "bearer",
@@ -121,6 +146,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
   {
     id: "deepseek-anthropic",
     label: "DeepSeek（Anthropic 协议）",
+    category: "domestic",
     protocol: "anthropic",
     baseUrl: "https://api.deepseek.com/anthropic",
     authStyle: "x-api-key",
@@ -130,9 +156,11 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     note: "DeepSeek 官方 Anthropic Messages 兼容端点，与 OpenAI 端点共用同一 API Key。",
     docsUrl: "https://api-docs.deepseek.com/guides/anthropic_api",
   },
+  // ── 通义千问 / 阿里云百炼 ──
   {
     id: "qwen",
-    label: "通义千问 / 阿里云百炼",
+    label: "通义千问 / 阿里云百炼（按量）",
+    category: "domestic",
     protocol: "openai",
     baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
     authStyle: "bearer",
@@ -146,6 +174,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
   {
     id: "qwen-coding",
     label: "通义千问 Coding Plan（编程订阅）",
+    category: "domestic",
     protocol: "openai",
     baseUrl: "https://coding.dashscope.aliyuncs.com/v1",
     authStyle: "bearer",
@@ -153,13 +182,13 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     domain: "coding.dashscope.aliyuncs.com",
     suggestedModel: "qwen3.7-plus",
     contextWindow: 1000000,
-    featured: true,
     note: "编程订阅专属网关，需使用以 sk-sp- 开头的套餐 Key；误用按量 Key 会产生额外按量费用。",
     docsUrl: "https://help.aliyun.com/zh/model-studio/coding-plan",
   },
   {
     id: "qwen-coding-anthropic",
     label: "通义千问 Coding Plan（Anthropic 协议）",
+    category: "domestic",
     protocol: "anthropic",
     baseUrl: "https://coding.dashscope.aliyuncs.com/apps/anthropic",
     authStyle: "x-api-key",
@@ -172,6 +201,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
   {
     id: "qwen-token-plan",
     label: "通义千问 Token Plan（节省计划·国内）",
+    category: "domestic",
     protocol: "openai",
     baseUrl: "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
     authStyle: "bearer",
@@ -184,6 +214,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
   {
     id: "qwen-token-plan-intl",
     label: "通义千问 Token Plan（节省计划·国际）",
+    category: "domestic",
     protocol: "openai",
     baseUrl: "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
     authStyle: "bearer",
@@ -194,32 +225,22 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     note: "百炼 Token Plan 节省计划国际网关（新加坡）。",
   },
   {
-    id: "anthropic",
-    label: "Anthropic（Claude）",
-    protocol: "anthropic",
-    baseUrl: "https://api.anthropic.com/v1",
-    authStyle: "x-api-key",
-    keyEnv: "ANTHROPIC_API_KEY",
-    domain: "api.anthropic.com",
-    suggestedModel: "claude-sonnet-4-20250514",
-    contextWindow: 200000,
-    featured: true,
-  },
-  {
-    id: "openai",
-    label: "OpenAI",
+    id: "bailian-intl",
+    label: "阿里云百炼（国际站按量）",
+    category: "domestic",
     protocol: "openai",
-    baseUrl: "https://api.openai.com/v1",
+    baseUrl: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
     authStyle: "bearer",
-    keyEnv: "OPENAI_API_KEY",
-    domain: "api.openai.com",
-    suggestedModel: "gpt-4o",
+    keyEnv: "DASHSCOPE_API_KEY",
+    domain: "dashscope-intl.aliyuncs.com",
+    suggestedModel: "qwen-plus",
     contextWindow: 128000,
-    featured: true,
   },
+  // ── 智谱 GLM / Z.ai ──
   {
     id: "zhipu",
-    label: "智谱 GLM",
+    label: "智谱 GLM（标准按量）",
+    category: "domestic",
     protocol: "openai",
     baseUrl: "https://open.bigmodel.cn/api/paas/v4",
     authStyle: "bearer",
@@ -233,19 +254,20 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
   {
     id: "zhipu-coding",
     label: "智谱 GLM Coding Plan（编程套餐）",
+    category: "domestic",
     protocol: "openai",
     baseUrl: "https://open.bigmodel.cn/api/coding/paas/v4",
     authStyle: "bearer",
     keyEnv: "ZHIPU_API_KEY",
     suggestedModel: "glm-5.4",
     contextWindow: 200000,
-    featured: true,
     note: "编程套餐专属网关，需在套餐控制台单独创建 Key（与标准 API Key 不通用）。",
     docsUrl: "https://docs.bigmodel.cn/cn/coding-plan/quick-start",
   },
   {
     id: "zhipu-coding-anthropic",
     label: "智谱 GLM Coding Plan（Anthropic 协议）",
+    category: "domestic",
     protocol: "anthropic",
     baseUrl: "https://open.bigmodel.cn/api/anthropic",
     authStyle: "x-api-key",
@@ -258,6 +280,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
   {
     id: "zai",
     label: "Z.ai / 智谱国际站（按量）",
+    category: "domestic",
     protocol: "openai",
     baseUrl: "https://api.z.ai/api/paas/v4",
     authStyle: "bearer",
@@ -271,6 +294,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
   {
     id: "zai-coding",
     label: "Z.ai / 智谱国际站 Coding Plan",
+    category: "domestic",
     protocol: "openai",
     baseUrl: "https://api.z.ai/api/coding/paas/v4",
     authStyle: "bearer",
@@ -283,6 +307,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
   {
     id: "zai-coding-anthropic",
     label: "Z.ai / 智谱国际站 Coding Plan（Anthropic 协议）",
+    category: "domestic",
     protocol: "anthropic",
     baseUrl: "https://api.z.ai/api/anthropic",
     authStyle: "x-api-key",
@@ -292,9 +317,11 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     note: "Z.ai 国际站编程套餐的 Anthropic Messages 兼容端点。",
     docsUrl: "https://docs.z.ai/devpack/overview",
   },
+  // ── Kimi / Moonshot ──
   {
     id: "moonshot",
-    label: "Kimi / Moonshot 开放平台（国内）",
+    label: "Kimi / Moonshot 开放平台（国内按量）",
+    category: "domestic",
     protocol: "openai",
     baseUrl: "https://api.moonshot.cn/v1",
     authStyle: "bearer",
@@ -308,6 +335,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
   {
     id: "moonshot-anthropic",
     label: "Kimi / Moonshot 开放平台（Anthropic 协议）",
+    category: "domestic",
     protocol: "anthropic",
     baseUrl: "https://api.moonshot.cn/anthropic",
     authStyle: "x-api-key",
@@ -318,21 +346,50 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     docsUrl: "https://platform.kimi.com/docs/guide/claude-code-kimi",
   },
   {
-    id: "minimax",
-    label: "MiniMax 国内站（Anthropic 协议）",
-    protocol: "anthropic",
-    baseUrl: "https://api.minimaxi.com/anthropic",
-    authStyle: "x-api-key",
-    keyEnv: "MINIMAX_API_KEY",
-    domain: "api.minimaxi.com",
-    suggestedModel: "MiniMax-M2",
-    contextWindow: 200000,
-    note: "国内站 Anthropic 兼容端点；国际站（api.minimax.io）账号密钥与国内不通用。",
-    featured: true,
+    id: "kimi-coding",
+    label: "Kimi For Coding（编程订阅）",
+    category: "domestic",
+    protocol: "openai",
+    baseUrl: "https://api.kimi.com/coding/v1",
+    authStyle: "bearer",
+    keyEnv: "KIMI_API_KEY",
+    domain: "api.kimi.com",
+    suggestedModel: "kimi-for-coding",
+    contextWindow: 262144,
+    note: "编程订阅专属网关，密钥请在 kimi.com/code 控制台获取（与开放平台 MOONSHOT_API_KEY 不通用）。",
+    docsUrl: "https://www.kimi.com/code/",
   },
+  {
+    id: "kimi-coding-anthropic",
+    label: "Kimi For Coding（Anthropic 协议）",
+    category: "domestic",
+    protocol: "anthropic",
+    baseUrl: "https://api.kimi.com/coding",
+    authStyle: "x-api-key",
+    keyEnv: "KIMI_API_KEY",
+    suggestedModel: "kimi-for-coding",
+    contextWindow: 262144,
+    // 不写 domain：与 kimi-coding 同域，受「每域名至多一条预设」约束（同 opencode-go）
+    note: "编程订阅的 Anthropic Messages 兼容端点（自动追加 /v1/messages），走 x-api-key 鉴权。",
+    docsUrl: "https://www.kimi.com/code/",
+  },
+  {
+    id: "moonshot-global",
+    label: "Moonshot AI（国际站按量）",
+    category: "domestic",
+    protocol: "openai",
+    baseUrl: "https://api.moonshot.ai/v1",
+    authStyle: "bearer",
+    keyEnv: "MOONSHOT_API_KEY",
+    domain: "api.moonshot.ai",
+    suggestedModel: "moonshot-v1-8k",
+    contextWindow: 128000,
+  },
+  // ── MiniMax ──
   {
     id: "minimax-openai",
     label: "MiniMax 国内站（OpenAI 协议）",
+    category: "domestic",
     protocol: "openai",
     baseUrl: "https://api.minimaxi.com/v1",
     authStyle: "bearer",
@@ -341,8 +398,33 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     contextWindow: 200000,
   },
   {
+    id: "minimax",
+    label: "MiniMax 国内站（Anthropic 协议）",
+    category: "domestic",
+    protocol: "anthropic",
+    baseUrl: "https://api.minimaxi.com/anthropic",
+    authStyle: "x-api-key",
+    keyEnv: "MINIMAX_API_KEY",
+    domain: "api.minimaxi.com",
+    suggestedModel: "MiniMax-M2",
+    contextWindow: 200000,
+    note: "国内站 Anthropic 兼容端点；国际站（api.minimax.io）账号密钥与国内不通用。",
+  },
+  {
+    id: "minimax-global-openai",
+    label: "MiniMax 国际站（OpenAI 协议）",
+    category: "domestic",
+    protocol: "openai",
+    baseUrl: "https://api.minimax.io/v1",
+    authStyle: "bearer",
+    keyEnv: "MINIMAX_API_KEY",
+    suggestedModel: "MiniMax-M2",
+    contextWindow: 200000,
+  },
+  {
     id: "minimax-global",
     label: "MiniMax 国际站（Anthropic 协议）",
+    category: "domestic",
     protocol: "anthropic",
     baseUrl: "https://api.minimax.io/anthropic",
     authStyle: "x-api-key",
@@ -352,19 +434,11 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     contextWindow: 200000,
     note: "国际站端点，账号与 API Key 同国内站（minimaxi.com）不通用。",
   },
-  {
-    id: "minimax-global-openai",
-    label: "MiniMax 国际站（OpenAI 协议）",
-    protocol: "openai",
-    baseUrl: "https://api.minimax.io/v1",
-    authStyle: "bearer",
-    keyEnv: "MINIMAX_API_KEY",
-    suggestedModel: "MiniMax-M2",
-    contextWindow: 200000,
-  },
+  // ── 豆包 / 火山方舟 ──
   {
     id: "doubao",
-    label: "豆包 / 火山方舟",
+    label: "豆包 / 火山方舟（按量）",
+    category: "domestic",
     protocol: "openai",
     baseUrl: "https://ark.cn-beijing.volces.com/api/v3",
     authStyle: "bearer",
@@ -373,11 +447,11 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     suggestedModel: "doubao-pro-32k",
     contextWindow: 32000,
     note: "按量计费；模型名需填「推理接入点 ID」（ep-xxxx）或已开通的模型名。Coding Plan 请选下方专属预设。",
-    featured: true,
   },
   {
     id: "doubao-coding",
     label: "豆包 / 火山方舟 Coding Plan（编程订阅）",
+    category: "domestic",
     protocol: "openai",
     baseUrl: "https://ark.cn-beijing.volces.com/api/coding/v3",
     authStyle: "bearer",
@@ -390,6 +464,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
   {
     id: "doubao-coding-anthropic",
     label: "豆包 / 火山方舟 Coding Plan（Anthropic 协议）",
+    category: "domestic",
     protocol: "anthropic",
     baseUrl: "https://ark.cn-beijing.volces.com/api/coding",
     authStyle: "x-api-key",
@@ -399,9 +474,149 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     note: "编程订阅的 Anthropic Messages 兼容端点，支持 ark-code-latest 或具体模型名。",
     docsUrl: "https://www.volcengine.com/docs/82379/1928261",
   },
+  // ── 硅基流动 ──
+  {
+    id: "siliconflow",
+    label: "硅基流动 SiliconFlow",
+    category: "domestic",
+    protocol: "openai",
+    baseUrl: "https://api.siliconflow.cn/v1",
+    authStyle: "bearer",
+    keyEnv: "SILICONFLOW_API_KEY",
+    domain: "api.siliconflow.cn",
+    suggestedModel: "deepseek-ai/DeepSeek-V3",
+    contextWindow: 128000,
+    featured: true,
+  },
+
+  /* ==================== 国际厂商（global） ==================== */
+  {
+    id: "openai",
+    label: "OpenAI",
+    category: "global",
+    protocol: "openai",
+    baseUrl: "https://api.openai.com/v1",
+    authStyle: "bearer",
+    keyEnv: "OPENAI_API_KEY",
+    domain: "api.openai.com",
+    suggestedModel: "gpt-4o",
+    contextWindow: 128000,
+    featured: true,
+  },
+  {
+    id: "anthropic",
+    label: "Anthropic（Claude）",
+    category: "global",
+    protocol: "anthropic",
+    baseUrl: "https://api.anthropic.com/v1",
+    authStyle: "x-api-key",
+    keyEnv: "ANTHROPIC_API_KEY",
+    domain: "api.anthropic.com",
+    suggestedModel: "claude-sonnet-4-20250514",
+    contextWindow: 200000,
+    featured: true,
+  },
+  {
+    id: "gemini",
+    label: "Google Gemini",
+    category: "global",
+    protocol: "gemini",
+    baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+    authStyle: "bearer",
+    keyEnv: "GEMINI_API_KEY",
+    domain: "generativelanguage.googleapis.com",
+    suggestedModel: "gemini-2.0-flash",
+    contextWindow: 1000000,
+    note: "走 Gemini 的 OpenAI 兼容层（/v1beta/openai）。",
+  },
+  {
+    id: "azure-openai",
+    label: "Azure OpenAI",
+    category: "global",
+    protocol: "azure",
+    baseUrl: "https://YOUR-RESOURCE.openai.azure.com/openai/v1",
+    authStyle: "api-key",
+    keyEnv: "AZURE_OPENAI_API_KEY",
+    domain: "openai.azure.com",
+    suggestedModel: "gpt-4o",
+    contextWindow: 128000,
+    note: "端点填你的资源域名；鉴权用 api-key 头（域名规则自动切换）。部署名需与模型一致。",
+  },
+  {
+    id: "xai",
+    label: "xAI Grok",
+    category: "global",
+    protocol: "openai",
+    baseUrl: "https://api.x.ai/v1",
+    authStyle: "bearer",
+    keyEnv: "XAI_API_KEY",
+    domain: "api.x.ai",
+    suggestedModel: "grok-2-latest",
+    contextWindow: 131072,
+  },
+  {
+    id: "mistral",
+    label: "Mistral",
+    category: "global",
+    protocol: "openai",
+    baseUrl: "https://api.mistral.ai/v1",
+    authStyle: "bearer",
+    keyEnv: "MISTRAL_API_KEY",
+    domain: "api.mistral.ai",
+    suggestedModel: "mistral-large-latest",
+    contextWindow: 128000,
+  },
+  {
+    id: "groq",
+    label: "Groq",
+    category: "global",
+    protocol: "openai",
+    baseUrl: "https://api.groq.com/openai/v1",
+    authStyle: "bearer",
+    keyEnv: "GROQ_API_KEY",
+    domain: "api.groq.com",
+    suggestedModel: "llama-3.3-70b-versatile",
+    contextWindow: 128000,
+  },
+  {
+    id: "together",
+    label: "Together AI",
+    category: "global",
+    protocol: "openai",
+    baseUrl: "https://api.together.ai/v1",
+    authStyle: "bearer",
+    keyEnv: "TOGETHER_API_KEY",
+    domain: "api.together.ai",
+    contextWindow: 128000,
+  },
+  {
+    id: "fireworks",
+    label: "Fireworks AI",
+    category: "global",
+    protocol: "openai",
+    baseUrl: "https://api.fireworks.ai/inference/v1",
+    authStyle: "bearer",
+    keyEnv: "FIREWORKS_API_KEY",
+    domain: "api.fireworks.ai",
+    contextWindow: 128000,
+  },
+  {
+    id: "cerebras",
+    label: "Cerebras",
+    category: "global",
+    protocol: "openai",
+    baseUrl: "https://api.cerebras.ai/v1",
+    authStyle: "bearer",
+    keyEnv: "CEREBRAS_API_KEY",
+    domain: "api.cerebras.ai",
+    contextWindow: 128000,
+  },
+
+  /* ==================== 聚合与编程订阅网关（gateway） ==================== */
   {
     id: "openrouter",
     label: "OpenRouter（聚合网关）",
+    category: "gateway",
     protocol: "openai",
     baseUrl: "https://openrouter.ai/api/v1",
     authStyle: "bearer",
@@ -409,12 +624,12 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     domain: "openrouter.ai",
     suggestedModel: "anthropic/claude-sonnet-4",
     contextWindow: 200000,
-    featured: true,
     docsUrl: "https://openrouter.ai/docs",
   },
   {
     id: "opencode",
-    label: "OpenCode Zen",
+    label: "OpenCode Zen（按量）",
+    category: "gateway",
     protocol: "openai",
     baseUrl: "https://opencode.ai/inference/openai/v1",
     authStyle: "bearer",
@@ -431,6 +646,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     // 与 domain 字段无关（规则表独立于预设表）。
     id: "opencode-go",
     label: "OpenCode Go（订阅）",
+    category: "gateway",
     protocol: "openai",
     baseUrl: "https://opencode.ai/inference/go/openai/v1",
     authStyle: "bearer",
@@ -439,21 +655,12 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     contextWindow: 1000000,
     note: "Go 订阅专属网关（订阅内模型清单见 opencode.ai/console/go）；按量计费请用 OpenCode Zen 预设。",
   },
-  {
-    id: "siliconflow",
-    label: "硅基流动 SiliconFlow",
-    protocol: "openai",
-    baseUrl: "https://api.siliconflow.cn/v1",
-    authStyle: "bearer",
-    keyEnv: "SILICONFLOW_API_KEY",
-    domain: "api.siliconflow.cn",
-    suggestedModel: "deepseek-ai/DeepSeek-V3",
-    contextWindow: 128000,
-    featured: true,
-  },
+
+  /* ==================== 本地部署（local） ==================== */
   {
     id: "ollama",
     label: "Ollama（本地）",
+    category: "local",
     protocol: "openai",
     baseUrl: "http://localhost:11434/v1",
     authStyle: "none",
@@ -464,6 +671,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
   {
     id: "lmstudio",
     label: "LM Studio（本地）",
+    category: "local",
     protocol: "openai",
     baseUrl: "http://localhost:1234/v1",
     authStyle: "none",
@@ -471,146 +679,12 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     suggestedModel: "local-model",
     contextWindow: 32000,
   },
-  {
-    id: "azure-openai",
-    label: "Azure OpenAI",
-    protocol: "azure",
-    baseUrl: "https://YOUR-RESOURCE.openai.azure.com/openai/v1",
-    authStyle: "api-key",
-    keyEnv: "AZURE_OPENAI_API_KEY",
-    domain: "openai.azure.com",
-    suggestedModel: "gpt-4o",
-    contextWindow: 128000,
-    note: "端点填你的资源域名；鉴权用 api-key 头（域名规则自动切换）。部署名需与模型一致。",
-  },
-  {
-    id: "gemini",
-    label: "Google Gemini",
-    protocol: "gemini",
-    baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
-    authStyle: "bearer",
-    keyEnv: "GEMINI_API_KEY",
-    domain: "generativelanguage.googleapis.com",
-    suggestedModel: "gemini-2.0-flash",
-    contextWindow: 1000000,
-    note: "走 Gemini 的 OpenAI 兼容层（/v1beta/openai）。",
-  },
-  {
-    id: "groq",
-    label: "Groq",
-    protocol: "openai",
-    baseUrl: "https://api.groq.com/openai/v1",
-    authStyle: "bearer",
-    keyEnv: "GROQ_API_KEY",
-    domain: "api.groq.com",
-    suggestedModel: "llama-3.3-70b-versatile",
-    contextWindow: 128000,
-  },
-  {
-    id: "mistral",
-    label: "Mistral",
-    protocol: "openai",
-    baseUrl: "https://api.mistral.ai/v1",
-    authStyle: "bearer",
-    keyEnv: "MISTRAL_API_KEY",
-    domain: "api.mistral.ai",
-    suggestedModel: "mistral-large-latest",
-    contextWindow: 128000,
-  },
-  {
-    id: "xai",
-    label: "xAI Grok",
-    protocol: "openai",
-    baseUrl: "https://api.x.ai/v1",
-    authStyle: "bearer",
-    keyEnv: "XAI_API_KEY",
-    domain: "api.x.ai",
-    suggestedModel: "grok-2-latest",
-    contextWindow: 131072,
-  },
-  {
-    id: "moonshot-global",
-    label: "Moonshot AI（国际站）",
-    protocol: "openai",
-    baseUrl: "https://api.moonshot.ai/v1",
-    authStyle: "bearer",
-    keyEnv: "MOONSHOT_API_KEY",
-    domain: "api.moonshot.ai",
-    suggestedModel: "moonshot-v1-8k",
-    contextWindow: 128000,
-  },
-  {
-    id: "kimi-coding",
-    label: "Kimi For Coding（编程订阅）",
-    protocol: "openai",
-    baseUrl: "https://api.kimi.com/coding/v1",
-    authStyle: "bearer",
-    keyEnv: "KIMI_API_KEY",
-    domain: "api.kimi.com",
-    suggestedModel: "kimi-for-coding",
-    contextWindow: 262144,
-    featured: true,
-    note: "编程订阅专属网关，密钥请在 kimi.com/code 控制台获取（与开放平台 MOONSHOT_API_KEY 不通用）。",
-    docsUrl: "https://www.kimi.com/code/",
-  },
-  {
-    id: "kimi-coding-anthropic",
-    label: "Kimi For Coding（Anthropic 协议）",
-    protocol: "anthropic",
-    baseUrl: "https://api.kimi.com/coding",
-    authStyle: "x-api-key",
-    keyEnv: "KIMI_API_KEY",
-    suggestedModel: "kimi-for-coding",
-    contextWindow: 262144,
-    // 不写 domain：与 kimi-coding 同域，受「每域名至多一条预设」约束（同 opencode-go）；
-    // Anthropic 主机识别在 provider-defaults 中按 baseUrl 兜底。
-    note: "编程订阅的 Anthropic Messages 兼容端点（自动追加 /v1/messages），走 x-api-key 鉴权。",
-    docsUrl: "https://www.kimi.com/code/",
-  },
-  {
-    id: "together",
-    label: "Together AI",
-    protocol: "openai",
-    baseUrl: "https://api.together.ai/v1",
-    authStyle: "bearer",
-    keyEnv: "TOGETHER_API_KEY",
-    domain: "api.together.ai",
-    contextWindow: 128000,
-  },
-  {
-    id: "fireworks",
-    label: "Fireworks AI",
-    protocol: "openai",
-    baseUrl: "https://api.fireworks.ai/inference/v1",
-    authStyle: "bearer",
-    keyEnv: "FIREWORKS_API_KEY",
-    domain: "api.fireworks.ai",
-    contextWindow: 128000,
-  },
-  {
-    id: "cerebras",
-    label: "Cerebras",
-    protocol: "openai",
-    baseUrl: "https://api.cerebras.ai/v1",
-    authStyle: "bearer",
-    keyEnv: "CEREBRAS_API_KEY",
-    domain: "api.cerebras.ai",
-    contextWindow: 128000,
-  },
-  {
-    id: "bailian-intl",
-    label: "阿里云百炼（国际站）",
-    protocol: "openai",
-    baseUrl: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
-    authStyle: "bearer",
-    keyEnv: "DASHSCOPE_API_KEY",
-    domain: "dashscope-intl.aliyuncs.com",
-    suggestedModel: "qwen-plus",
-    contextWindow: 128000,
-  },
+
+  /* ==================== 自定义（custom） ==================== */
   {
     id: "custom",
     label: "自定义（OpenAI 兼容）",
+    category: "custom",
     protocol: "openai",
     baseUrl: "http://localhost:8000/v1",
     authStyle: "bearer",

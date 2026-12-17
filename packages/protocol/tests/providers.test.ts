@@ -7,6 +7,7 @@ import {
   PROVIDER_PRESETS,
   PROVIDER_PRESETS_IDS,
   PROVIDER_PRESET_BY_ID,
+  PROVIDER_CATEGORY_ORDER,
   providerPreset,
   type ProviderId,
 } from "../src/providers.js";
@@ -73,6 +74,29 @@ describe("PROVIDER_PRESETS", () => {
 
   it("至少覆盖 20 家（内置清单不能只有 5-6 家）", () => {
     expect(PROVIDER_PRESETS.length).toBeGreaterThanOrEqual(20);
+  });
+
+  it("category 合法且预设表按 PROVIDER_CATEGORY_ORDER 聚簇排序（同族变体相邻）", () => {
+    const valid = new Set<string>(PROVIDER_CATEGORY_ORDER);
+    const ranks = PROVIDER_PRESETS.map((p) => {
+      expect(valid.has(p.category), `非法 category: ${p.id}`).toBe(true);
+      return PROVIDER_CATEGORY_ORDER.indexOf(p.category);
+    });
+    expect(ranks).toEqual([...ranks].sort((a, b) => a - b));
+    // 同厂商家族（如 Kimi / Moonshot）在数组中连续聚簇，不被其他厂商打断
+    const familyOf = (id: string) =>
+      id.startsWith("moonshot") || id.startsWith("kimi-coding") ? "kimi" : id.split("-")[0];
+    const families = PROVIDER_PRESETS.map((p) => familyOf(p.id));
+    // 每个厂商家族只出现一段连续区间，不被其他厂商打断
+    const seen = new Set<string>();
+    let prev = "";
+    for (const f of families) {
+      if (f !== prev) {
+        expect(seen.has(f), `厂商家族 ${f} 被拆成了多段`).toBe(false);
+        seen.add(f);
+        prev = f;
+      }
+    }
   });
 
   it("OpenCode Go 订阅网关与 Zen 按量网关分开（同一 key 走错网关会 402/模型不在订阅）", () => {

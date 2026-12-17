@@ -37,7 +37,7 @@ import { VaSelect } from "@vuagent/ui";
 import type { ModelProfileItem, ProviderItem } from "../../types";
 import type { DetectedModelInfo } from "../../api/client";
 import { capabilityBadges } from "../../utils/capability-badges";
-import { PROVIDER_OPTIONS } from "../../types";
+import { PROVIDER_PRESETS, localizedProviderOptions } from "../../types";
 
 const props = defineProps<{
   providers: ProviderItem[];
@@ -87,6 +87,11 @@ const emit = defineEmits<{  (e: "close"): void;
 }>();
 
 const { t } = useConsoleCopy();
+
+/** 供应商下拉：按分组 + 厂商家族聚簇，跟随界面语言切换组标题 */
+const providerOptions = computed(() => localizedProviderOptions(t));
+/** 当前选中供应商预设的特殊说明（如订阅 Key 与按量 Key 不通用、防额外扣费） */
+const currentProviderNote = computed(() => PROVIDER_PRESETS[props.providerForm.provider]?.note);
 
 /* ---- 模型标识选择（方案：自动拉取 + VaSelect 列表 + 手动输入兜底） ---- */
 /** 拉取失败或候选为空时自动切手动输入（端点不支持 /models 列表的兜底），也可手动切换 */
@@ -217,7 +222,7 @@ const editingModelId = computed(() => props.modelDraft?.id || "");
             <label class="va-console__label">{{ t('console.modelProfiles.kind') }}</label>
             <VaSelect
               :model-value="providerForm.provider"
-              :options="PROVIDER_OPTIONS"
+              :options="providerOptions"
               :label="t('console.modelProfiles.providerKindLabel')"
               @update:model-value="(v: unknown) => emit('provider-kind-change', Array.isArray(v) ? String(v[0] ?? '') : String(v))"
             />
@@ -260,6 +265,9 @@ const editingModelId = computed(() => props.modelDraft?.id || "");
             {{ isCreatingProvider ? t('console.modelProfiles.createProvider') : t('console.modelProfiles.saveProvider') }}
           </button>
         </div>
+        <p v-if="currentProviderNote" class="va-console__modal-sub" style="margin-top: 6px">
+          {{ currentProviderNote }}
+        </p>
 
         <!-- ---------- 该供应商下的模型 ---------- -->
         <div class="va-model-section">

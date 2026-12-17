@@ -7,7 +7,12 @@
  * console 以别名桥接保持全部既有 import 路径不变（字段零漂移由随迁测试钉住）。
  * 产品态静态配置（模型兜底列表/权限档/供应商预设）留本文件。
  */
-import { PROVIDER_PRESETS as PROVIDER_PRESETS_FROM_PROTOCOL, type ModelCapabilities } from "@vuagent/protocol";
+import {
+  PROVIDER_PRESETS as PROVIDER_PRESETS_FROM_PROTOCOL,
+  type ModelCapabilities,
+  type ProviderCategory,
+  type ProviderProtocol,
+} from "@vuagent/protocol";
 import { defaultConsoleCopy, type VaCopyFn } from "./locale";
 import type {
   WorkspaceItem,
@@ -103,6 +108,16 @@ export interface ProviderPreset {
   model: string;
   baseUrl: string;
   contextWindow: number;
+  category: ProviderCategory;
+  note?: string;
+  docsUrl?: string;
+}
+
+export interface ProviderOption {
+  value: string;
+  label: string;
+  group?: string;
+  description?: string;
 }
 
 /**
@@ -112,7 +127,7 @@ export interface ProviderPreset {
  * 三处漂移的后果是「下拉里没有某家供应商」或「选了它预填到错的端点」。
  * 现在新增供应商只改 protocol/providers.ts 一处，这里自动跟上。
  */
-/** 新建模型配置时按 provider 预填（featured 优先，其余按预设表顺序） */
+/** 新建模型配置时按 provider 预填（按协议表家族聚簇顺序） */
 export const PROVIDER_PRESETS: Record<string, ProviderPreset> = Object.fromEntries(
   PROVIDER_PRESETS_FROM_PROTOCOL.map((p) => [
     p.id,
@@ -121,18 +136,46 @@ export const PROVIDER_PRESETS: Record<string, ProviderPreset> = Object.fromEntri
       model: p.suggestedModel ?? "custom-model",
       baseUrl: p.baseUrl,
       contextWindow: p.contextWindow ?? 32000,
+      category: p.category,
+      ...(p.note ? { note: p.note } : {}),
+      ...(p.docsUrl ? { docsUrl: p.docsUrl } : {}),
     },
   ]),
 );
 
+/** 供应商分组 → i18n 文案键（分组顺序与 protocol 的 PROVIDER_CATEGORY_ORDER 一致） */
+export const PROVIDER_CATEGORY_LABEL_KEYS: Record<ProviderCategory, string> = {
+  domestic: "console.modelProfiles.categoryDomestic",
+  global: "console.modelProfiles.categoryGlobal",
+  gateway: "console.modelProfiles.categoryGateway",
+  local: "console.modelProfiles.categoryLocal",
+  custom: "console.modelProfiles.categoryCustom",
+};
+
+const PROTOCOL_TAGS: Record<ProviderProtocol, string> = {
+  openai: "OpenAI",
+  anthropic: "Anthropic",
+  azure: "Azure",
+  gemini: "Gemini",
+  native: "Native",
+};
+
 /**
- * 供应商下拉选项（value 必须都是 PROVIDER_PRESETS 的键）。featured 排前面，
- * 其余按预设表顺序追加——同一张表，不会再出现「清单里有、预填里没有」。
+ * 供应商下拉选项（value 必须都是 PROVIDER_PRESETS 的键）：
+ * 按 protocol 预设表的 category + 厂商家族顺序渲染 VaSelect 分组标题，
+ * 辅助描述展示「预填模型 · 协议」，一眼区分同家族的按量 / 订阅 / Anthropic 变体。
  */
-export const PROVIDER_OPTIONS: Array<{ value: string; label: string }> = [
-  ...PROVIDER_PRESETS_FROM_PROTOCOL.filter((p) => p.featured),
-  ...PROVIDER_PRESETS_FROM_PROTOCOL.filter((p) => !p.featured),
-].map((p) => ({ value: p.id, label: p.label }));
+export function localizedProviderOptions(t: VaCopyFn = defaultConsoleCopy): ProviderOption[] {
+  return PROVIDER_PRESETS_FROM_PROTOCOL.map((p) => ({
+    value: p.id,
+    label: p.label,
+    group: t(PROVIDER_CATEGORY_LABEL_KEYS[p.category]),
+    description: `${p.suggestedModel ?? "custom-model"} · ${PROTOCOL_TAGS[p.protocol]}`,
+  }));
+}
+
+/** 兼容导出：默认中文静态选项 */
+export const PROVIDER_OPTIONS: ProviderOption[] = localizedProviderOptions();
 
 export const DEFAULT_MODEL_FORM: ModelProfileItem = {
   id: "",
