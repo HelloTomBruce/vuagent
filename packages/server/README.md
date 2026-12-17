@@ -89,6 +89,7 @@ pnpm --filter @vuagent/server verify:redis redis://127.0.0.1:6379  # Redis 形�
 - 手动压缩注入摘要占位消息，被折叠轮次彻底退出上下文；历史重建按逐轮 checkpoint 快照回放**本提问之后**的消息，避免逐轮全量重放导致内容成倍重复；
 - 单条工具结果超长截断分两层：**喂回时即时剪枝**（超 `execution.maxToolResultChars` 按 head+tail 剪枝进上下文，`TOOL_RESULT_PRUNED` info 事件可 grep）与压缩期历史截断互补；`usage` 事件按「系统提示 / 历史 / 工具」三段下发水位估算，前端上下文仪表直接消费。
 - **提示词按需注入**：UI 交互说明块按本轮可见交互级别裁剪（`hasL1/hasL2/hasL3`——仅 L0 展示工具可见时整块省略；L2 才注入 secret 占位句、L3 才注入协作增量句；`hasL1` 覆盖 ui_approval_card 与任意 requiresApproval 工具，口径与挂起仲裁同源）。延迟工具目录（deferred tools block）摘要优先取工具的 `catalogSummary`（一句话触发条件），未声明时回退 description 首行、截断 120 字符——`UIComponentDefinition` 与 `HarnessTool` 均支持该可选字段。
+- **静态/动态拆分与工具引导（对齐 DSH）**：内置提示词块由轻量 `PromptSectionRegistry`（`systemPromptRegistry`）按显式 order 组装；当前时间、本轮权限模式与 Bash 沙箱策略作为独立的第二条 `system` 消息快照注入（`prompt.includeRuntimeContext`，默认开，置 `false` 回退旧内联形态），保持静态 `system` 前缀跨轮字节稳定以命中 Prompt Cache，历史回放自动跳过旧快照。按本轮可见工具投影注入「文件读写与检索优先用 `fs_read`/`fs_edit`/`glob`/`grep` 而非 shell 命令」的强指引（跨工具引用双向门控）；`bash_run` 沙箱拒绝（`sandboxRefused: true`）附带模型可执行的行动指引，文件工具越界报错亦明确禁止换用 shell 绕过边界。
 
 ### 上下文审视：把「窗口里装了什么」做成只读事实出口
 
@@ -109,7 +110,7 @@ pnpm --filter @vuagent/server verify:redis redis://127.0.0.1:6379  # Redis 形�
 - 工具定义的逐项合计与总量差**一个列表头**（8 token，属于 `tools` 数组而非任何工具）：由 `estimateToolDefinitionTokens`（单工具边际成本）与 `estimateToolDefinitionsTokens`（列表头 + Σ 单项）同一份实现保证自洽。
 
 **共享事实源**（避免「模型看到的」与「用户看到的」分叉，都是同层模块、不新增层）：
-`system-prompt.ts` 的 `buildSystemPromptBlocks`（唯一组装路径，`buildSystemPrompt` 只做滤空 join）、
+`system-prompt.ts` 的 `systemPromptRegistry` / `buildSystemPromptBlocks`（唯一组装路径，`buildSystemPrompt` 只做滤空 join），
 `context-blocks.ts` 的 `listTurnBlocks`（与模型 `context_status` 同一份块划分）、
 `tool-exposure.ts`（finish_task/context.*/只读隐藏 + 延迟加载决策，与 agent-loop 同源）、
 `context-policy.ts`（终结协议/自管模式/预算比例及钳制，预算条不靠手抄同源）、
@@ -121,6 +122,7 @@ pnpm --filter @vuagent/server verify:redis redis://127.0.0.1:6379  # Redis 形�
 
 - **技能（Skill，知识按需注入）**：`SKILL.md` 打包的操作知识，分层发现——project（`<工作区>/.vuagent/skills` > 生态通用的 `.agents/skills`）> user（`~/.vuagent/skills` > `~/.agents/skills`，`VUAGENT_USER_SKILLS_DIR` 显式设置 = 唯一根）> bundled；同名前者胜、按名排序，目录快照按 mtime 签名缓存（命中零文件读取）。系统提示词只注入 name+description 摘要目录（空不注入），正文经 `skill` 工具按名加载；提示词以 `/name` 开头时服务端直接注入正文（确定性生效，不依赖模型主动调工具）。双层禁用并存：文件级 `disable-model-invocation`（遮蔽更低层同名）+ 设置页运行时开关（`skill_configs` 持久化，`GET/PATCH /api/skills`，拨动下一轮生效），任一生效即从目录剔除、斜杠通道同样拒绝。
 - **外部知识源（Reference，声明式）**：配置中心 `references` 命名空间声明 `{"alias","path","description"}`（env 锁 `VUAGENT_REFERENCES`，上限 32 条），description 进系统提示词引导「何时检索」；检索复用已有 glob/grep/fs_read——零新工具、零向量；path 指向工作区外不额外授权，损坏声明/缺失目录降级跳过不阻断。
+- **项目指令文件（AGENTS.md / CLAUDE.md，自动发现）**：`workspace-instructions.ts` 自动加载全局数据目录（`~/.vuagent/AGENTS.md`）及按 `.git` 定位项目根后自根向工作区逐层收集的 `AGENTS.md` / `CLAUDE.md`（同目录 `AGENTS.md` 优先，`*.local.md` 覆盖层追加在后）。带 realpath 边界校验（防克隆仓库软链读取宿主密钥）与文件句柄限量读取（默认总预算 32KB，超限截断并标注省略文件）；`prompt.includeInstructionFiles` / `prompt.instructionFilesMaxBytes` 控制开关与预算，非 git 工作区以自身根目录为界。
 - **设计边界**：确定性检索 + 按需注入是 harness 本体能力；重向量检索（embedding/BM25/Rerank）留给宿主经 MCP 外接（对齐 DSH/OpenCode 的分层），该方向的分层判断见 harness 上下文/工具面设计注记。
 
 ### 模型配置：供应商 1:N 模型分层
@@ -130,7 +132,7 @@ pnpm --filter @vuagent/server verify:redis redis://127.0.0.1:6379  # Redis 形�
 - **级联解析**：`resolveEffectiveSettings` 经 `hydrateProfile` 把供应商的端点 / 凭证 / 默认参数合并进模型（供应商字段优先、参数模型级覆盖），下游 ReAct 循环拿到的仍是自洽的扁平配置，无需感知分层；
 - **存量迁移**：旧单层配置按（provider 类型 + baseUrl + apiKey）三元组惰性归组（幂等 + 进程内锁），自动收敛成「1 个供应商 + N 个模型」，迁移保留模型上的原值以便回滚；
 - **模型发现与能力探测**：`GET /api/settings/providers/:id/models/discover` 由服务端代发 `{baseUrl}/models`（端点取自已存配置，凭证明文不出服务端），把 OpenAI / Kimi / OpenRouter / models.dev / Ollama 五种方言统一归一化为 `ModelCapabilities`（上下文窗口 / 输入模态 / 推理档位 / 支持参数）——**保守探测**，取不到就留空，绝不按模型名猜能力；
-- **默认端点映射**：`core/provider-defaults.ts` 是 provider 类型 → 官方 baseUrl 的唯一事实源（agent-loop 与 discover 共用），未显式配置端点时按类型路由到正确的官方端点；
+- **供应商预设与协议路由**：内置 43 条预设的事实源在 `@vuagent/protocol` 的 `PROVIDER_PRESETS`（`packages/protocol/src/providers.ts`），`core/provider-defaults.ts` 只做 id → 预设解析；覆盖 OpenAI 兼容与 Anthropic 原生双驱动，按量计费与编程订阅专属网关（Kimi For Coding、GLM Coding Plan、千问 Coding/Token Plan、豆包 Ark Coding Plan）及国内外双站（MiniMax `.com`/`.io`、Moonshot `.cn`/`.ai`）拆分为独立预设——订阅 Key 与按量 Key 不通用。鉴权头按协议族判定（`anthropic` → `x-api-key`，其余 → `Bearer`；Azure 按域名规则切 `api-key`），同一主机双协议（如 `api.kimi.com`）不会发错头；`AnthropicDriver` 自动归一 baseUrl 尾部 `/v1`，避免拼出 `/v1/v1/messages`；
 - **默认档案播种**：全新数据库首次读取时播种 4 条演示档案（一次性，`settings_meta` 打标记）；用户删空配置后不会复活。
 
 ### 能力驱动运行时：声明 → 真实请求行为

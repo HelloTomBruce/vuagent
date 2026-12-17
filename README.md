@@ -51,7 +51,7 @@ AI agent 产品缺的不是又一个聊天壳，而是完整的**运行时操作
 | 包 | 层 | 一句话 |
 |---|---|---|
 | [@vuagent/protocol](./packages/protocol/README.md) | 契约层 | TypeBox Schema 单一事实来源：18 事件流、11 个 ui_* 工具 Schema（含 ui_form 表单）、交互契约（回传信封 submit/cancel/patch + 组件交互分级声明 L0–L3）、组件四态生命周期；schema 单向推导类型，杜绝双事实来源漂移 |
-| [@vuagent/server](./packages/server/README.md) | 执行层 | 自研 Agent Harness：执行与 HTTP 连接解耦（断线重连/多端订阅）、权限交集 + deny-wins 审批、危险命令硬底线（任何模式强制人工确认）与命令沙箱（opt-in，macOS 系统沙箱 / Windows 账户沙箱，含出口白名单）、token 口径上下文压缩、诚实崩溃恢复、供应商 1:N 模型分层 |
+| [@vuagent/server](./packages/server/README.md) | 执行层 | 自研 Agent Harness：执行与 HTTP 连接解耦（断线重连/多端订阅）、权限交集 + deny-wins 审批、危险命令硬底线（任何模式强制人工确认）与命令沙箱（opt-in，macOS 系统沙箱 / Windows 账户沙箱，含出口白名单）、静态/动态拆分的提示词组装（自动加载 AGENTS.md）与 token 口径上下文压缩、诚实崩溃恢复、供应商 1:N 模型分层 |
 | [@vuagent/ui](./packages/ui/README.md) | 界面层 | 90 个组件 + Agent Runtime 子系统（流式状态机 / 渲染分发器 / 交互信封回传），npm 整包与 shadcn-vue 单文件拷贝双通道分发 |
 
 > 仓库内另有 **private 验证期子包**（不发布 npm）：`packages/stream-domain`（数据域层——流归约/Harness API 客户端/多会话 hooks）与 `packages/workbench-ui`（console 级组合组件）。console 产品包反向消费它们；公开化随外部宿主需求启动，设计见文档站「能力下沉子包」页。
@@ -63,7 +63,7 @@ AI agent 产品缺的不是又一个聊天壳，而是完整的**运行时操作
 1. **组件展示壳**（`pnpm dev`，端口 6995）：按分类展示全部 90 组件 + 17 hooks 的可交互 demo（`/` 总览 · `/c/<分类>` 分类页 · `/hooks`），完整性由 `pnpm showcase:check` 门禁守住；
 2. **三包集成参考宿主**：以 ui 组件 + protocol 契约构建，运行时经 HTTP/SSE 与 server 进程通信（本地 `pnpm console` 同时拉起两进程）——「界面与执行解耦」架构的活示例。
 
-参考宿主内置的模型设置面板演示**供应商 1:N 模型分层**：端点与凭证在供应商层配置一次，其下挂载任意多模型；`/models/discover` 从供应商端点拉取模型列表并自动探测能力元数据（上下文窗口 / 输入模态 / 推理档位）。能力声明同时驱动运行时行为（保守策略，未声明不发）：推理档位选择器 → `reasoning_effort` / thinking budget、图片附件 → 多模态 content parts、输出上限 → `max_tokens`，推理与缓存 token 分档计价。
+参考宿主内置的模型设置面板演示**供应商 1:N 模型分层**：端点与凭证在供应商层配置一次，其下挂载任意多模型；内置 43 条供应商预设（覆盖 OpenAI 兼容与 Anthropic 原生协议，区分按量网关与 Kimi For Coding / GLM Coding Plan / 千问 Coding Plan 等编程订阅专属网关及国内外双站），同域双协议按协议自动选择鉴权头；`/models/discover` 从供应商端点拉取模型列表并自动探测能力元数据（上下文窗口 / 输入模态 / 推理档位）。能力声明同时驱动运行时行为（保守策略，未声明不发）：推理档位选择器 → `reasoning_effort` / thinking budget、图片附件 → 多模态 content parts、输出上限 → `max_tokens`，推理与缓存 token 分档计价。
 
 ## 组件速览
 

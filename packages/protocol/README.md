@@ -37,11 +37,17 @@ Agent 产品的前后端一致性问题是系统性风险：模型流式输出�
 ├── system-tools   系统工具域：fs / bash / glob / grep / web_fetch + finish_task 显式终态声明，共 8 个入参 Schema
 │                  谁在用：server（ToolRegistry 执行前校验闸门）
 │
+├── providers      供应商与模型契约域：PROVIDER_PRESETS（43 条内置供应商预设：id / label / protocol / baseUrl / authStyle / keyEnv）
+│                  + ProviderId 字面量联合 + ModelCapabilities 能力元数据
+│                  谁在用：server（默认端点与协议路由）+ console（供应商下拉与新建模型预填）
+│
 └── lifecycle      组件生命周期域：四态生命周期 + MessageBlock 混排块
                    谁在用：@vuagent/ui runtime（经 vendored 副本分发）
 ```
 
 **ui 工具与系统工具刻意分表**：`VuagentToolName` 只收 ui_* 工具名——它是「UI 组件名」的联合类型，被渲染分发器消费。若系统工具名混入同一命名空间，「工具名 = 组件名」的语义就被污染了（fs_write 并不渲染任何卡片）。全量工具聚合另立 `AllToolSchemas` / `VuagentAllToolName`。
+
+**供应商预设全仓一张表（providers）**：`PROVIDER_PRESETS` 是供应商端点、协议族（`openai` / `anthropic` / `azure` / `gemini` / `native`）与鉴权形态的唯一事实源——新增供应商只改这一处，server 的默认端点/驱动路由与 console 的下拉选项/预填自动跟上；`PROVIDER_PRESET_IDS` 字面量元组与预设表互为编译期/单测约束。
 
 ### Schema 即唯一事实来源
 
