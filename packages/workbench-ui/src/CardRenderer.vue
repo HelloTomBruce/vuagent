@@ -14,17 +14,18 @@ import { useWbCopy } from "./locale";
 import type { VaCopyFn } from "@vuagent/ui";
 import {
   VaApprovalCard,
-  VaCodeDiff,
-  VaFileTree,
   VaForm,
-  VaMetricChart,
-  VaTerminalLog,
   VaToolCallCard,
-  VaTrajectory,
   vaToaster,
 } from "@vuagent/ui";
 import type { ActionCard, InteractionSettings } from "@vuagent/stream-domain";
-import { getAgentComponent, setFormFieldErrors, clearFormFieldErrors, toFieldErrorRecord } from "@vuagent/ui";
+import {
+  getAgentComponent,
+  setFormFieldErrors,
+  clearFormFieldErrors,
+  toFieldErrorRecord,
+  setupDefaultAgentRegistry,
+} from "@vuagent/ui";
 import { toolCardDefaultOpen } from "@vuagent/stream-domain";
 import { DEFAULT_WB_INTERACTION_SETTINGS } from "./useProcessCollapse";
 
@@ -63,6 +64,9 @@ defineEmits<{
 const wbT = useWbCopy().t;
 const t: VaCopyFn = (key, params) => (props.copy ?? wbT)(key, params);
 
+// 确保内置动态 UI 卡（ui_terminal_log / ui_code_diff 等）已注册；幂等、无 import 副作用
+setupDefaultAgentRegistry();
+
 // toolcall 卡片状态映射：streaming/executing 统一为 VaToolCallCard 的 running
 const callStatus = computed(() => {
   const s = props.card.data?.status as string | undefined;
@@ -78,6 +82,28 @@ const callSummary = computed(() => {
 });
 
 const settings = computed(() => props.settings ?? DEFAULT_WB_INTERACTION_SETTINGS);
+
+/**
+ * 旧版引擎派生卡 → 内置 ui_* 组件的只读兼容映射（模块级常量：无每实例重建开销）。
+ * terminal/diff/metric 卡在此转调 ui_terminal_log/ui_code_diff/ui_metric_chart，
+ * 与新格式 "ui" 卡同走 AgentUIRegistry——宿主覆盖内置组件时新旧一并生效。
+ */
+const LEGACY_UI_CARD_MAP: Record<string, { component: string; toProps: (d: Record<string, any>) => Record<string, any> }> = {
+  terminal: { component: "ui_terminal_log", toProps: (d) => ({ title: d.title, lines: d.lines }) },
+  diff: {
+    component: "ui_code_diff",
+    toProps: (d) => ({ fileName: d.file, oldText: d.oldCode, newText: d.newCode, layout: d.view || "unified" }),
+  },
+  metric: { component: "ui_metric_chart", toProps: (d) => ({ title: d.title, series: d.series }) },
+  tree: {
+    component: "ui_file_tree",
+    toProps: (d) => ({ title: d.title, tree: d.tree, defaultExpandDepth: d.defaultExpandDepth }),
+  },
+  trajectory: {
+    component: "ui_trajectory",
+    toProps: (d) => ({ events: d.events, ledgerMaxHeight: d.ledgerMaxHeight }),
+  },
+};
 
 /**
  * 工具卡初始展开（TASK-016）：开关开时 streaming/executing 展开、done 收起；
@@ -110,14 +136,23 @@ const uiComponent = computed(() => String(props.card.data?.component || ""));
 
 /* ---- Phase 2.2：纯展示 "ui" 卡统一委托 AgentUIRegistry ----
  * 内置组件由 setupDefaultAgentRegistry() 注册，业务自定义组件经
- * registerCardComponent() 桥接进同一注册表（允许同名覆盖内置）——
- * Console 不再维护 UI_RENDERABLE 集合与 8 个手写组件分支。
- * 只读历史卡以 status="done" 渲染（交互通道闭锁，见渲染层守卫）。 */
-const uiEntry = computed(() => getAgentComponent(uiComponent.value));
+ * registerCardComponent() 桥接进同一注册表（允许同名覆盖内置）。
+ * 旧版引擎派生卡经模块级 LEGACY_UI_CARD_MAP 只读兼容映射，同样走注册表。 */
+const resolvedUiCard = computed<{ component: string; props: Record<string, any> } | undefined>(() => {
+  const legacy = LEGACY_UI_CARD_MAP[props.card.type];
+  if (legacy) return { component: legacy.component, props: legacy.toProps(props.card.data || {}) };
+  if (props.card.type === "ui") return { component: uiComponent.value, props: uiProps.value };
+  return undefined;
+});
+
+const uiEntry = computed(() =>
+  resolvedUiCard.value ? getAgentComponent(resolvedUiCard.value.component) : undefined
+);
 const uiAdaptedProps = computed<Record<string, any> | undefined>(() => {
   const entry = uiEntry.value;
-  if (!entry?.propAdapter) return undefined;
-  return entry.propAdapter(uiProps.value, {
+  const target = resolvedUiCard.value;
+  if (!entry?.propAdapter || !target) return undefined;
+  return entry.propAdapter(target.props, {
     status: "done",
     toolCallId: String(props.card.data?.actionId || props.card.id),
   });
@@ -251,8 +286,8 @@ const interactiveProps = computed<Record<string, any> | undefined>(() => {
 
 <template>
   <div class="va-console__card-item">
-    <!-- ui_* 契约持久化卡：统一经 AgentUIRegistry 委托（内置 + 业务自定义同一条查找路径） -->
-    <template v-if="card.type === 'ui'">
+    <!-- ui_* 契约持久化卡与旧版派生卡（只读映射）：统一经 AgentUIRegistry 委托（内置 + 业务自定义同一条查找路径） -->
+    <template v-if="resolvedUiCard">
       <component
         v-if="uiEntry && uiAdaptedProps"
         :is="uiEntry.component"
@@ -264,8 +299,8 @@ const interactiveProps = computed<Record<string, any> | undefined>(() => {
         class="va-custom-card-fallback"
         style="padding: 10px 14px; border: 1px dashed var(--va-color-border, #cbd5e1); border-radius: 8px; font-size: 13px; margin: 4px 0;"
       >
-        <div style="font-weight: 600; margin-bottom: 4px; color: var(--va-color-text-subtle, #64748b);">{{ t('wb.cardRenderer.unknownComponent', { name: uiComponent }) }}</div>
-        <pre style="margin: 0; font-size: 11px; overflow-x: auto; max-height: 160px; background: var(--va-color-bg-subtle, #f8fafc); padding: 8px; border-radius: 4px;">{{ JSON.stringify(uiProps, null, 2) }}</pre>
+        <div style="font-weight: 600; margin-bottom: 4px; color: var(--va-color-text-subtle, #64748b);">{{ t('wb.cardRenderer.unknownComponent', { name: resolvedUiCard.component }) }}</div>
+        <pre style="margin: 0; font-size: 11px; overflow-x: auto; max-height: 160px; background: var(--va-color-bg-subtle, #f8fafc); padding: 8px; border-radius: 4px;">{{ JSON.stringify(resolvedUiCard.props, null, 2) }}</pre>
       </div>
     </template>
 
@@ -320,42 +355,5 @@ const interactiveProps = computed<Record<string, any> | undefined>(() => {
       </template>
     </component>
 
-    <!-- 代码变更 Diff 卡片 (VaCodeDiff) -->
-    <VaCodeDiff
-      v-else-if="card.type === 'diff'"
-      :file-name="card.data.file"
-      :old-text="card.data.oldCode"
-      :new-text="card.data.newCode"
-      :layout="card.data.view || 'unified'"
-    />
-
-    <!-- 终端命令日志 (VaTerminalLog) -->
-    <VaTerminalLog
-      v-else-if="card.type === 'terminal'"
-      :title="card.data.title"
-      :lines="card.data.lines"
-    />
-
-    <!-- 性能监控指标 (VaMetricChart) -->
-    <VaMetricChart
-      v-else-if="card.type === 'metric'"
-      :title="card.data.title"
-      :series="card.data.series"
-    />
-
-    <!-- 工作区文件树 (VaFileTree) -->
-    <VaFileTree
-      v-else-if="card.type === 'tree'"
-      :title="card.data.title"
-      :tree="card.data.tree"
-      :default-expand-depth="card.data.defaultExpandDepth"
-    />
-
-    <!-- 执行轨迹时间线 (VaTrajectory) -->
-    <VaTrajectory
-      v-else-if="card.type === 'trajectory'"
-      :events="card.data.events"
-      :ledger-max-height="card.data.ledgerMaxHeight"
-    />
   </div>
 </template>

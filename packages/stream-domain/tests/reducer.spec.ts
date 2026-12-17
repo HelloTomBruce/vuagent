@@ -247,7 +247,7 @@ describe("applyStreamEvent", () => {
     expect(turn.cards![2].data.series[0]).toEqual({ label: "10:00", value: 3 });
   });
 
-  it("tool_call_result 仅 bash_run 走终端卡片直渲", () => {
+  it("tool_call_result：普通工具无投影卡；bash_run 经共享投影器产出 ui_terminal_log", () => {
     const turn = makeTurn();
     const { sink } = makeSink();
     applyStreamEvent(
@@ -259,50 +259,101 @@ describe("applyStreamEvent", () => {
     expect(turn.cards).toHaveLength(0);
     applyStreamEvent(
       turn,
-      { type: "tool_call_result", toolName: "bash_run", toolCallId: "c2", status: "done", data: "ok" },
+      { type: "tool_call_result", toolName: "bash_run", toolCallId: "c2", status: "done", data: { stdout: "ok", stderr: "", exitCode: 0 } },
       { isActiveSession: true },
       sink
     );
     expect(turn.cards).toHaveLength(1);
-    expect(turn.cards![0].type).toBe("terminal");
+    expect(turn.cards![0]).toMatchObject({ type: "ui", id: "ui-c2", data: { component: "ui_terminal_log" } });
+    expect(turn.cards![0].data.props).toMatchObject({ stdout: "ok", status: "done", enforcement: "direct" });
   });
 
-  it("bash_run 终端卡状态行标注执行环境级别（M5 审计面可见化）", () => {
-    // 模拟 console 装配的取词器（键表直查 + {param} 插值）
-    const dict: Record<string, string> = {
-      "console.reducer.terminalStatusLabel": "$ [状态: {status} · 执行环境: {enforcement}]",
-      "console.reducer.enforcement.direct": "direct（无沙箱）",
-      "console.reducer.enforcement.seatbelt": "macOS 系统沙箱",
-      "console.reducer.enforcement.windows-account": "Windows 账户沙箱",
-    };
-    const t: (key: string, params?: Record<string, string | number>) => string = (key, params) => {
-      let out = dict[key] ?? key;
-      for (const [k, v] of Object.entries(params ?? {})) out = out.replaceAll(`{${k}}`, String(v));
-      return out;
-    };
+  it("bash_run 投影载荷透传执行环境级别，失败时保留调用链卡", () => {
     const turn = makeTurn();
     const { sink } = makeSink();
-
-    // 事件携带 enforcement → 状态行如实标注
     applyStreamEvent(
       turn,
-      { type: "tool_call_result", toolName: "bash_run", toolCallId: "c1", status: "done", data: "ok", enforcement: "seatbelt" },
+      { type: "tool_call_start", messageId: "m", toolCallId: "c1", toolName: "bash_run" },
       { isActiveSession: true },
-      sink,
-      t
+      sink
     );
-    // 旧 server 无 enforcement 字段 → 协议口径回退 direct 呈现
     applyStreamEvent(
       turn,
-      { type: "tool_call_result", toolName: "bash_run", toolCallId: "c2", status: "done", data: "ok" },
+      { type: "tool_call_result", toolName: "bash_run", toolCallId: "c1", status: "done", data: { stdout: "ok", stderr: "", exitCode: 0 }, enforcement: "seatbelt" },
       { isActiveSession: true },
-      sink,
-      t
+      sink
+    );
+    expect(turn.cards!.find((c) => c.id === "call-c1")).toBeUndefined();
+    expect(turn.cards!.find((c) => c.id === "ui-c1")?.data.props).toMatchObject({ status: "done", enforcement: "seatbelt" });
+
+    // 失败命令：保留 call 调用链卡 + ui_terminal_log 错误卡
+    applyStreamEvent(
+      turn,
+      { type: "tool_call_start", messageId: "m", toolCallId: "c2", toolName: "bash_run" },
+      { isActiveSession: true },
+      sink
+    );
+    applyStreamEvent(
+      turn,
+      { type: "tool_call_result", toolName: "bash_run", toolCallId: "c2", status: "done", data: { stdout: "", stderr: "boom", exitCode: 1 } },
+      { isActiveSession: true },
+      sink
+    );
+    expect(turn.cards!.some((c) => c.id === "call-c2")).toBe(true);
+    expect(turn.cards!.find((c) => c.id === "ui-c2")?.data.props.status).toBe("error");
+  });
+
+  it("引擎投影卡不受 HITL 挂起回声抑制：审批卡在场时 bash_run 输出仍落卡（评审 Required 回归）", () => {
+    const turn = makeTurn();
+    const { sink } = makeSink();
+    // bash_run 必过审批：挂起先落审批卡（actionId = toolCallId）
+    applyStreamEvent(
+      turn,
+      { type: "suspended", actionId: "c1", toolName: "bash_run", args: { command: "echo hi" }, timeoutMs: 60000 },
+      { isActiveSession: true },
+      sink
+    );
+    // 用户批准后恢复，工具真实执行并返回结果
+    applyStreamEvent(
+      turn,
+      { type: "resumed", actionId: "c1", payload: { approved: true } },
+      { isActiveSession: true },
+      sink
+    );
+    applyStreamEvent(
+      turn,
+      { type: "tool_call_start", messageId: "m", toolCallId: "c1", toolName: "bash_run" },
+      { isActiveSession: true },
+      sink
+    );
+    applyStreamEvent(
+      turn,
+      { type: "tool_call_result", toolName: "bash_run", toolCallId: "c1", status: "done", data: { stdout: "approved output", stderr: "", exitCode: 0 } },
+      { isActiveSession: true },
+      sink
     );
 
-    const lines = turn.cards!.map((c) => (c.data as { lines: Array<{ text: string }> }).lines[0].text);
-    expect(lines[0]).toContain("状态: done · 执行环境: macOS 系统沙箱");
-    expect(lines[1]).toContain("状态: done · 执行环境: direct（无沙箱）");
+    // 审批卡在场也不能吞掉命令输出卡（否则刷新前看不到任何执行结果）
+    expect(turn.cards!.find((c) => c.id === "ui-c1")).toBeDefined();
+    expect(turn.cards!.find((c) => c.id === "ui-c1")?.data.component).toBe("ui_terminal_log");
+  });
+
+  it("HITL 驳回信封（approved:false）不投影终端卡（评审 Required 回归）", () => {
+    const turn = makeTurn();
+    const { sink } = makeSink();
+    applyStreamEvent(
+      turn,
+      { type: "tool_call_start", messageId: "m", toolCallId: "c1", toolName: "bash_run" },
+      { isActiveSession: true },
+      sink
+    );
+    applyStreamEvent(
+      turn,
+      { type: "tool_call_result", toolName: "bash_run", toolCallId: "c1", status: "done", data: { approved: false, reason: "timeout" } },
+      { isActiveSession: true },
+      sink
+    );
+    expect(turn.cards!.some((c) => c.type === "ui" && c.data?.component === "ui_terminal_log")).toBe(false);
   });
 });
 
@@ -370,9 +421,9 @@ describe("工具调用链生命周期（TASK-004 渐进渲染）", () => {
       { isActiveSession: true },
       sink
     );
-    // 成功态只留业务卡（diff）：技术向回执卡已移除
+    // 成功态只留业务卡（统一 type: "ui"）：技术向回执卡已移除
     expect(turn.cards).toHaveLength(1);
-    expect(turn.cards![0].type).toBe("diff");
+    expect(turn.cards![0].type).toBe("ui");
   });
 
   it("start 事件重放去重（断线重连场景）", () => {
@@ -385,7 +436,7 @@ describe("工具调用链生命周期（TASK-004 渐进渲染）", () => {
 });
 
 describe("applyUiComponentResult — UI 工具结果 → 卡片分发", () => {
-  it("ui_code_diff 工具结果映射为 diff 卡片（fileName/oldText/newText/layout）", () => {
+  it("ui_code_diff 工具结果统一落 ui 卡片（fileName/oldText/newText/layout）", () => {
     const turn = makeTurn();
     applyUiComponentResult(
       turn,
@@ -399,12 +450,15 @@ describe("applyUiComponentResult — UI 工具结果 → 卡片分发", () => {
     );
     expect(turn.cards).toHaveLength(1);
     const card = turn.cards![0];
-    expect(card.type).toBe("diff");
-    expect(card.id).toBe("diff-call-1");
-    expect(card.data).toMatchObject({ file: "src/auth.ts", oldCode: "old", newCode: "new", view: "side" });
+    expect(card.type).toBe("ui");
+    expect(card.id).toBe("ui-call-1");
+    expect(card.data).toMatchObject({
+      component: "ui_code_diff",
+      props: { fileName: "src/auth.ts", oldText: "old", newText: "new", layout: "side" },
+    });
   });
 
-  it("ui_metric_chart 工具结果映射为 metric 卡片", () => {
+  it("ui_metric_chart 工具结果统一落 ui 卡片", () => {
     const turn = makeTurn();
     applyUiComponentResult(
       turn,
@@ -412,7 +466,7 @@ describe("applyUiComponentResult — UI 工具结果 → 卡片分发", () => {
       "call-2",
       makeSink().sink
     );
-    expect(turn.cards![0]).toMatchObject({ type: "metric", id: "metric-call-2", data: { title: "QPS" } });
+    expect(turn.cards![0]).toMatchObject({ type: "ui", id: "ui-call-2", data: { component: "ui_metric_chart" } });
   });
 
   it("ui_agent_plan 工具结果直接同步 planSteps（不生成卡片）", () => {
@@ -433,7 +487,7 @@ describe("applyUiComponentResult — UI 工具结果 → 卡片分发", () => {
     expect(calls[0][0].title).toBe("步骤一");
   });
 
-  it("ui_file_tree / ui_trajectory 分别映射为 tree / trajectory 卡片", () => {
+  it("ui_file_tree / ui_trajectory 统一落 ui 卡片（props 原样透传给 registry 适配器）", () => {
     const turn = makeTurn();
     const { sink } = makeSink();
     applyUiComponentResult(
@@ -448,9 +502,14 @@ describe("applyUiComponentResult — UI 工具结果 → 卡片分发", () => {
       "call-5",
       sink
     );
-    expect(turn.cards!.map((c) => c.type)).toEqual(["tree", "trajectory"]);
-    expect(turn.cards![0].id).toBe("tree-call-4");
-    expect(turn.cards![1].id).toBe("traj-call-5");
+    expect(turn.cards!.map((c) => c.type)).toEqual(["ui", "ui"]);
+    expect(turn.cards![0].id).toBe("ui-call-4");
+    expect(turn.cards![0].data).toEqual({
+      component: "ui_file_tree",
+      props: { title: "文件树", tree: [{ path: "src" }] },
+    });
+    expect(turn.cards![1].id).toBe("ui-call-5");
+    expect(turn.cards![1].data.component).toBe("ui_trajectory");
   });
 
   it("ui_approval_card 直接渲染（无挂起）→ 落 ui 卡（只读审批卡演示）", () => {
@@ -592,7 +651,7 @@ describe("双卡治理（纯 UI 工具调用卡抑制）", () => {
       makeSink().sink
     );
     const ids = turn.cards!.map((c) => c.id);
-    expect(ids).toEqual(["metric-c-metric"]);
+    expect(ids).toEqual(["ui-c-metric"]);
     expect(turn.blocks!.some((b) => b.kind === "card" && b.cardId === "call-c-metric")).toBe(false);
   });
 

@@ -26,6 +26,7 @@ describe("Agent Registry - setupDefaultAgentRegistry", () => {
     expect(getAgentComponent("ui_trajectory")).toBeTruthy();
     expect(getAgentComponent("ui_code_diff")).toBeTruthy();
     expect(getAgentComponent("ui_metric_chart")).toBeTruthy();
+    expect(getAgentComponent("ui_terminal_log")).toBeTruthy();
     expect(getAgentComponent("ui_agent_plan")).toBeTruthy();
     expect(getAgentComponent("ui_file_tree")).toBeTruthy();
     // TASK-077 协议卡片扩展批
@@ -37,6 +38,41 @@ describe("Agent Registry - setupDefaultAgentRegistry", () => {
     // 幂等：再次调用不覆盖、不报错
     setupDefaultAgentRegistry();
     expect(getAgentComponent("ui_approval_card")).toBe(approval);
+  });
+});
+
+describe("ui_terminal_log propAdapter（统一卡片投影）", () => {
+  it("结构化引擎投影字段 → 组装本地化状态行与 stdout/stderr/hint", () => {
+    setupDefaultAgentRegistry();
+    const entry = getAgentComponent("ui_terminal_log")!;
+    const adapted = entry.propAdapter!(
+      {
+        command: "rm -rf /tmp/x",
+        stdout: "",
+        stderr: "denied",
+        exitCode: -1,
+        status: "error",
+        enforcement: "seatbelt",
+        hint: "沙箱策略拒绝",
+      },
+      { toolCallId: "t1", status: "done" }
+    ) as { title: string; lines: Array<{ text: string; kind?: string }> };
+    expect(adapted.title).toContain("bash_run");
+    expect(adapted.lines[0].text).toContain("macOS 系统沙箱");
+    expect(adapted.lines[0].text).toContain("exit -1");
+    expect(adapted.lines[1]).toEqual({ text: "$ rm -rf /tmp/x", kind: "cmd" });
+    expect(adapted.lines.at(-1)).toEqual({ text: "沙箱策略拒绝", kind: "warn" });
+  });
+
+  it("兼容历史 { title, lines } 形态，脏行被过滤", () => {
+    setupDefaultAgentRegistry();
+    const entry = getAgentComponent("ui_terminal_log")!;
+    const adapted = entry.propAdapter!(
+      { title: "Build", lines: ["$ pnpm build", { text: "ok", kind: "ok" }, { bad: 1 }, null] },
+      { toolCallId: "t1", status: "done" }
+    ) as { title: string; lines: Array<{ text: string; kind?: string } | string> };
+    expect(adapted.title).toBe("Build");
+    expect(adapted.lines).toEqual(["$ pnpm build", { text: "ok", kind: "ok" }]);
   });
 });
 

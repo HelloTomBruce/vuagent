@@ -7,12 +7,6 @@ import type { WorkspaceEntity } from "../storage/interfaces.js";
 import type { EffectivePermissionMode } from "./permissions.js";
 import { resolveLivePermissionMode } from "./permissions.js";
 
-/** enforcement → 终端卡状态行标签的 i18n key（封闭映射：key 可检索、拼错编译期报错） */
-const ENFORCEMENT_LABEL_KEY: Record<"direct" | "seatbelt" | "windows-account", string> = {
-  direct: "s.toolStep.enforcement.direct",
-  seatbelt: "s.toolStep.enforcement.seatbelt",
-  "windows-account": "s.toolStep.enforcement.windows-account",
-};
 import { sanitizeForLog } from "../security.js";
 import { parsePartialJson } from "./stream-orchestrator.js";
 import { clipTrajectoryEvent, type TelemetryLedger } from "./telemetry.js";
@@ -36,7 +30,7 @@ import {
   digestTimeout,
 } from "./result-digest.js";
 import { resolveInteractionResultSchema } from "./action-envelope.js";
-import type { UIComponentInteraction } from "@vuagent/protocol";
+import { projectToolCard, type UIComponentInteraction } from "@vuagent/protocol";
 
 /**
  * 工具调用执行段（TASK-057 自 agent-loop.ts 拆出，行为逐字节等价）：
@@ -804,62 +798,35 @@ function finalizeAndEmit(
     ? Date.now() - callCard.data.startedAt
     : undefined;
 
-  // bash_run：终端卡持久化原始输出
-  if (call.name === "bash_run") {
-    accumulatedCards.push({
-      id: `term-${call.id}`,
-      type: "terminal",
-      data: {
-        title: (deps.t ?? defaultServerCopy)("s.toolStep.terminalTitle", { name: call.name }),
-        lines: [
-          {
-            text: (deps.t ?? defaultServerCopy)("s.toolStep.terminalStatusLine", {
-              status: isError ? "error" : "done",
-              // M5 审计面可见化：终端卡状态行标注本次执行环境级别——用户扫一眼即知
-              // 命令是否在沙箱内执行（direct=无沙箱，与配置中心 sandboxProvider 同源）
-              enforcement: (deps.t ?? defaultServerCopy)(
-                ENFORCEMENT_LABEL_KEY[decision.enforcement ?? "direct"]
-              ),
-            }),
-            kind: "cmd",
-          },
-          {
-            text:
-              typeof executionResult === "string"
-                ? executionResult
-                : JSON.stringify(executionResult || errorMessage || ""),
-            kind: isError ? "err" : "stdout",
-          },
-        ],
-        contentOffset: getContentLength(),
-      },
-    });
-  }
+  // 统一引擎投影（@vuagent/protocol card-projectors，与前端 reducer 同一事实源）：
+  // bash_run → ui_terminal_log、fs_edit → ui_code_diff、ui_* 契约工具原样透传。
+  // 成功投影业务卡后替代伴生调用链卡（单卡治理）；bash_run 非零退出/沙箱拒绝时保留调用链卡供展开诊断。
+  // HITL 驳回/超时信封（approved:false）由 projectToolCard 统一拒绝投影（命令从未运行，
+  // 不能渲染成「成功终端」卡），调用链卡承载审批摘要与入参。
+  const projected =
+    !isError
+      ? projectToolCard(call.name, executionResult, {
+          toolCallId: call.id,
+          args: parsedArgs,
+          isError,
+          enforcement: decision.enforcement,
+          durationMs: toolDurationMs,
+        })
+      : null;
 
-  // fs_edit 自然投影：成功编辑时派发代码差异卡片 (Diff)，免除模型调用伪工具 ui_code_diff 的负担
-  if (call.name === "fs_edit" && !isError) {
-    accumulatedCards.push({
-      id: `diff-${call.id}`,
-      type: "diff",
-      data: {
-        file: String(parsedArgs.filePath || ""),
-        oldCode: String(parsedArgs.oldString || ""),
-        newCode: String(parsedArgs.newString || ""),
-        view: "unified",
-        contentOffset: getContentLength(),
-      },
-    });
-  }
-
-  // ui_* 契约工具：持久化通用 {component, props} 载荷，前端 CardRenderer 动态分发。
+  // ui_* 契约持久化卡：{component, props} 载荷，前端 CardRenderer 动态分发。
   // 「审批卡由 HITL 流负责、非协作 agent_plan 由 turn.plan 负责」仅约束【新增落卡】；
   // 挂起阶段已落的 pending 卡（L2 全家族 + L3 协作 ui_agent_plan）一律【原位更新】
   // 为终态（status/props/actionId），不因组件排除而遗留永远 pending 的卡。
   const renderResult =
-    !isError && executionResult && typeof executionResult === "object"
-      ? (executionResult as { rendered?: boolean; component?: string; props?: Record<string, unknown> })
+    projected && typeof projected.component === "string"
+      ? {
+          rendered: true,
+          component: projected.component,
+          props: (projected.props || {}) as Record<string, unknown>,
+        }
       : null;
-  /** 纯展示 UI 工具已产出业务卡（双卡治理：移除伴生调用链卡的判定） */
+  /** 已产出业务卡且无需保留伴生调用链卡（双卡治理） */
   let businessCardRendered = false;
   if (renderResult?.rendered && typeof renderResult.component === "string") {
     const payloadCard = {
@@ -868,6 +835,8 @@ function finalizeAndEmit(
       data: {
         component: renderResult.component,
         props: renderResult.props || {},
+        actionId: call.id,
+        status: "done",
         contentOffset: getContentLength(),
       },
     };
@@ -894,9 +863,13 @@ function finalizeAndEmit(
       renderResult.component !== "ui_approval_card" &&
       renderResult.component !== "ui_agent_plan"
     ) {
-      // 非挂起结果照旧落通用 ui 卡（approval/非协作 plan 由各自专用通道渲染）
       accumulatedCards.push(payloadCard);
-      businessCardRendered = true;
+      if (call.name === "bash_run" && renderResult.props?.status === "error") {
+        // 命令失败/沙箱拒绝：保留调用链卡（open-on-error 展开参数与错误详情）
+        businessCardRendered = false;
+      } else {
+        businessCardRendered = true;
+      }
     }
   }
 

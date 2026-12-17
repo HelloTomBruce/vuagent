@@ -6,19 +6,13 @@
  * - tool_call_result 携带 UiComponentRenderResult({component, props}) 时分发为对应卡片
  * - 卡片 id 以 toolCallId 派生，重复重放（断线重连）自动去重
  */
-import type {
-  HarnessStreamEvent,
-  UiComponentRenderResult,
+import {
+  projectToolCard,
+  type HarnessStreamEvent,
+  type UiComponentRenderResult,
 } from "@vuagent/protocol";
 import type { ActionCard, TurnView, PlanStep } from "../types";
 import { identityCopy, type VaCopyFn } from "../locale.js";
-
-/** enforcement → 终端卡状态行标签的 i18n key（封闭映射：key 可检索、拼错编译期报错） */
-const ENFORCEMENT_LABEL_KEY: Record<"direct" | "seatbelt" | "windows-account", string> = {
-  direct: "console.reducer.enforcement.direct",
-  seatbelt: "console.reducer.enforcement.seatbelt",
-  "windows-account": "console.reducer.enforcement.windows-account",
-};
 
 export interface StreamEventContext {
   /** 该事件是否属于当前激活会话 */
@@ -88,7 +82,15 @@ export function applyUiComponentResult(
   data: unknown,
   toolCallId: string,
   sink: ReducerSink,
-  t: VaCopyFn = identityCopy
+  options?: {
+    keepCallCard?: boolean;
+    /**
+     * 引擎投影的终端/差异卡（bash_run / fs_edit）置 true：这类卡是命令的真实输出，
+     * 不是 HITL 挂起的「回声」——审批卡在场（bash_run 必过审批）也必须落卡，
+     * 否则批准后的危险命令在刷新前看不到任何输出（评审 Required 修复）。
+     */
+    ignoreSuspensionEcho?: boolean;
+  }
 ): void {
   const result = data as UiComponentRenderResult | null | undefined;
   if (!result || typeof result !== "object" || !result.component) return;
@@ -103,8 +105,9 @@ export function applyUiComponentResult(
         String((c.data as { actionId?: string } | undefined)?.actionId ?? "") === String(toolCallId)
     );
 
-  /** 移除伴生调用链卡（含其在 blocks 时序中的占位） */
+  /** 移除伴生调用链卡（含其在 blocks 时序中的占位）；bash_run 失败等需保留诊断时跳过 */
   const supersedeCallCard = () => {
+    if (options?.keepCallCard) return;
     const id = `call-${toolCallId}`;
     const idx = turn.cards?.findIndex((c) => c.id === id) ?? -1;
     if (idx >= 0) turn.cards!.splice(idx, 1);
@@ -113,61 +116,10 @@ export function applyUiComponentResult(
   };
 
   switch (result.component) {
-    case "ui_code_diff":
-      placeTurnCard(turn, {
-        id: `diff-${toolCallId}`,
-        type: "diff",
-        data: {
-          file: props.fileName || "untitled.ts",
-          oldCode: props.oldText || "",
-          newCode: props.newText || "",
-          view: props.layout || "unified",
-        },
-      });
-      supersedeCallCard();
-      break;
-
-    case "ui_metric_chart":
-      placeTurnCard(turn, {
-        id: `metric-${toolCallId}`,
-        type: "metric",
-        data: {
-          title: props.title || t("console.reducer.metricFallbackTitle"),
-          series: Array.isArray(props.series) ? props.series : [],
-        },
-      });
-      supersedeCallCard();
-      break;
-
     case "ui_agent_plan":
       if (Array.isArray(props.steps)) {
         sink.setPlanSteps(props.steps as PlanStep[]);
       }
-      break;
-
-    case "ui_file_tree":
-      placeTurnCard(turn, {
-        id: `tree-${toolCallId}`,
-        type: "tree",
-        data: {
-          title: props.title,
-          tree: Array.isArray(props.tree) ? props.tree : [],
-          defaultExpandDepth: props.defaultExpandDepth,
-        },
-      });
-      supersedeCallCard();
-      break;
-
-    case "ui_trajectory":
-      placeTurnCard(turn, {
-        id: `traj-${toolCallId}`,
-        type: "trajectory",
-        data: {
-          events: Array.isArray(props.events) ? props.events : [],
-          ledgerMaxHeight: props.ledgerMaxHeight,
-        },
-      });
-      supersedeCallCard();
       break;
 
     case "ui_approval_card":
@@ -189,8 +141,9 @@ export function applyUiComponentResult(
     default:
       // 声明交互级别（L1/L2/L3）组件的 **HITL 挂起回声** 由专属通道负责——
       // 此处再落通用 ui 卡会在提交后多出一张虚线降级卡（重复 + 泄露 values）；
-      // 无挂起卡的直接渲染正常落 ui 卡（只读呈现， CardRenderer/registry 负责）
-      if (hasSuspensionCard()) break;
+      // 引擎投影卡（bash_run/fs_edit，ignoreSuspensionEcho）是命令真实输出而非回声，
+      // 审批卡在场也必须落卡；无挂起卡的直接渲染正常落 ui 卡（只读呈现）
+      if (!options?.ignoreSuspensionEcho && hasSuspensionCard()) break;
       // 业务场景自定义组件（Generative UI）：以 "ui" 契约卡片派发，交由 CardRenderer 动态分发给注册组件
       placeTurnCard(turn, {
         id: `ui-${toolCallId}`,
@@ -241,18 +194,22 @@ export function applyStreamEvent(
       // 控制事件：中止徽标呈现（取代旧版假 text_delta 斜体正文注入）
       turn.abortedReason = event.reason;
       turn.isStreaming = false;
+      turn.statusNotice = undefined;
       break;
 
     case "text_delta":
+      turn.statusNotice = undefined;
       turn.content += event.delta || "";
       appendTextBlock(turn, event.delta || "");
       break;
 
     case "thought_delta":
+      turn.statusNotice = undefined;
       turn.thought = (turn.thought || "") + (event.delta || "");
       break;
 
     case "error":
+      turn.statusNotice = undefined;
       {
         const msg = t("console.reducer.errorNotice", {
           message: event.message || t("console.reducer.errorNoticeFallback"),
@@ -410,6 +367,7 @@ export function applyStreamEvent(
     }
 
     case "tool_call_start":
+      turn.statusNotice = undefined;
       // 工具调用链卡片：streaming（参数生成中）→ executing → done/error
       placeTurnCard(turn, {
         id: `call-${event.toolCallId}`,
@@ -459,37 +417,29 @@ export function applyStreamEvent(
           : undefined;
       }
 
-      // 沙箱系统工具：bash_run 以终端卡片展示原始输出
-      if (event.toolName === "bash_run") {
-        placeTurnCard(turn, {
-          id: `term-${event.toolCallId}`,
-          type: "terminal",
-          data: {
-            title: t("console.reducer.terminalExecTitle", { toolName: event.toolName }),
-            lines: [
-              {
-                // M5 审计面可见化：状态行标注执行环境级别（旧 server 无 enforcement
-                // 字段时按协议注释口径回退 direct 呈现）
-                text: t("console.reducer.terminalStatusLabel", {
-                  status: event.status,
-                  enforcement: t(ENFORCEMENT_LABEL_KEY[event.enforcement ?? "direct"]),
-                }),
-                kind: "cmd",
-              },
-              {
-                text:
-                  typeof event.data === "string"
-                    ? event.data
-                    : JSON.stringify(event.data || event.error || ""),
-                kind: event.status === "error" ? "err" : "stdout",
-              },
-            ],
-          },
+      // 引擎卡片投影（与 server 共用 @vuagent/protocol 的 projectToolCard）：
+      // bash_run → ui_terminal_log、fs_edit → ui_code_diff；成功替代伴生调用链卡，bash_run 失败保留诊断卡
+      if (event.status === "done") {
+        const projected = projectToolCard(event.toolName, event.data, {
+          toolCallId: event.toolCallId,
+          args: callCard?.type === "toolcall" ? callCard.data.args || {} : {},
+          isError: false,
+          ...(event.enforcement ? { enforcement: event.enforcement } : {}),
         });
-        break;
+        if (projected) {
+          // 仅「投影器转换的原始结果」（raw 无 rendered 标记）绕过挂起回声抑制——
+          // 契约工具自带的 rendered 信封（ui_form 等回声）仍由 hasSuspensionCard 抑制
+          const raw = event.data as { rendered?: unknown } | null | undefined;
+          const engineProjected = !(raw && typeof raw === "object" && raw.rendered === true);
+          applyUiComponentResult(turn, projected, event.toolCallId, sink, {
+            keepCallCard: projected.props?.status === "error",
+            ignoreSuspensionEcho: engineProjected,
+          });
+          break;
+        }
       }
       // 契约 UI 工具：{component, props} → 卡片分发
-      applyUiComponentResult(turn, event.data, event.toolCallId, sink, t);
+      applyUiComponentResult(turn, event.data, event.toolCallId, sink);
       break;
     }
   }

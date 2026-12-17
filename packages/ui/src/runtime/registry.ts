@@ -15,6 +15,8 @@ import { VaTrajectory } from "../components/trajectory/index.js";
 import { VaCodeDiff } from "../components/code-diff/index.js";
 import { VaAgentPlan } from "../components/agent-plan/index.js";
 import { VaMetricChart } from "../components/metric-chart/index.js";
+import { VaTerminalLog } from "../components/terminal-log/index.js";
+import type { TerminalLine } from "../components/terminal-log/index.js";
 import { VaFileTree } from "../components/file-tree/index.js";
 import { VaTaskBoard } from "../components/task-board/index.js";
 import { VaChangeSummary } from "../components/change-summary/index.js";
@@ -226,6 +228,64 @@ export function setupDefaultAgentRegistry(): void {
         unit: asString(args.unit),
         series: asArray(args.series),
       };
+    },
+  });
+
+  // 4.5 终端日志（统一卡片投影：同时接受引擎投影的结构化字段与历史 { title, lines } 形态）
+  registerAgentComponent("ui_terminal_log", {
+    component: VaTerminalLog,
+    skeleton: CardSkeleton,
+    progressive: false,
+    propAdapter: (rawArgs, ctx) => {
+      const args = asRecord(rawArgs);
+      const copy = ctx.t ?? tDefault;
+      const title = asString(args.title) ?? copy("runtime.terminalExecTitle", { toolName: "bash_run" });
+
+      // 兼容旧形态：已组装好的 lines[]（历史 checkpoint / 模型显式调用 ui_terminal_log）
+      if (Array.isArray(args.lines)) {
+        const lines: Array<string | TerminalLine> = [];
+        for (const item of args.lines) {
+          if (typeof item === "string") {
+            lines.push(item);
+          } else {
+            const rec = asRecord(item);
+            const text = asString(rec.text);
+            if (text !== undefined) {
+              lines.push({
+                text,
+                ...(asEnum(rec.kind, ["cmd", "out", "err", "warn", "ok"] as const)
+                  ? { kind: rec.kind as TerminalLine["kind"] }
+                  : {}),
+              });
+            }
+          }
+        }
+        return { title, lines };
+      }
+
+      // 引擎投影的结构化字段 → 组装状态行 + stdout/stderr/hint
+      const status = asEnum(args.status, ["done", "error"] as const) ?? "done";
+      const enforcementRaw = asString(args.enforcement) ?? "direct";
+      const enforcement = asEnum(enforcementRaw, ["direct", "seatbelt", "windows-account"] as const) ?? "direct";
+      const command = asString(args.command) ?? "";
+      const stdout = asString(args.stdout) ?? "";
+      const stderr = asString(args.stderr) ?? "";
+      const hint = asString(args.hint);
+      const exitCode = asNumber(args.exitCode);
+      const lines: TerminalLine[] = [
+        {
+          text: copy("runtime.terminalStatusLabel", {
+            status: exitCode !== undefined && exitCode !== 0 ? `${status} · exit ${exitCode}` : status,
+            enforcement: copy(`runtime.enforcement.${enforcement}`),
+          }),
+          kind: status === "error" ? "err" : "cmd",
+        },
+      ];
+      if (command) lines.push({ text: `$ ${command}`, kind: "cmd" });
+      if (stdout) lines.push({ text: stdout, kind: status === "error" ? "err" : "out" });
+      if (stderr) lines.push({ text: stderr, kind: "err" });
+      if (hint) lines.push({ text: hint, kind: "warn" });
+      return { title, lines };
     },
   });
 

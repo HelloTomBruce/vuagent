@@ -53,15 +53,17 @@ describe("AgentLoop 工具卡片持久化（TASK-006）", () => {
       modelDriver: mockDriver,
     });
 
-    return { ws, session, toolRegistry, mockDriver, loop, sessionRepo };
+    return { ws, session, toolRegistry, mockDriver, loop, sessionRepo, actionHub };
   }
 
   async function collect(
     loop: AgentLoop,
-    req: { workspaceId: string; sessionId: string; prompt: string }
+    req: { workspaceId: string; sessionId: string; prompt: string },
+    onSuspended?: (actionId: string) => void
   ): Promise<HarnessStreamEvent[]> {
     const events: HarnessStreamEvent[] = [];
     for await (const evt of loop.runTurn(req)) {
+      if (evt.type === "suspended") onSuspended?.(evt.actionId);
       events.push(evt);
     }
     return events;
@@ -120,8 +122,7 @@ describe("AgentLoop 工具卡片持久化（TASK-006）", () => {
     expect(typeof uiCard.data.contentOffset).toBe("number");
   });
 
-  it("bash_run 结果持久化 terminal 卡，错误时收敛 error 终态", async () => {
-    const { ws, session, toolRegistry, mockDriver, loop, sessionRepo } =
+  it("bash_run 结果经共享投影器持久化为 ui_terminal_log 卡（成功单卡治理）", async () => {    const { ws, session, toolRegistry, mockDriver, loop, sessionRepo } =
       await setup();
 
     const stubBash: HarnessTool = {
@@ -129,7 +130,7 @@ describe("AgentLoop 工具卡片持久化（TASK-006）", () => {
       description: "执行命令",
       parameters: { type: "object", properties: {} },
       riskLevel: "low",
-      execute: async () => "command output text",
+      execute: async () => ({ stdout: "command output text", stderr: "", exitCode: 0 }),
     };
     toolRegistry.register(stubBash);
 
@@ -158,20 +159,116 @@ describe("AgentLoop 工具卡片持久化（TASK-006）", () => {
     const turn = detail!.turns[detail!.turns.length - 1];
     const cards = turn.cards ?? [];
 
-    const callCard = must(cards.find((c: any) => c.id === "call-call-bash-9"));
-    const termCard = must(cards.find((c: any) => c.id === "term-call-bash-9"));
-
-    expect(callCard).toBeDefined();
-    expect(callCard.data.status).toBe("done");
-    expect(callCard.data.result).toBe("command output text");
-
-    expect(termCard).toBeDefined();
-    expect(termCard.type).toBe("terminal");
-    expect(termCard.data.title).toContain("bash_run");
-    // M5 审计面可见化：终端卡状态行标注执行环境级别（未注入 resolver → direct）
-    expect(termCard.data.lines[0].text).toContain("执行环境: direct");
-    expect(termCard.data.lines.some((l: any) => l.text.includes("command output text"))).toBe(true);
+    // 单卡治理：成功投影 ui_terminal_log 后不再保留伴生调用链卡
+    expect(cards.find((c: any) => c.id === "call-call-bash-9")).toBeUndefined();
+    const termCard = must(cards.find((c: any) => c.id === "ui-call-bash-9"));
+    expect(termCard.type).toBe("ui");
+    expect(termCard.data.component).toBe("ui_terminal_log");
+    expect(termCard.data.props).toMatchObject({
+      command: "echo hi",
+      stdout: "command output text",
+      status: "done",
+      enforcement: "direct",
+    });
     expect(typeof termCard.data.contentOffset).toBe("number");
+  });
+
+  it("bash_run 非零退出/失败时保留调用链卡供展开诊断", async () => {
+    const { ws, session, toolRegistry, mockDriver, loop, sessionRepo } =
+      await setup();
+
+    toolRegistry.register({
+      name: "bash_run",
+      description: "执行命令",
+      parameters: { type: "object", properties: {} },
+      riskLevel: "low",
+      execute: async () => ({ stdout: "", stderr: "exit 2", exitCode: 2 }),
+    });
+    mockDriver.setScript({
+      steps: [
+        [{ type: "tool_call", id: "call-bash-fail", name: "bash_run", arguments: { command: "false" } }],
+        [{ type: "text", text: "失败。" }],
+      ],
+    });
+    await collect(loop, { workspaceId: ws.id, sessionId: session.id, prompt: "跑" });
+
+    const detail = await sessionRepo.get(session.id);
+    const cards = detail!.turns.at(-1)!.cards ?? [];
+    expect(cards.some((c: any) => c.id === "call-call-bash-fail")).toBe(true);
+    const termCard = must(cards.find((c: any) => c.id === "ui-call-bash-fail"));
+    expect(termCard.data.component).toBe("ui_terminal_log");
+    expect(termCard.data.props.status).toBe("error");
+  });
+
+  it("review 驳回 bash_run：不产生 ui 终端卡（命令从未运行），调用链卡保留审批摘要", async () => {
+    const { ws, session, toolRegistry, mockDriver, loop, sessionRepo, actionHub } = await setup();
+
+    toolRegistry.register({
+      name: "bash_run",
+      description: "执行命令",
+      parameters: { type: "object", properties: {} },
+      riskLevel: "high",
+      requiresApproval: true,
+      execute: async () => ({ stdout: "never", stderr: "", exitCode: 0 }),
+    });
+    mockDriver.setScript({
+      steps: [
+        [{ type: "tool_call", id: "call-bash-deny", name: "bash_run", arguments: { command: "rm -rf build" } }],
+        [{ type: "text", text: "好的，不执行。" }],
+      ],
+    });
+
+    const events = await collect(
+      loop,
+      { workspaceId: ws.id, sessionId: session.id, prompt: "删掉 build" },
+      (actionId) => {
+        // 用户点击「驳回」
+        actionHub.resolveAction(actionId, { approved: false, note: "不要删" });
+      }
+    );
+
+    expect(events.some((e) => e.type === "suspended")).toBe(true);
+    const detail = await sessionRepo.get(session.id);
+    const cards = detail!.turns.at(-1)!.cards ?? [];
+    // 命令从未执行：不能渲染成 exit 0 的「成功终端」卡
+    expect(cards.some((c: any) => c.type === "ui" && c.data?.component === "ui_terminal_log")).toBe(false);
+    // 调用链卡保留（审批摘要 + 入参可追溯）
+    expect(cards.some((c: any) => c.id === "call-call-bash-deny")).toBe(true);
+  });
+
+  it("review 批准 bash_run：ui_terminal_log 卡持久化（实时与落库一致）", async () => {
+    const { ws, session, toolRegistry, mockDriver, loop, sessionRepo, actionHub } = await setup();
+
+    toolRegistry.register({
+      name: "bash_run",
+      description: "执行命令",
+      parameters: { type: "object", properties: {} },
+      riskLevel: "high",
+      requiresApproval: true,
+      execute: async () => ({ stdout: "approved output", stderr: "", exitCode: 0 }),
+    });
+    mockDriver.setScript({
+      steps: [
+        [{ type: "tool_call", id: "call-bash-ok", name: "bash_run", arguments: { command: "echo hi" } }],
+        [{ type: "text", text: "执行完成。" }],
+      ],
+    });
+
+    const events = await collect(
+      loop,
+      { workspaceId: ws.id, sessionId: session.id, prompt: "跑一下" },
+      (actionId) => {
+        actionHub.resolveAction(actionId, { approved: true, note: "批准" });
+      }
+    );
+
+    expect(events.some((e) => e.type === "suspended")).toBe(true);
+    const detail = await sessionRepo.get(session.id);
+    const cards = detail!.turns.at(-1)!.cards ?? [];
+    const termCard = must(cards.find((c: any) => c.id === "ui-call-bash-ok"));
+    expect(termCard.type).toBe("ui");
+    expect(termCard.data.component).toBe("ui_terminal_log");
+    expect(termCard.data.props).toMatchObject({ stdout: "approved output", status: "done" });
   });
 
   it("非契约工具（返回非 rendered 对象）不产生 ui 卡", async () => {
@@ -258,13 +355,17 @@ describe("AgentLoop 工具卡片持久化（TASK-006）", () => {
     const turn = detail!.turns[detail!.turns.length - 1];
     const cards = turn.cards ?? [];
 
-    const diffCard = must(cards.find((c: any) => c.id === "diff-call-edit-1"));
+    expect(cards.find((c: any) => c.id === "call-call-edit-1")).toBeUndefined();
+    const diffCard = must(cards.find((c: any) => c.id === "ui-call-edit-1"));
     expect(diffCard).toBeDefined();
-    expect(diffCard.type).toBe("diff");
-    expect(diffCard.data.file).toBe("src/main.ts");
-    expect(diffCard.data.oldCode).toBe("const a = 1;");
-    expect(diffCard.data.newCode).toBe("const a = 2;");
-    expect(diffCard.data.view).toBe("unified");
+    expect(diffCard.type).toBe("ui");
+    expect(diffCard.data.component).toBe("ui_code_diff");
+    expect(diffCard.data.props).toMatchObject({
+      fileName: "src/main.ts",
+      oldText: "const a = 1;",
+      newText: "const a = 2;",
+      layout: "unified",
+    });
     expect(typeof diffCard.data.contentOffset).toBe("number");
   });
 });
