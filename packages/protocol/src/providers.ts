@@ -327,8 +327,8 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     authStyle: "bearer",
     keyEnv: "MOONSHOT_API_KEY",
     domain: "api.moonshot.cn",
-    suggestedModel: "moonshot-v1-8k",
-    contextWindow: 128000,
+    suggestedModel: "kimi-k3",
+    contextWindow: 1048576,
     note: "按量计费的开放平台；Kimi For Coding 编程订阅请选下方专属预设。",
     featured: true,
   },
@@ -382,8 +382,8 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     authStyle: "bearer",
     keyEnv: "MOONSHOT_API_KEY",
     domain: "api.moonshot.ai",
-    suggestedModel: "moonshot-v1-8k",
-    contextWindow: 128000,
+    suggestedModel: "kimi-k3",
+    contextWindow: 1048576,
   },
   // ── MiniMax ──
   {

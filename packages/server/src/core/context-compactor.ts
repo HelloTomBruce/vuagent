@@ -89,6 +89,8 @@ export interface ChatMessage {
       arguments: string;
     };
   }>;
+  /** 保留式思考（Kimi K3 等多轮工具调用要求原样回传完整 assistant 消息） */
+  reasoning_content?: string;
 }
 
 /** 上下文仪表分段类型：系统提示词 / 对话历史 / 工具结果（与 @vuagent/ui ContextPart.kind 子集同形） */
@@ -520,7 +522,14 @@ export class ContextCompactor {
           copy.content = content || undefined;
           result.push(copy);
         } else if (content.trim()) {
-          result.push({ role: "assistant", content });
+          result.push({
+            role: "assistant",
+            content,
+            // 保留式思考（Kimi K3 / DeepSeek thinking）：text-only assistant 消息的
+            // reasoning_content 必须原样回传——DeepSeek 文档明确要求带 tools 的请求中
+            // 「即使该轮未调用工具」也要回传，丢失会 400；Kimi 同契约
+            ...(m.reasoning_content ? { reasoning_content: m.reasoning_content } : {}),
+          });
         }
         // 无有效调用且无正文：整条丢弃
         continue;

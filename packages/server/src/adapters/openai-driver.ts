@@ -22,6 +22,51 @@ export interface OpenAIDriverOptions {
 }
 
 /**
+ * Kimi 思考模型请求参数对齐（官方文档 platform.kimi.com/docs/api/models-overview）：
+ * - K3 / K2.7-code / K2.6 的 temperature 固定 1.0、top_p 固定 0.95、惩罚项固定 0，传其他值会报 invalid_request_error；
+ * - K3 不支持 thinking 字段，reasoning_effort 仅接受 low / high / max（默认 max）。
+ * 部分推理/思考模型锁死采样参数，传入其他值直接 400——按官方约束清洗，
+ * 避免陈旧档案残留值打挂请求（合法字符串等异常类型一并清除）。
+ */
+function sanitizeKimiThinkingPayload(payload: Record<string, unknown>, model: string): void {
+  const isKimiThinkingModel = /^kimi-k[23]/i.test(model) || model === "kimi-for-coding";
+  if (!isKimiThinkingModel) return;
+  if (typeof payload.temperature === "number" ? payload.temperature !== 1.0 : payload.temperature !== undefined) {
+    delete payload.temperature;
+  }
+  if (typeof payload.top_p === "number" ? payload.top_p !== 0.95 : payload.top_p !== undefined) {
+    delete payload.top_p;
+  }
+  if (payload.presence_penalty !== undefined && payload.presence_penalty !== 0) {
+    delete payload.presence_penalty;
+  }
+  if (payload.frequency_penalty !== undefined && payload.frequency_penalty !== 0) {
+    delete payload.frequency_penalty;
+  }
+  // K3 系列（含 kimi-for-coding 订阅）：不支持 thinking；reasoning_effort 枚举收敛
+  if (/^kimi-k[23]/i.test(model) || model === "kimi-for-coding") {
+    delete payload.thinking;
+    if (typeof payload.reasoning_effort === "string") {
+      const effort = payload.reasoning_effort;
+      if (effort === "minimal") payload.reasoning_effort = "low";
+      else if (effort === "medium") payload.reasoning_effort = "high";
+      else if (effort !== "low" && effort !== "high" && effort !== "max") {
+        delete payload.reasoning_effort;
+      }
+    }
+  }
+}
+
+/** 若 s 的尾部是 tag 的不完整前缀（如 "</th"），返回需暂扣到下一 chunk 的长度 */
+function partialTagSuffixLength(s: string, tag: string): number {
+  const max = Math.min(s.length, tag.length - 1);
+  for (let len = max; len > 0; len--) {
+    if (s.endsWith(tag.slice(0, len))) return len;
+  }
+  return 0;
+}
+
+/**
  * OpenAI 规范兼容模型驱动 (OpenAICompatibleDriver)
  * 支持 OpenAI、DeepSeek、Qwen、Moonshot、Ollama 及各类兼容网关
  *
@@ -86,6 +131,7 @@ export class OpenAICompatibleDriver implements IModelDriver {
       stream_options: { include_usage: true },
       ...req.parameters,
     };
+    sanitizeKimiThinkingPayload(payload, req.model);
 
     if (req.tools && req.tools.length > 0) {
       payload.tools = req.tools;
@@ -131,6 +177,7 @@ export class OpenAICompatibleDriver implements IModelDriver {
     const decoder = new TextDecoder("utf-8");
     let buffer = "";
     let inThinkTag = false;
+    let thinkCarry = "";
 
     try {
       while (true) {
@@ -145,7 +192,17 @@ export class OpenAICompatibleDriver implements IModelDriver {
           throw new ClassifiedModelError(`模型流读取中断: ${msg}`, errorClass, res.status);
         }
         const { done, value } = readResult;
-        if (done) break;
+        if (done) {
+          // 冲刷 <think> 状态机暂扣的残缺标签字符：流在此结束、后续不会再来，
+          // 不冲刷会静默丢字（如正文恰好以 "<thi" 结尾）
+          if (thinkCarry) {
+            yield inThinkTag
+              ? { type: "thought_delta", text: thinkCarry }
+              : { type: "text_delta", text: thinkCarry };
+            thinkCarry = "";
+          }
+          break;
+        }
 
         buffer += decoder.decode(value, { stream: true });
         const lines = buffer.split("\n");
@@ -210,40 +267,66 @@ export class OpenAICompatibleDriver implements IModelDriver {
             const delta = choice.delta;
             if (!delta) continue;
 
-            // 思考过程输出增量 (DeepSeek reasoning_content / Qwen thought)
-            const reasoning = delta.reasoning_content || delta.reasoning || delta.thought;
-            if (reasoning) {
+            // 思考过程输出增量 (Kimi/DeepSeek reasoning_content、Qwen thought、OpenRouter reasoning_details)
+            const reasoning = delta.reasoning_content || delta.reasoning || delta.thought || delta.thinking;
+            if (typeof reasoning === "string" && reasoning) {
               yield {
                 type: "thought_delta",
                 text: reasoning,
               };
             }
-
-            // 文本输出增量（支持提取内联 <think>...</think> 标签）
-            if (delta.content) {
-              let text = delta.content;
-              if (text.includes("<think>")) {
-                inThinkTag = true;
-                text = text.replace("<think>", "");
+            if (Array.isArray(delta.reasoning_details)) {
+              for (const part of delta.reasoning_details) {
+                const rec = part as { text?: unknown; thinking?: unknown } | null;
+                const piece = typeof rec?.text === "string" ? rec.text : typeof rec?.thinking === "string" ? rec.thinking : "";
+                if (piece) yield { type: "thought_delta", text: piece };
               }
-              if (inThinkTag) {
-                if (text.includes("</think>")) {
-                  const [thoughtPart, rest] = text.split("</think>");
-                  inThinkTag = false;
-                  if (thoughtPart) {
-                    yield { type: "thought_delta", text: thoughtPart };
-                  }
-                  if (rest) {
-                    yield { type: "text_delta", text: rest };
+            }
+
+            // 文本输出增量（支持跨 chunk 拆分的内联 <think>...</think> 标签）
+            if (delta.content) {
+              let data = thinkCarry + delta.content;
+              thinkCarry = "";
+              while (data.length > 0) {
+                if (inThinkTag) {
+                  const closeIdx = data.indexOf("</think>");
+                  if (closeIdx >= 0) {
+                    const part = data.slice(0, closeIdx);
+                    if (part) yield { type: "thought_delta", text: part };
+                    inThinkTag = false;
+                    data = data.slice(closeIdx + 8);
+                  } else {
+                    const hold = partialTagSuffixLength(data, "</think>");
+                    const emit = data.slice(0, data.length - hold);
+                    thinkCarry = data.slice(data.length - hold);
+                    if (emit) yield { type: "thought_delta", text: emit };
+                    data = "";
                   }
                 } else {
-                  yield { type: "thought_delta", text };
+                  // 先查开标签再查孤儿闭合：单 chunk 含完整 "<think>…</think>" 对时
+                  // 必须走开标签分支（先查闭合会把思考内容误判为正文，评审 Required 回归）
+                  const openIdx = data.indexOf("<think>");
+                  if (openIdx >= 0) {
+                    const before = data.slice(0, openIdx);
+                    if (before) yield { type: "text_delta", text: before };
+                    inThinkTag = true;
+                    data = data.slice(openIdx + 7);
+                    continue;
+                  }
+                  // 孤儿闭合（无配对开标签）：按字面文本透传（不静默删字，与旧行为一致）
+                  const closeIdx = data.indexOf("</think>");
+                  if (closeIdx >= 0) {
+                    const literal = data.slice(0, closeIdx + 8);
+                    yield { type: "text_delta", text: literal };
+                    data = data.slice(closeIdx + 8);
+                    continue;
+                  }
+                  const hold = partialTagSuffixLength(data, "<think>");
+                  const emit = data.slice(0, data.length - hold);
+                  thinkCarry = data.slice(data.length - hold);
+                  if (emit) yield { type: "text_delta", text: emit };
+                  data = "";
                 }
-              } else {
-                yield {
-                  type: "text_delta",
-                  text,
-                };
               }
             }
 
