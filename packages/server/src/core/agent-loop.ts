@@ -20,9 +20,15 @@ import {
 import { parsePartialJson } from "./stream-orchestrator.js";
 import { TelemetryLedger, clipTrajectoryEvent } from "./telemetry.js";
 import { runDemoTurn } from "./demo-turn.js";
-import { buildSystemPrompt } from "./system-prompt.js";
+import {
+  buildRuntimeContextSnapshot,
+  buildSystemPrompt,
+  collectRuntimeEnv,
+  type SandboxEnforcement,
+} from "./system-prompt.js";
 import type { SkillRegistry } from "./skill-registry.js";
 import { parseReferenceDeclarations, resolveReferences } from "./references.js";
+import { resolveProjectInstructions } from "./workspace-instructions.js";
 import { resolveEffectivePermissionMode } from "./permissions.js";
 import { buildDriverForProfile, fallbackApiKeyEnv, profileNeedsApiKey } from "./driver-factory.js";
 import { defaultNamespaceValues, getNamespaceSchema } from "./config-schema.js";
@@ -409,6 +415,9 @@ export class AgentLoop {
       return resolveReferences(decls, workspace.rootPath);
     })();
 
+    // TASK-141：自动发现全局及项目根→工作区的 AGENTS.md / CLAUDE.md（含 .local.md），预算截断、异常降级
+    const projectInstructions = await resolveProjectInstructions(promptCfg, workspace.rootPath);
+
     // 轮次级工具可见性快照（保前缀缓存：全局禁用集在轮次起点拍照，轮内保持 tools 列表稳定；
     // 运行中管理员新禁用的工具由 tool-guards 的 disabledGuard 在执行期实时拦截，下一轮再从列表移除）。
     const globalDisabledAtStart = await this.services.toolConfigRepo.disabledNames();
@@ -551,14 +560,23 @@ export class AgentLoop {
       hasL3: visibleCandidates.some((t) => t.interaction?.level === "L3"),
     };
 
+    // TASK-142：静态 system 与动态运行时快照拆分（默认开；includeRuntimeContext=false 回退旧内联形态）
+    const splitRuntime = promptCfg.includeRuntimeContext !== false;
+    const sandboxCfg = splitRuntime
+      ? await this.services.configResolver?.resolve("security").catch(() => undefined)
+      : undefined;
+
+    const runtimeEnv = collectRuntimeEnv(workspace.rootPath);
     messages.push({
       role: "system",
       content: buildSystemPrompt({
         workspace,
         effectiveMode,
+        env: runtimeEnv,
         sessionSystemContext: session.systemContext,
         skillCatalog,
         references: referencesResolved,
+        projectInstructions,
         // 本轮模型可见工具名全集（exposure.visible 投影）：环境块内 bash_run
         // 执行机制提示按真实可见性注入——被 builtInTools 裁剪的工具不出现在提示词
         visibleToolNames: visibleCandidates.map((t) => t.name),
@@ -573,6 +591,7 @@ export class AgentLoop {
           customInstructions: promptCfg.customInstructions as string,
           includeEnvironmentBlock: promptCfg.includeEnvironmentBlock as boolean,
           includePermissionBlock: promptCfg.includePermissionBlock as boolean,
+          includeRuntimeContext: promptCfg.includeRuntimeContext as boolean,
           finishTaskEnforced: finishTaskMode === "enforced",
           // 上下文自管教学块与工具可见性同源：harness 模式工具隐藏、教学块不注入
           contextManagementMode:
@@ -584,6 +603,20 @@ export class AgentLoop {
         },
       }),
     });
+    if (splitRuntime) {
+      // 独立 system 快照：history-builder 回放会跳过所有 system 消息，故每轮自动刷新且不污染历史
+      messages.push({
+        role: "system",
+        content: buildRuntimeContextSnapshot({
+          workspace,
+          effectiveMode,
+          env: runtimeEnv,
+          sandboxProvider: sandboxCfg?.sandboxProvider as SandboxEnforcement | undefined,
+          sandboxNetworkProfile: sandboxCfg?.sandboxNetworkProfile as "allowlist" | "open" | undefined,
+          includePermissionBlock: promptCfg.includePermissionBlock as boolean,
+        }),
+      });
+    }
 
     // 历史重建（压缩折叠 + checkpoint 快照回放 + 追加本轮用户输入）
     // TASK-101（v0.14 转正）：请求显式携带 resumeFromCheckpointId 时，以该
@@ -616,7 +649,11 @@ export class AgentLoop {
       : undefined;
     if (resumeSnapshot) {
       messages.push(
-        ...(resumeSnapshot.messagesSnapshot as ChatMessage[]).map((m) => ({ ...m })),
+        // 过滤快照内旧 system 消息（旧静态提示与旧运行时快照）：仅保留本轮开头注入的最新 system，
+        // 否则续跑会出现新旧时间/权限/沙箱策略并存，且重复 checkpoint 会让 system 消息成倍累积
+        ...(resumeSnapshot.messagesSnapshot as ChatMessage[])
+          .filter((m) => m.role !== "system")
+          .map((m) => ({ ...m })),
         // 诚实续跑注释：快照之后的执行进度与副作用状态未知——模型重做清单外
         // 副作用操作前必须先核实现状（先读后写）；豁免清单内工具可安全重放
         {

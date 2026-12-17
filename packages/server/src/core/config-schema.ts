@@ -447,6 +447,14 @@ export const CONFIG_SCHEMA: ConfigNamespaceSchema[] = [
         maxLength: 4_000,
       },
       {
+        key: "includeRuntimeContext",
+        title: "动态运行时上下文分离",
+        description:
+          "开启后将当前时间、权限模式与 Bash 沙箱策略作为独立快照注入（保持静态系统提示字节稳定以命中缓存）；关闭则回退内联旧形态",
+        type: "boolean",
+        default: true,
+      },
+      {
         key: "includeEnvironmentBlock",
         title: "包含运行环境块",
         description: "系统提示中注入操作系统/Shell/时区等运行环境信息",
@@ -459,6 +467,23 @@ export const CONFIG_SCHEMA: ConfigNamespaceSchema[] = [
         description: "系统提示中向模型说明当前权限模式的行为边界",
         type: "boolean",
         default: true,
+      },
+      {
+        key: "includeInstructionFiles",
+        title: "自动加载项目指令文件",
+        description:
+          "自动发现全局数据目录及项目根到工作区路径上的 AGENTS.md / CLAUDE.md（含 .local.md 覆盖层）并注入系统提示",
+        type: "boolean",
+        default: true,
+      },
+      {
+        key: "instructionFilesMaxBytes",
+        title: "项目指令文件总字节上限",
+        description: "注入系统提示的项目指令文件总字节预算，超限截断并在提示词中标注省略文件",
+        type: "number",
+        default: 32768,
+        min: 1024,
+        max: 1048576,
       },
     ],
   },

@@ -106,8 +106,10 @@ describe("W2 checkpoint 拆行（split 模式端到端）", () => {
     expect(text).toContain("提问 2");
     expect(text).toContain("第 2 轮回答");
     expect(text).toContain("提问 3");
-    // system 只有一条（快照里的 system 不重复带出）
-    expect(messages.filter((m) => m.role === "system")).toHaveLength(1);
+    // system 恰为静态提示 + 本轮动态快照两条（历史快照里的 system 不重复带出，TASK-142）
+    const systemMsgs = messages.filter((m) => m.role === "system");
+    expect(systemMsgs).toHaveLength(2);
+    expect(String(systemMsgs[1].content)).toContain("## 当前运行时状态");
     // 轮次提问不重复（快照里的 user 锚点被替换为带注记的 turn prompt，不双发）
     expect(text.split("提问 1").length - 1).toBe(1);
   });

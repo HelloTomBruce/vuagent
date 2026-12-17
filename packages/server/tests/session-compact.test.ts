@@ -126,9 +126,9 @@ describe("POST /api/sessions/:id/compact 手动压缩 (TASK-008)", () => {
     const cpDetail = (await cpDetailRes.json()) as {
       messagesSnapshot: Array<{ role: string; content?: string }>;
     };
-    expect(cpDetail.messagesSnapshot[0].role).toBe("system");
-    expect(cpDetail.messagesSnapshot[1].role).toBe("user");
-    expect(cpDetail.messagesSnapshot[1].content?.startsWith(COMPACT_SUMMARY_MARKER)).toBe(true);
+    const nonSystem = cpDetail.messagesSnapshot.filter((m) => m.role !== "system");
+    expect(nonSystem[0].role).toBe("user");
+    expect(nonSystem[0].content?.startsWith(COMPACT_SUMMARY_MARKER)).toBe(true);
   });
 
   it("压缩后再追问:模型收到摘要占位而非被折叠轮次原文,消息序列合法", async () => {
@@ -149,10 +149,9 @@ describe("POST /api/sessions/:id/compact 手动压缩 (TASK-008)", () => {
     });
 
     const messages = modelDriver.captured[modelDriver.captured.length - 1];
-    expect(messages[0].role).toBe("system");
-    // 摘要占位消息紧随 system
-    expect(messages[1].role).toBe("user");
-    expect(String(messages[1].content ?? "").startsWith(COMPACT_SUMMARY_MARKER)).toBe(true);
+    const nonSystem = messages.filter((m) => m.role !== "system");
+    expect(nonSystem[0].role).toBe("user");
+    expect(String(nonSystem[0].content ?? "").startsWith(COMPACT_SUMMARY_MARKER)).toBe(true);
     const joined = messages.map((m) => m.content || "").join("\n");
     // 被折叠轮次(第 1 轮)的完整原文不再进入上下文(摘要行只保留前 120 字符)
     expect(joined).not.toContain(`提问 1：${"背景说明".repeat(100)}`);

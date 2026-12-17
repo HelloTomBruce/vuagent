@@ -8,8 +8,11 @@ import {
   buildEnvironmentBlock,
   buildPermissionBlock,
   buildDisciplineBlock,
+  buildToolGuidanceBlock,
+  PromptSectionRegistry,
   buildSkillCatalogBlock,
   buildContextManagementBlock,
+  buildRuntimeContextSnapshot,
   collectRuntimeEnv,
   type RuntimeEnvInfo,
 } from "../src/core/system-prompt.js";
@@ -219,7 +222,7 @@ describe("③ 操作纪律块", () => {
 });
 
 describe("buildSystemPrompt 完整组装", () => {
-  it("四段齐备，自定义指令置后", () => {
+  it("默认拆分模式：静态串含环境与纪律，权限与时间移入动态快照；自定义指令置后", () => {
     const prompt = buildSystemPrompt({
       workspace: fakeWorkspace({ systemInstruction: "优先使用 pnpm" }),
       effectiveMode: "review",
@@ -229,7 +232,8 @@ describe("buildSystemPrompt 完整组装", () => {
 
     expect(prompt).toContain("高级智能体助手");
     expect(prompt).toContain("## 运行环境");
-    expect(prompt).toContain("## 权限与审批模式");
+    expect(prompt).not.toContain("当前时间");
+    expect(prompt).not.toContain("## 权限与审批模式");
     expect(prompt).toContain("## 操作纪律");
     expect(prompt).toContain("## 工作区自定义指令\n优先使用 pnpm");
     expect(prompt).toContain("## 会话上下文\n当前在做 TASK-014");
@@ -238,6 +242,18 @@ describe("buildSystemPrompt 完整组装", () => {
     expect(prompt.indexOf("## 工作区自定义指令")).toBeGreaterThan(
       prompt.indexOf("## 操作纪律")
     );
+  });
+
+  it("includeRuntimeContext=false 回退旧内联形态：环境块含时间戳，权限块内联", () => {
+    const prompt = buildSystemPrompt({
+      workspace: fakeWorkspace(),
+      effectiveMode: "review",
+      env: fakeEnv(),
+      promptConfig: { includeRuntimeContext: false },
+    });
+    expect(prompt).toContain("当前时间: 2026-11-18 11:56:42 (Asia/Shanghai, UTC+8)");
+    expect(prompt).toContain("## 权限与审批模式");
+    expect(prompt).toContain("本轮生效模式: review");
   });
 
   it("无自定义指令时不出现对应小节", () => {
@@ -274,12 +290,14 @@ describe("系统提示块化（上下文审视面数据源）", () => {
       "environment",
       "permission",
       "discipline",
+      "tool-guidance",
       "ui-interaction",
       "skills",
       "deferred-tools",
       "references",
       "finish-task",
       "context-management",
+      "project-instructions",
       "workspace-instruction",
       "session-context",
       "custom-instructions",
@@ -331,8 +349,20 @@ describe("系统提示块化（上下文审视面数据源）", () => {
     expect(prompt).toContain("## 操作纪律\n");
   });
 
-  it("块化后的完整提示词与拆分前逐字节等价（golden）", () => {
+  it("静态系统提示词 golden（不含秒级时间戳与权限模式，跨轮字节稳定）", () => {
     expect(buildSystemPrompt(richOpts)).toMatchSnapshot();
+  });
+
+  it("静态 system 前缀跨时间/跨权限模式逐字节不变（Prompt Cache 契约，TASK-142）", () => {
+    const base = { workspace: fakeWorkspace() };
+    const t1 = buildSystemPrompt({ ...base, effectiveMode: "auto", env: fakeEnv({ now: new Date("2026-12-17T10:00:00Z") }) });
+    const t2 = buildSystemPrompt({ ...base, effectiveMode: "read-only", env: fakeEnv({ now: new Date("2026-12-17T10:05:00Z") }) });
+    expect(t1).toBe(t2);
+
+    // 动态快照则如实反映差异
+    const s1 = buildRuntimeContextSnapshot({ workspace: fakeWorkspace(), effectiveMode: "auto", env: fakeEnv({ now: new Date("2026-12-17T10:00:00Z") }) });
+    const s2 = buildRuntimeContextSnapshot({ workspace: fakeWorkspace(), effectiveMode: "read-only", env: fakeEnv({ now: new Date("2026-12-17T10:05:00Z") }) });
+    expect(s1).not.toBe(s2);
   });
 });
 
@@ -395,29 +425,34 @@ describe("AgentLoop 端到端：系统提示词注入与模式声明同源", () 
     }
 
     const systemMsg = mockDriver.lastRequest?.messages?.[0];
-    return { systemMsg, events };
+    const runtimeMsg = mockDriver.lastRequest?.messages?.[1];
+    return { systemMsg, runtimeMsg, events };
   }
 
-  it("system 消息含环境披露/权限声明/操作纪律三段", async () => {
-    const { systemMsg } = await runAndCaptureSystemPrompt();
+  it("静态 system 含环境与纪律，独立 system 快照承载权限声明与当前时间", async () => {
+    const { systemMsg, runtimeMsg } = await runAndCaptureSystemPrompt();
     expect(systemMsg?.role).toBe("system");
     const content = String(systemMsg?.content ?? "");
     expect(content).toContain("## 运行环境");
     expect(content).toContain("Prompt Workspace");
-    expect(content).toContain("## 权限与审批模式");
     expect(content).toContain("## 操作纪律");
+    expect(content).not.toContain("本轮生效模式");
+
+    expect(runtimeMsg?.role).toBe("system");
+    const snapshot = String(runtimeMsg?.content ?? "");
+    expect(snapshot).toContain("## 当前运行时状态");
+    expect(snapshot).toContain("本轮生效模式: review");
+    expect(snapshot).toContain("Bash 沙箱: direct");
   });
 
   it("声明的模式与请求级权限一致（auto）", async () => {
-    const { systemMsg } = await runAndCaptureSystemPrompt("auto");
-    const content = String(systemMsg?.content ?? "");
-    expect(content).toContain("本轮生效模式: auto");
+    const { runtimeMsg } = await runAndCaptureSystemPrompt("auto");
+    expect(String(runtimeMsg?.content ?? "")).toContain("本轮生效模式: auto");
   });
 
   it("声明的模式与请求级权限一致（read-only）", async () => {
-    const { systemMsg } = await runAndCaptureSystemPrompt("read-only");
-    const content = String(systemMsg?.content ?? "");
-    expect(content).toContain("本轮生效模式: read-only");
+    const { runtimeMsg } = await runAndCaptureSystemPrompt("read-only");
+    expect(String(runtimeMsg?.content ?? "")).toContain("本轮生效模式: read-only");
   });
 });
 
@@ -558,10 +593,10 @@ describe("提示词层可配置（TASK-027：prompt 命名空间接线）", () =
       return String(mockDriver.lastRequest?.messages?.[0]?.content ?? "");
     }
 
-    it("resolver 在场但无配置记录 → 三段齐备（默认等价）", async () => {
+    it("resolver 在场但无配置记录 → 静态环境与纪律 + 动态权限快照", async () => {
       const content = await runWithPromptConfig();
       expect(content).toContain("## 运行环境");
-      expect(content).toContain("## 权限与审批模式");
+      expect(content).not.toContain("## 权限与审批模式");
       expect(content).toContain("## 操作纪律");
       expect(content).not.toContain("## 用户自定义指令");
     });
@@ -585,6 +620,142 @@ describe("提示词层可配置（TASK-027：prompt 命名空间接线）", () =
       expect(content).not.toContain("## 权限与审批模式");
       expect(content).toContain("## 操作纪律");
     });
+  });
+});
+
+describe("工具使用引导块（TASK-140：按可见性裁剪 + 跨工具引用门控）", () => {
+  const ALL = ["fs_read", "fs_write", "fs_edit", "glob", "grep", "bash_run"];
+
+  it("缺省（未传 visibleToolNames）视为全量可见，包含六类工具引导", () => {
+    const block = buildToolGuidanceBlock();
+    expect(block).toContain("## 工具使用引导");
+    for (const name of ALL) expect(block).toContain(`\`${name}\``);
+    expect(block).toContain("cat、sed、head、tail");
+    expect(block).toContain("shell find");
+    expect(block).toContain("shell grep 或 rg");
+    expect(block).toContain("exitCode");
+  });
+
+  it("全部目标工具被裁（空数组）→ 返回空串，块化组装按 empty 省略", () => {
+    expect(buildToolGuidanceBlock([])).toBe("");
+    const blocks = buildSystemPromptBlocks({
+      workspace: fakeWorkspace(),
+      effectiveMode: "auto",
+      env: fakeEnv(),
+      visibleToolNames: ["ui_form"],
+    });
+    const block = blocks.find((b) => b.id === "tool-guidance")!;
+    expect(block.text).toBe("");
+    expect(block.omittedReason).toBe("empty");
+  });
+
+  it("部分裁剪：只保留可见工具行，不出现被裁工具名", () => {
+    const block = buildToolGuidanceBlock(["fs_read", "grep", "bash_run"]);
+    expect(block).toContain("`fs_read`");
+    expect(block).toContain("`grep`");
+    expect(block).toContain("`bash_run`");
+    expect(block).not.toContain("`glob`");
+    expect(block).not.toContain("`fs_edit`");
+    expect(block).not.toContain("`fs_write`");
+    expect(block).not.toContain("shell find");
+  });
+
+  it("跨工具引用双向门控：grep→fs_read、fs_edit→fs_read、fs_write→fs_edit/fs_read", () => {
+    // grep 单独可见：不提 fs_read
+    const grepOnly = buildToolGuidanceBlock(["grep"]);
+    expect(grepOnly).toContain("`grep`");
+    expect(grepOnly).not.toContain("fs_read");
+
+    // fs_write + fs_edit（无 fs_read）：write 推荐 edit，edit 不点名 fs_read
+    const writeEdit = buildToolGuidanceBlock(["fs_write", "fs_edit"]);
+    expect(writeEdit).toContain("局部修改优先用 `fs_edit`");
+    expect(writeEdit).not.toContain("fs_read");
+
+    // fs_write 单独可见：两个引用都不出现
+    const writeOnly = buildToolGuidanceBlock(["fs_write"]);
+    expect(writeOnly).not.toContain("fs_read");
+    expect(writeOnly).not.toContain("fs_edit");
+  });
+
+  it("外部知识源块按真实可见性列检索工具（TASK-140 文案同步）", () => {
+    const blocks = buildSystemPromptBlocks({
+      workspace: fakeWorkspace(),
+      effectiveMode: "auto",
+      env: fakeEnv(),
+      references: [{ alias: "docs", path: "/tmp/docs", description: "文档目录" }],
+      visibleToolNames: ["fs_read", "glob"],
+    });
+    const ref = blocks.find((b) => b.id === "references")!;
+    expect(ref.text).toContain("优先用 glob/fs_read 检索");
+    expect(ref.text).not.toContain("bash_run");
+  });
+});
+
+describe("buildRuntimeContextSnapshot：沙箱策略对模型透明（TASK-142）", () => {
+  it("seatbelt + allowlist：声明沙箱档位、网络白名单与 fail-closed 勿绕过约束", () => {
+    const snapshot = buildRuntimeContextSnapshot({
+      workspace: fakeWorkspace(),
+      effectiveMode: "auto",
+      env: fakeEnv(),
+      sandboxProvider: "seatbelt",
+      sandboxNetworkProfile: "allowlist",
+    });
+    expect(snapshot).toContain("Bash 沙箱: seatbelt");
+    expect(snapshot).toContain("allowlist 白名单");
+    expect(snapshot).toContain("fail-closed");
+    expect(snapshot).toContain("不会降级为宿主机直跑");
+    expect(snapshot).toContain("不要换路径或换 shell 写法绕过");
+  });
+
+  it("includePermissionBlock=false：动态快照同样不披露权限模式", () => {
+    const snapshot = buildRuntimeContextSnapshot({
+      workspace: fakeWorkspace(),
+      effectiveMode: "auto",
+      env: fakeEnv(),
+      includePermissionBlock: false,
+    });
+    expect(snapshot).toContain("## 当前运行时状态");
+    expect(snapshot).not.toContain("本轮生效模式");
+    expect(snapshot).not.toContain("工作区权限");
+  });
+
+  it("direct 模式：如实声明未开系统沙箱，不附带沙箱拒绝约束", () => {
+    const snapshot = buildRuntimeContextSnapshot({
+      workspace: fakeWorkspace(),
+      effectiveMode: "review",
+      env: fakeEnv(),
+    });
+    expect(snapshot).toContain("Bash 沙箱: direct");
+    expect(snapshot).not.toContain("fail-closed");
+  });
+});
+
+describe("PromptSectionRegistry（TASK-144：轻量提示词块注册表）", () => {
+  const opts = { workspace: fakeWorkspace(), effectiveMode: "auto" as const };
+
+  it("按 order 升序组装，同 order 保持注册先后；重复 id 与非有限 order 抛错", () => {
+    const registry = new PromptSectionRegistry()
+      .register({ id: "discipline", label: "后", source: "builtin", order: 20, render: () => ({ text: "B" }) })
+      .register({ id: "identity", label: "先", source: "builtin", order: 10, render: () => ({ text: "A" }) })
+      .register({ id: "skills", label: "同序1", source: "builtin", order: 20, render: () => ({ text: "C" }) });
+    expect(registry.buildBlocks(opts).map((b) => b.id)).toEqual(["identity", "discipline", "skills"]);
+    expect(() =>
+      registry.register({ id: "identity", label: "dup", source: "builtin", order: 1, render: () => ({ text: "x" }) })
+    ).toThrow(/Duplicate prompt section id/);
+    expect(() =>
+      registry.register({ id: "references", label: "nan", source: "builtin", order: Number.NaN, render: () => ({ text: "x" }) })
+    ).toThrow(/finite number/);
+  });
+
+  it("空文本块缺省补 omittedReason=empty，供审视面解释未注入原因", () => {
+    const registry = new PromptSectionRegistry().register({
+      id: "references",
+      label: "空块",
+      source: "builtin",
+      order: 10,
+      render: () => ({ text: "" }),
+    });
+    expect(registry.buildBlocks(opts)[0]).toMatchObject({ text: "", omittedReason: "empty" });
   });
 });
 

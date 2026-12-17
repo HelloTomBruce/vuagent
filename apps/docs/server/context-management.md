@@ -48,3 +48,26 @@
 3. **`tools`**：工具定义与执行结果占用。
 
 前端组件 `VaContextWindow` 可以直接消费这三段数据，在界面上直观展示彩色的分段进度条，让用户和管理员对当前上下文的水位一目了然。
+
+---
+
+## 系统提示词组装与缓存治理
+
+`@vuagent/server` 将系统提示词拆分为**静态前缀**与**动态运行时快照**，避免每轮变化的状态打穿模型端 Prompt Cache：
+
+- **静态 System Prompt**：身份、平台/工作区路径、操作纪律、工具使用引导（按工具可见性裁剪）、技能目录、项目指令文件与自定义指令。由轻量 `PromptSectionRegistry` 按显式顺序组装。
+- **动态运行时快照**：当前时间（含时区）、本轮生效权限模式、工作区权限与 Bash 沙箱策略（`direct` / `seatbelt` / `windows-account`、网络白名单档位），作为独立的第二条 `system` 消息注入；历史回放时旧快照自动跳过、每轮刷新。
+
+### `prompt` 命名空间关键配置
+
+| 配置键 | 默认值 | 说明 |
+| --- | --- | --- |
+| `prompt.includeRuntimeContext` | `true` | 开启静态/动态拆分；置为 `false` 可回退到时间戳与权限块内联进系统提示的旧形态 |
+| `prompt.includeInstructionFiles` | `true` | 自动发现全局数据目录（`~/.vuagent/AGENTS.md`）及项目根到工作区路径上的 `AGENTS.md` / `CLAUDE.md`（含 `.local.md` 覆盖层） |
+| `prompt.instructionFilesMaxBytes` | `32768` | 项目指令文件注入系统提示的总字节预算，超限截断并在提示词中标注省略文件 |
+| `prompt.includeEnvironmentBlock` / `includePermissionBlock` | `true` | 控制环境块与权限块的注入（拆分模式下权限声明由动态快照承载） |
+| `prompt.customInstructions` | `""` | 追加在系统提示末尾的全局自定义指令（上限 4000 字符） |
+
+### 工具排序契约
+
+下发给模型的工具定义采用确定性的 code-unit 字典序（不依赖系统 `localeCompare`）：基础工具按名称排序，轮内通过 `tool_search` 新激活的延迟工具按激活顺序追加在末尾，保证跨机器、跨重启的前缀缓存稳定。

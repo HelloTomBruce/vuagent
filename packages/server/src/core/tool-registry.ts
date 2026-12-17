@@ -74,6 +74,14 @@ export function sanitizeSchemaForModel(schema: unknown): Record<string, unknown>
 }
 
 /**
+ * 工具名 code-unit 字典序比较器（TASK-143，对齐 DSH compareToolNames）：
+ * 不用 localeCompare——避免不同机器/系统 locale 下顺序漂移，保证跨环境字节稳定。
+ */
+export function compareToolNames(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/**
  * 工具注册中心与沙箱执行器 (ToolRegistry)
  * 负责大模型 Function Calling 的元数据转换、入参校验、执行超时控制与异常隔离
  */
@@ -144,7 +152,6 @@ export class ToolRegistry {
         if (!appendIndex.has(name)) appendIndex.set(name, idx);
       });
     }
-    const compareAscii = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
     return this.list()
       .filter((t) => !disabled || !disabled.has(t.name))
       .filter((t) => !hidden || !hidden.has(t.name))
@@ -154,7 +161,7 @@ export class ToolRegistry {
         if (ai !== undefined && bi !== undefined) return ai - bi;
         if (ai !== undefined) return 1;
         if (bi !== undefined) return -1;
-        return compareAscii(a.name, b.name);
+        return compareToolNames(a.name, b.name);
       })
       .map((t) => ({
         type: "function",

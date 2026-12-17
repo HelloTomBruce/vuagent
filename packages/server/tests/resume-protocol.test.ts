@@ -120,6 +120,8 @@ describe("mid-turn resume 转正（TASK-101，v0.14）", () => {
           turnId: "turn-dead",
           stepIndex: 1,
           messagesSnapshot: [
+            { role: "system", content: "旧静态系统提示" },
+            { role: "system", content: "## 当前运行时状态\n- 当前时间: 2000-01-01" },
             { role: "user", content: "old prompt" },
             {
               role: "assistant",
@@ -184,6 +186,30 @@ describe("mid-turn resume 转正（TASK-101，v0.14）", () => {
     };
     expect(plainStart.resumed).toBeUndefined();
     expect(plainStart.resumedCheckpointId).toBeUndefined();
+  });
+
+  it("续跑过滤快照内旧 system 消息：仅保留本轮新静态提示与新运行时快照（评审回归）", async () => {
+    const { loop, session, mockDriver } = await setupWithCheckpoint();
+    let capturedMessages: Array<{ role: string; content?: unknown }> = [];
+    const original = mockDriver.generateStream.bind(mockDriver);
+    vi.spyOn(mockDriver, "generateStream").mockImplementation((req) => {
+      capturedMessages = req.messages as Array<{ role: string; content?: unknown }>;
+      return original(req);
+    });
+
+    for await (const _evt of loop.runTurn({
+      sessionId: session.id,
+      workspaceId: session.workspaceId,
+      prompt: "继续完成",
+      resumeFromCheckpointId: "cp-resume-target",
+    })) void _evt;
+
+    const systemMsgs = capturedMessages.filter((m) => m.role === "system");
+    // 静态 system + 本轮运行时快照 + 续跑诚实注释 = 3 条，绝无旧快照的 2000-01-01
+    expect(systemMsgs).toHaveLength(3);
+    expect(JSON.stringify(systemMsgs)).not.toContain("2000-01-01");
+    expect(JSON.stringify(systemMsgs)).not.toContain("旧静态系统提示");
+    expect(capturedMessages.some((m) => m.role === "user" && m.content === "old prompt")).toBe(true);
   });
 
   it("不携带 resumeFromCheckpointId → 常规口径（无 TURN_RESUMED，行为不变）", async () => {

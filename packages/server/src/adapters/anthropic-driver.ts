@@ -274,7 +274,9 @@ export class AnthropicDriver implements IModelDriver {
   }
 
   async *generateStream(req: ModelDriverRequest): AsyncIterable<ModelStreamChunk> {
-    const url = `${this.baseUrl.replace(/\/+$/, "")}/v1/messages`;
+    // 官方及多数网关 baseUrl 已含 /v1（如 https://api.anthropic.com/v1），先归一再拼路径，
+    // 避免与 verify-capabilities 探测不一致而拼出 /v1/v1/messages（评审修复）
+    const url = `${this.baseUrl.replace(/\/+$/, "").replace(/\/v1$/i, "")}/v1/messages`;
 
     const headers: Record<string, string> = {
       "Content-Type": "application/json",

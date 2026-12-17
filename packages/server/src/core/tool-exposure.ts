@@ -1,5 +1,6 @@
 import { TOOL_SEARCH_TOOL_NAME, VuagentContextToolNames } from "@vuagent/protocol";
 import { FINISH_TASK_TOOL_NAME } from "./finish-task.js";
+import { compareToolNames } from "./tool-registry.js";
 import type { HarnessTool } from "./types.js";
 
 /**
@@ -77,7 +78,7 @@ export function resolveToolExposure(input: ToolExposureInput): ToolExposure {
   );
   const deferrable = visible
     .filter((t) => t.deferrable === true)
-    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    .sort((a, b) => compareToolNames(a.name, b.name));
   const shouldDefer =
     input.hasToolSearch &&
     deferrable.length > 0 &&

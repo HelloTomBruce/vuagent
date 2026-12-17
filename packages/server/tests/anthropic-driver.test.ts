@@ -277,6 +277,13 @@ describe("AnthropicDriver 请求体映射", () => {
     await collect(driver, {});
     expect(fetchImpl.captured.url).toBe("http://x/v1/messages");
   });
+
+  it("baseUrl 已含尾部 /v1（如官方预设 https://api.anthropic.com/v1）：归一化为 /v1/messages 而非 /v1/v1/messages", async () => {
+    const fetchImpl = anthropicSseFetch([{ type: "message_stop" }]);
+    const driver = new AnthropicDriver("k", "https://api.anthropic.com/v1", { fetchImpl, resilience: false });
+    await collect(driver, {});
+    expect(fetchImpl.captured.url).toBe("https://api.anthropic.com/v1/messages");
+  });
 });
 
 describe("AnthropicDriver 错误分类与韧性", () => {

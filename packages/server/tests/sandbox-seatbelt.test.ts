@@ -225,12 +225,17 @@ describe("bash-run × sandbox 二注入（M2 §2）", () => {
       stderr: string;
       exitCode: number;
       sandboxRefused?: boolean;
+      hint?: string;
     };
     expect(result.sandboxRefused).toBe(true);
     expect(result.exitCode).toBe(-1);
     expect(result.stdout).toBe("");
     expect(result.stderr).toContain("probe 未通过");
     expect(result.stderr).toContain("第二行");
+    // TASK-143：附带模型可执行指引——明确 fail-closed 未直跑，禁止换路径/换写法绕过
+    expect(result.hint).toContain("fail-closed");
+    expect(result.hint).toContain("未在宿主机执行");
+    expect(result.hint).toContain("不要换路径或换 shell 写法重试绕过");
   });
 
   it("resolveSandbox 返回 undefined → direct：现状路径逐字节不变（零回归）", async () => {

@@ -9,7 +9,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import type { HarnessTool, ToolExecutionContext } from "../src/core/types.js";
-import { FsEditTool, FsReadTool } from "../src/tools/system/fs-tools.js";
+import { FsEditTool, FsReadTool, FsWriteTool } from "../src/tools/system/fs-tools.js";
 import { GlobTool, GrepTool, globToRegExp } from "../src/tools/system/search-tools.js";
 import { WebFetchTool, assertFetchableUrl } from "../src/tools/web/web-tools.js";
 import { ActionHub } from "../src/core/action-hub.js";
@@ -127,11 +127,18 @@ describe("fs_edit（精确字符串替换）", () => {
     ).rejects.toThrow(/不存在/);
   });
 
-  it("越界路径拒绝（沙箱边界）", async () => {
+  it("越界路径拒绝（沙箱边界）：fs_read / fs_write / fs_edit 均附带勿用 bash 绕过的指引", async () => {
     const ws = await makeWorkspace();
-    await expect(
-      execTool(FsEditTool, ws, { filePath: "../outside.txt", oldString: "a", newString: "b" })
-    ).rejects.toThrow(/Security Violation/);
+    const cases: Array<[HarnessTool, Record<string, unknown>]> = [
+      [FsReadTool, { filePath: "../outside.txt" }],
+      [FsWriteTool, { filePath: "../outside.txt", content: "x" }],
+      [FsEditTool, { filePath: "../outside.txt", oldString: "a", newString: "b" }],
+    ];
+    for (const [tool, args] of cases) {
+      await expect(execTool(tool, ws, args)).rejects.toThrow(
+        /Security Violation[\s\S]*请向用户确认，不要默认改用 bash_run 绕过边界/
+      );
+    }
   });
 });
 

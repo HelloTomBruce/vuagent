@@ -13,7 +13,14 @@ import { resolveContextWindow } from "./model-catalog.js";
 import { resolveEffectivePermissionMode } from "./permissions.js";
 import { parseReferenceDeclarations, resolveReferences } from "./references.js";
 import type { SkillRegistry } from "./skill-registry.js";
-import { buildSystemPromptBlocks, type PromptBlock } from "./system-prompt.js";
+import {
+  buildRuntimeContextSnapshot,
+  buildSystemPromptBlocks,
+  collectRuntimeEnv,
+  type PromptBlock,
+  type SandboxEnforcement,
+} from "./system-prompt.js";
+import { resolveProjectInstructions } from "./workspace-instructions.js";
 import { computeBaseHiddenTools, resolveToolExposure } from "./tool-exposure.js";
 import type { ToolRegistry } from "./tool-registry.js";
 import type { HarnessTool } from "./types.js";
@@ -184,6 +191,7 @@ export function createContextMaterialBuilder(deps: ContextMaterialDeps) {
       if (decls.length === 0) return [];
       return resolveReferences(decls, workspace.rootPath);
     })();
+    const projectInstructions = await resolveProjectInstructions(promptCfg, workspace.rootPath);
 
     const registeredTools = deps.toolRegistry.list();
     const globalDisabled = await deps.toolConfigRepo.disabledNames();
@@ -234,17 +242,24 @@ export function createContextMaterialBuilder(deps: ContextMaterialDeps) {
     // 提示词块：只透传 agent-loop 实际使用的 promptConfig 键（includeDisciplineBlock /
     // disciplineStyle 在 agent-loop 侧从未接线，属未生效的配置项——审视面若跟着展示，
     // 会出现「这里显示已关闭、模型那边其实还在注入」的假象）
+    const splitRuntime = promptCfg.includeRuntimeContext !== false;
+    const securityCfg = splitRuntime
+      ? await namespace("security", getNamespaceSchema("security")!)
+      : undefined;
     const promptBlocks = buildSystemPromptBlocks({
       workspace,
       effectiveMode,
       sessionSystemContext: session.systemContext,
       skillCatalog,
       references,
+      projectInstructions,
+      visibleToolNames: exposure.visible.map((t: HarnessTool) => t.name),
       deferredTools: deferredForPrompt,
       promptConfig: {
         customInstructions: promptCfg.customInstructions as string,
         includeEnvironmentBlock: promptCfg.includeEnvironmentBlock as boolean,
         includePermissionBlock: promptCfg.includePermissionBlock as boolean,
+        includeRuntimeContext: promptCfg.includeRuntimeContext as boolean,
         finishTaskEnforced: policy.finishTaskMode === "enforced",
         contextManagementMode:
           policy.managementMode === "harness" ? undefined : policy.managementMode,
@@ -252,6 +267,21 @@ export function createContextMaterialBuilder(deps: ContextMaterialDeps) {
         uiInteractionCapabilities,
       },
     });
+    if (splitRuntime) {
+      promptBlocks.push({
+        id: "runtime-context",
+        label: "动态运行时状态",
+        source: "builtin",
+        text: buildRuntimeContextSnapshot({
+          workspace,
+          effectiveMode,
+          env: collectRuntimeEnv(workspace.rootPath),
+          sandboxProvider: securityCfg?.sandboxProvider as SandboxEnforcement | undefined,
+          sandboxNetworkProfile: securityCfg?.sandboxNetworkProfile as "allowlist" | "open" | undefined,
+          includePermissionBlock: promptCfg.includePermissionBlock as boolean,
+        }),
+      });
+    }
 
     // 「下一轮开局」会下发的工具定义：延迟工具未激活 → 只有目录没有 schema
     const hideForDefinitions = new Set(baseHidden);

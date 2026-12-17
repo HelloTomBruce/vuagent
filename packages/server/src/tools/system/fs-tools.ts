@@ -15,7 +15,10 @@ function resolveInWorkspace(rootPath: string, rawPath: string): string {
   const safePath = path.resolve(rootPath, rawPath);
   const rel = path.relative(rootPath, safePath);
   if (rel.startsWith("..") || path.isAbsolute(rel)) {
-    throw new Error(`[Security Violation] Path [${rawPath}] outside workspace sandbox`);
+    throw new Error(
+      `[Security Violation] Path [${rawPath}] outside workspace sandbox。` +
+        "文件工具仅限工作区内路径；如确需访问工作区外文件，请向用户确认，不要默认改用 bash_run 绕过边界。"
+    );
   }
   return safePath;
 }
@@ -28,7 +31,7 @@ export const FsReadTool: HarnessTool = {
     "- 返回 { filePath, content, sizeBytes, totalLines, truncated }；content 为 UTF-8 文本。",
     "- 全量读（不带 offset/limit）不做截断——大文件会占用大量上下文，超过 2000 行的文件请务必带 offset/limit 分页读取。",
     "- offset 为 1-based 起始行号，limit 为本次最多读取的行数（缺省 2000）；truncated=true 表示后面还有内容，用 offset 接续读。",
-    "- 路径按工作区根目录解析；越出工作区的路径（如 ../、绝对路径指向外部）会被拒绝并返回 Security Violation 错误。",
+    "- 路径按工作区根目录解析；越出工作区的路径（如 ../、绝对路径指向外部）会被拒绝并返回 Security Violation 错误——此时请向用户确认，不要改用 bash_run 绕过边界。",
     "- 文件不存在或非 UTF-8 可读时返回错误信息，不会静默返回空内容。",
   ].join("\n"),
   parameters: FsReadParamsSchema, // TASK-055：契约收口至 @vuagent/protocol
@@ -79,7 +82,7 @@ export const FsWriteTool: HarnessTool = {
     "- 全量覆写语义：content 会完整替换目标文件内容，不是追加；修改既有文件前应先用 fs_read 读取。",
     "- 局部修改优先用 fs_edit（精确字符串替换），避免大文件全量重写浪费上下文。",
     "- 父目录不存在时自动递归创建；返回 { filePath, success, writtenBytes }。",
-    "- 路径按工作区根目录解析；越出工作区的路径会被拒绝并返回 Security Violation 错误。",
+    "- 路径按工作区根目录解析；越出工作区的路径会被拒绝并返回 Security Violation 错误——此时请向用户确认，不要改用 bash_run 绕过边界。",
   ].join("\n"),
   parameters: FsWriteParamsSchema, // TASK-055：契约收口至 @vuagent/protocol
   riskLevel: "medium",
@@ -111,7 +114,7 @@ export const FsEditTool: HarnessTool = {
     "- oldString 在文件中必须唯一匹配；出现多次会被拒绝并报出匹配次数——此时扩大上下文（多带几行前后文）使其唯一，或显式传 replaceAll=true 全部替换。",
     "- 0 次匹配会报错：常见原因是缩进/换行/全半角不一致，用 fs_read 原文复制，不要凭记忆拼。",
     "- 返回 { filePath, success, replaced, sizeBytes }；replaced 为实际替换次数。",
-    "- 路径按工作区根目录解析；越出工作区的路径会被拒绝并返回 Security Violation 错误。",
+    "- 路径按工作区根目录解析；越出工作区的路径会被拒绝并返回 Security Violation 错误——此时请向用户确认，不要改用 bash_run 绕过边界。",
   ].join("\n"),
   parameters: FsEditParamsSchema, // TASK-055：契约收口至 @vuagent/protocol
   riskLevel: "medium",

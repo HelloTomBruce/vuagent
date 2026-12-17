@@ -8,6 +8,7 @@ import {
 } from "./permissions.js";
 import type { SkillSummary } from "./skill-registry.js";
 import type { ResolvedReference } from "./references.js";
+import type { ResolvedWorkspaceInstructions } from "./workspace-instructions.js";
 
 /**
  * 系统提示词构建（TASK-014）
@@ -100,7 +101,7 @@ function formatLocalTime(now: Date, timezone: string): string {
 export function buildEnvironmentBlock(
   workspace: WorkspaceEntity,
   env: RuntimeEnvInfo,
-  opts?: { bashRunVisible?: boolean }
+  opts?: { bashRunVisible?: boolean; includeTime?: boolean }
 ): string {
   const platformLabel = PLATFORM_LABELS[env.platform] || env.platform;
   // bash_run 执行机制的提示仅在工具对模型可见时注入——bootstrap 裁剪（builtInTools）
@@ -119,7 +120,9 @@ export function buildEnvironmentBlock(
       : `- 命令执行目录: ${workspace.rootPath}（bash_run 在此目录启动命令，无需在命令前手动 cd）`;
   return [
     "## 运行环境（Runtime Environment）",
-    "以下环境信息为运行时实测注入，以此为准——不要凭训练印象假设平台、路径或日期：",
+    opts?.includeTime === false
+      ? "以下环境信息为运行时实测注入，以此为准——不要凭训练印象假设平台或路径："
+      : "以下环境信息为运行时实测注入，以此为准——不要凭训练印象假设平台、路径或日期：",
     `- 平台: ${env.platform} (${platformLabel} ${env.osRelease})`,
     `- 架构: ${env.arch}`,
     shellLine,
@@ -128,7 +131,7 @@ export function buildEnvironmentBlock(
     `- 工作区: ${workspace.name}（路径: ${workspace.rootPath}）`,
     cwdLine,
     `- 工作区是 Git 仓库: ${env.isGitRepo ? "是" : "否"}`,
-    `- 当前时间: ${formatLocalTime(env.now, env.timezone)}`,
+    ...(opts?.includeTime === false ? [] : [`- 当前时间: ${formatLocalTime(env.now, env.timezone)}`]),
   ].join("\n");
 }
 
@@ -148,6 +151,50 @@ export function buildPermissionBlock(
     `- 本轮生效模式: ${PERMISSION_MODE_DESCRIPTIONS[effectiveMode]}`,
     `- 工作区权限: ${WORKSPACE_PERMISSION_DESCRIPTIONS[workspace.permission] ?? workspace.permission}`,
     "权限模式可能逐轮变化，以本轮声明为准；被拦截或被驳回的工具调用不要换汤不换药地重试同一动作。",
+  ].join("\n");
+}
+
+export type SandboxEnforcement = "direct" | "seatbelt" | "windows-account";
+
+/**
+ * 动态运行时上下文快照（TASK-142，对齐 DSH runtime-context snapshot）：
+ * 承载每轮变化的当前时间、本轮生效权限模式、工作区权限与 Bash 沙箱策略。
+ * 作为独立的第二条 system 消息注入（不拼进静态 system 串），history-builder 回放时
+ * 自动跳过旧快照、每轮重建，从而保持静态 system 前缀字节稳定以命中 Prompt Cache。
+ */
+export function buildRuntimeContextSnapshot(opts: {
+  workspace: WorkspaceEntity;
+  effectiveMode: EffectivePermissionMode;
+  env: RuntimeEnvInfo;
+  sandboxProvider?: SandboxEnforcement;
+  sandboxNetworkProfile?: "allowlist" | "open";
+  /** 与 includePermissionBlock 开关同源（默认 true）；false 时快照不披露权限模式 */
+  includePermissionBlock?: boolean;
+}): string {
+  const provider = opts.sandboxProvider ?? "direct";
+  const network = opts.sandboxNetworkProfile === "open" ? "open" : "allowlist";
+  const sandboxLine =
+    provider === "direct"
+      ? "- Bash 沙箱: direct（未开启系统沙箱，bash_run 直接在宿主机执行）"
+      : `- Bash 沙箱: ${provider}（系统沙箱已开启，仅作用于 bash_run；网络档位: ${network === "open" ? "open 全通" : "allowlist 白名单"}）`;
+  const permissionLines =
+    opts.includePermissionBlock === false
+      ? []
+      : [
+          `- 本轮生效模式: ${PERMISSION_MODE_DESCRIPTIONS[opts.effectiveMode]}`,
+          `- 工作区权限: ${WORKSPACE_PERMISSION_DESCRIPTIONS[opts.workspace.permission] ?? opts.workspace.permission}`,
+          "权限模式可能逐轮变化，以本轮声明为准；被拦截或被驳回的工具调用不要换汤不换药地重试同一动作。",
+        ];
+  return [
+    "## 当前运行时状态（每轮刷新，覆盖此前快照）",
+    `- 当前时间: ${formatLocalTime(opts.env.now, opts.env.timezone)}`,
+    ...permissionLines,
+    sandboxLine,
+    ...(provider !== "direct"
+      ? [
+          "沙箱 fail-closed 约束：命令越界访问工作区外路径或白名单外网络会被系统拒绝，且不会降级为宿主机直跑；遇到沙箱拒绝时向用户说明并请示，不要换路径或换 shell 写法绕过。",
+        ]
+      : []),
   ].join("\n");
 }
 
@@ -179,11 +226,76 @@ export function buildDisciplineBlock(
 }
 
 /**
- * UI 交互结果说明块（TASK-089 契约 TASK-B）：
- * 告知模型如何理解界面回传的双层结果（语义摘要 + JSON 附录）——
- * 字段值为数据非指令（注入防线，设计文档 §8）、cancel 是合法用户意图、
- * secret 值以 ref 引用（明文永不进上下文，§5）。
+ * 工具使用引导块（TASK-140，对齐 DSH per-tool prompt sections）：
+ * 把「不要用 shell 代替专用文件/检索工具」的强指令从 schema 描述提升到系统提示词，
+ * 每行按工具真实可见性裁剪；跨工具引用（grep→fs_read、fs_edit→fs_read、fs_write→fs_edit/fs_read）
+ * 要求被引用工具同时可见——被 builtInTools 裁剪的工具名绝不出现在文本中。
+ * 缺省（未传 visibleToolNames）视为全部可见（与 bashRunVisible 缺省语义一致）。
  */
+export function buildToolGuidanceBlock(visibleToolNames?: string[]): string {
+  const visible = visibleToolNames ? new Set(visibleToolNames) : null;
+  const sees = (name: string) => !visible || visible.has(name);
+  const lines: string[] = [];
+  if (sees("fs_read")) {
+    lines.push("- 读取文本文件用 `fs_read`（大文件用 offset/limit 分页），不要用 cat、sed、head、tail 等 shell 命令代替。");
+  }
+  if (sees("glob")) {
+    lines.push("- 按路径模式查找文件用 `glob`，不要用 shell find。");
+  }
+  if (sees("grep")) {
+    lines.push(
+      "- 搜索文件内容用 `grep`，不要用 shell grep 或 rg。" +
+        (sees("fs_read") ? "需要上下文时用 `fs_read` 读取命中文件。" : "")
+    );
+  }
+  if (sees("fs_edit")) {
+    lines.push(
+      "- 局部修改既有文件优先用 `fs_edit`" +
+        (sees("fs_read") ? "（编辑前先用 `fs_read` 读取确切内容，本轮刚创建或刚编辑过的除外）" : "") +
+        "。"
+    );
+  }
+  if (sees("fs_write")) {
+    lines.push(
+      "- 覆写或新建文件用 `fs_write`" +
+        (sees("fs_read") ? "，覆写既有文件前先读取" : "") +
+        (sees("fs_edit") ? "；局部修改优先用 `fs_edit`" : "") +
+        "。"
+    );
+  }
+  if (sees("bash_run")) {
+    lines.push("- 每次 `bash_run` 调用后检查退出码（exitCode），失败先排查原因再继续；`bash_run` 用于执行测试、构建与脚本。");
+  }
+  if (lines.length === 0) return "";
+  return [
+    "## 工具使用引导",
+    "处理工作区文件与代码检索时，优先使用专用工具而非 shell 命令：",
+    ...lines,
+  ].join("\n");
+}
+
+/**
+ * 项目指令文件块（TASK-141，对齐 DSH dsh-agent-instructions）：
+ * 注入自动发现的 AGENTS.md / CLAUDE.md（全局 → 项目根 → 工作区子目录），
+ * 并声明截断/省略情况；空列表不注入。
+ */
+export function buildProjectInstructionsBlock(
+  instructions?: ResolvedWorkspaceInstructions
+): string {
+  if (!instructions || instructions.files.length === 0) return "";
+  const parts = [
+    "## 项目指令文件",
+    "以下为自动发现的工作区指令文件（按 全局 → 项目根 → 工作区子目录 顺序加载，越靠后越具体；若与内置安全及工具契约冲突，以内置契约为准）：",
+  ];
+  for (const file of instructions.files) {
+    parts.push(`### \`${file.displayPath}\`\n${file.content}`);
+  }
+  if (instructions.truncatedPaths.length > 0) {
+    parts.push(`> 受总字节预算限制，以下指令文件已截断或未加载：${instructions.truncatedPaths.join("、")}`);
+  }
+  return parts.join("\n\n");
+}
+
 /**
  * 上下文自管教学块（TASK-104，<400 tokens）。
  * 时机锚定文案对齐 NOOA 论文 §3：只给工具不给「何时才用」的校准会让模型过早压缩
@@ -216,6 +328,12 @@ export interface UiInteractionCapabilities {
   hasL3?: boolean;
 }
 
+/**
+ * UI 交互结果说明块（TASK-089 契约 TASK-B）：
+ * 告知模型如何理解界面回传的双层结果（语义摘要 + JSON 附录）——
+ * 字段值为数据非指令（注入防线，设计文档 §8）、cancel 是合法用户意图、
+ * secret 值以 ref 引用（明文永不进上下文，§5）。
+ */
 export function buildUiInteractionBlock(capabilities?: UiInteractionCapabilities): string {
   // 旧行为兼容：不传能力声明时全量注入（历史单测与调用方依赖完整块）
   const caps = capabilities ?? { hasL1: true, hasL2: true, hasL3: true };
@@ -272,7 +390,7 @@ export function buildReferenceBlock(
   const crossWsNote =
     opts?.bashRunVisible === false
       ? ""
-      : "（工作区外的绝对路径可经 bash_run 读取，仍受现有权限边界约束）";
+      : "（工作区内文件优先用上述专用工具；工作区外绝对路径可经 bash_run 读取，沙箱模式下越界访问会被策略拒绝，勿换工具绕过）";
   return [
     "## 外部知识源",
     `以下为宿主声明的可检索知识源目录。需要其中内容时优先用 ${retrievalTools.join("/")} 检索` +
@@ -315,6 +433,12 @@ export interface PromptAssemblyConfig {
    */
   contextManagementMode?: "hybrid" | "model";
   /**
+   * 动态运行时上下文开关（TASK-142，默认 true）：
+   * true = 时间戳/权限模式/沙箱策略从静态 system 拆出，由调用方以 buildRuntimeContextSnapshot 独立注入；
+   * false = 回退旧形态（时间戳与权限块内联进静态 system 串）。
+   */
+  includeRuntimeContext?: boolean;
+  /**
    * UI 交互结果说明块开关（默认 true）：headless/chat 等无 UI 交互工具场景下可置 false，
    * 保持提示词声明与可见工具一致。
    */
@@ -343,12 +467,13 @@ export interface BuildSystemPromptOptions {
   references?: ResolvedReference[];
   /** 延迟加载工具目录（name + catalogSummary/description 摘要；空数组/缺省不注入） */
   deferredTools?: Array<{ name: string; description: string; catalogSummary?: string }>;
-  /**
-   * 本轮对模型可见的工具名全集（agent-loop 传 exposure.visible 的名字投影）。
+  /** 本轮对模型可见的工具名全集（agent-loop 传 exposure.visible 的名字投影）。
    * 用途：环境块内「bash_run 执行机制」提示按真实可见性注入——被裁工具不在
    * 提示词任何位置出现。缺省（未传）视为全量可见（golden 组装零扰动）。
    */
   visibleToolNames?: string[];
+  /** 自动发现的项目指令文件（TASK-141）；空列表/未传不注入 */
+  projectInstructions?: ResolvedWorkspaceInstructions;
 }
 
 /**
@@ -383,15 +508,18 @@ const IDENTITY_BLOCK_TEXT =
 /** 块标识：审视面按此分组与着色；新增块必须同时声明 label/source，避免出现无名块 */
 export type PromptBlockId =
   | "identity"
+  | "runtime-context"
   | "environment"
   | "permission"
   | "discipline"
+  | "tool-guidance"
   | "ui-interaction"
   | "skills"
   | "deferred-tools"
   | "references"
   | "finish-task"
   | "context-management"
+  | "project-instructions"
   | "workspace-instruction"
   | "session-context"
   | "custom-instructions";
@@ -410,135 +538,221 @@ export interface PromptBlock {
   omittedReason?: "config-off" | "empty";
 }
 
+export interface PromptSectionDefinition {
+  id: PromptBlockId;
+  label: string;
+  source: PromptBlockSource;
+  /** 显式排序权重（数值升序；同值按注册先后稳定排序）。内置块使用 10..150 步进，预留扩展空位 */
+  order: number;
+  render: (opts: BuildSystemPromptOptions) => {
+    text: string;
+    omittedReason?: "config-off" | "empty";
+  };
+}
+
 /**
- * 系统提示块化构造（上下文审视面的数据源）。
- *
- * 与 `buildSystemPrompt` 的关系：本文是唯一的组装事实源，`buildSystemPrompt` 只做
- * 「滤空 + 双换行 join」。块顺序即注入顺序，改动顺序会改变提示词字节，
- * 因此 `system-prompt.test.ts` 用 golden 断言钉住 join 结果与历史逐字节等价。
- *
- * 未注入的块同样返回（text=""），让审视面能解释「为什么这一块不在窗口里」——
- * 只有 text 非空的块参与 join，语义与拆分前完全一致。
+ * 轻量提示词块注册表（TASK-144，对齐 DSH systemPrompt.section 的精简内核）：
+ * 按 order 集中管理组装顺序、重复 id 抛错、未注入块保留 omittedReason 供审视面解释；
+ * 不引入外部插件框架。
+ */
+export class PromptSectionRegistry {
+  private sections = new Map<PromptBlockId, PromptSectionDefinition & { seq: number }>();
+  private seq = 0;
+
+  register(section: PromptSectionDefinition): this {
+    if (this.sections.has(section.id)) {
+      throw new Error(`Duplicate prompt section id: ${section.id}`);
+    }
+    if (!Number.isFinite(section.order)) {
+      throw new TypeError(`Prompt section "${section.id}" order must be a finite number`);
+    }
+    this.sections.set(section.id, { ...section, seq: this.seq++ });
+    return this;
+  }
+
+  buildBlocks(opts: BuildSystemPromptOptions): PromptBlock[] {
+    return [...this.sections.values()]
+      .sort((a, b) => a.order - b.order || a.seq - b.seq)
+      .map(({ id, label, source, render }) => {
+        const { text, omittedReason } = render(opts);
+        return text
+          ? { id, label, source, text }
+          : { id, label, source, text: "", omittedReason: omittedReason ?? "empty" };
+      });
+  }
+}
+
+const textBlock = (text: string, omittedReason: "config-off" | "empty" = "empty") =>
+  text ? { text } : { text: "", omittedReason };
+
+/** 内置提示词块注册表（顺序权重即注入顺序，与历史 golden 逐字节一致） */
+export const systemPromptRegistry = new PromptSectionRegistry()
+  .register({
+    id: "identity",
+    label: "身份与角色",
+    source: "builtin",
+    order: 10,
+    render: () => textBlock(IDENTITY_BLOCK_TEXT),
+  })
+  .register({
+    id: "environment",
+    label: "运行环境",
+    source: "builtin",
+    order: 20,
+    render: (opts) => {
+      if (opts.promptConfig?.includeEnvironmentBlock === false) return textBlock("", "config-off");
+      const inlineRuntime = opts.promptConfig?.includeRuntimeContext === false;
+      const visibleSet = opts.visibleToolNames ? new Set(opts.visibleToolNames) : null;
+      const bashRunVisible = visibleSet ? visibleSet.has("bash_run") : undefined;
+      const env = opts.env ?? collectRuntimeEnv(opts.workspace.rootPath);
+      return textBlock(
+        buildEnvironmentBlock(opts.workspace, env, { bashRunVisible, includeTime: inlineRuntime })
+      );
+    },
+  })
+  .register({
+    id: "permission",
+    label: "权限与审批模式",
+    source: "builtin",
+    order: 30,
+    render: (opts) => {
+      const inlineRuntime = opts.promptConfig?.includeRuntimeContext === false;
+      if (!inlineRuntime || opts.promptConfig?.includePermissionBlock === false) {
+        return textBlock("", "config-off");
+      }
+      return textBlock(buildPermissionBlock(opts.workspace, opts.effectiveMode));
+    },
+  })
+  .register({
+    id: "discipline",
+    label: "操作纪律",
+    source: "builtin",
+    order: 40,
+    render: (opts) => {
+      if (opts.promptConfig?.includeDisciplineBlock === false) return textBlock("", "config-off");
+      const visibleSet = opts.visibleToolNames ? new Set(opts.visibleToolNames) : null;
+      const bashRunVisible = visibleSet ? visibleSet.has("bash_run") : undefined;
+      return textBlock(
+        buildDisciplineBlock(opts.promptConfig?.disciplineStyle ?? "standard", { bashRunVisible })
+      );
+    },
+  })
+  .register({
+    id: "tool-guidance",
+    label: "工具使用引导",
+    source: "builtin",
+    order: 50,
+    render: (opts) => textBlock(buildToolGuidanceBlock(opts.visibleToolNames)),
+  })
+  .register({
+    id: "ui-interaction",
+    label: "UI 交互结果说明",
+    source: "builtin",
+    order: 60,
+    render: (opts) => {
+      if (opts.promptConfig?.includeUiInteractionBlock === false) return textBlock("", "config-off");
+      return textBlock(buildUiInteractionBlock(opts.promptConfig?.uiInteractionCapabilities));
+    },
+  })
+  .register({
+    id: "skills",
+    label: "可用技能",
+    source: "builtin",
+    order: 70,
+    render: (opts) => textBlock(buildSkillCatalogBlock(opts.skillCatalog ?? [])),
+  })
+  .register({
+    id: "deferred-tools",
+    label: "可按需加载工具",
+    source: "builtin",
+    order: 80,
+    render: (opts) => textBlock(buildDeferredToolsBlock(opts.deferredTools ?? [])),
+  })
+  .register({
+    id: "references",
+    label: "外部知识源",
+    source: "builtin",
+    order: 90,
+    render: (opts) => {
+      const visibleSet = opts.visibleToolNames ? new Set(opts.visibleToolNames) : null;
+      const bashRunVisible = visibleSet ? visibleSet.has("bash_run") : undefined;
+      const retrievalTools = ["glob", "grep", "fs_read"].filter((n) => !visibleSet || visibleSet.has(n));
+      return textBlock(
+        buildReferenceBlock(opts.references ?? [], { bashRunVisible, retrievalTools })
+      );
+    },
+  })
+  .register({
+    id: "finish-task",
+    label: "任务完成协议",
+    source: "builtin",
+    order: 100,
+    render: (opts) =>
+      textBlock(
+        opts.promptConfig?.finishTaskEnforced
+          ? [
+              "## 任务完成协议",
+              "完成任务时必须调用 finish_task 工具宣告：summary 概括做了什么与结果，deliverables 列出交付物。",
+              "只有在本轮已产出实质性内容（面向用户的正文回复或工具产物）后才可宣告完成；",
+              "若交付断言未通过，你会收到结构化驳回说明——继续完成任务并产出实质内容后再次宣告。",
+            ].join("\n")
+          : ""
+      ),
+  })
+  .register({
+    id: "context-management",
+    label: "上下文自管",
+    source: "builtin",
+    order: 110,
+    render: (opts) => {
+      const mode = opts.promptConfig?.contextManagementMode;
+      return textBlock(mode === "hybrid" || mode === "model" ? buildContextManagementBlock() : "");
+    },
+  })
+  .register({
+    id: "project-instructions",
+    label: "项目指令文件",
+    source: "workspace",
+    order: 120,
+    render: (opts) => textBlock(buildProjectInstructionsBlock(opts.projectInstructions)),
+  })
+  .register({
+    id: "workspace-instruction",
+    label: "工作区自定义指令",
+    source: "workspace",
+    order: 130,
+    render: (opts) => {
+      const instruction = opts.workspace.systemInstruction?.trim() ?? "";
+      return textBlock(instruction ? `## 工作区自定义指令\n${instruction}` : "");
+    },
+  })
+  .register({
+    id: "session-context",
+    label: "会话上下文",
+    source: "session",
+    order: 140,
+    render: (opts) => {
+      const context = opts.sessionSystemContext?.trim() ?? "";
+      return textBlock(context ? `## 会话上下文\n${context}` : "");
+    },
+  })
+  .register({
+    id: "custom-instructions",
+    label: "用户自定义指令",
+    source: "user",
+    order: 150,
+    render: (opts) => {
+      const custom = opts.promptConfig?.customInstructions?.trim() ?? "";
+      return textBlock(custom ? `## 用户自定义指令\n${custom}` : "");
+    },
+  });
+
+/**
+ * 系统提示块化构造（上下文审视面的数据源）：委托 systemPromptRegistry 按序组装。
+ * 未注入的块同样返回（text="" + omittedReason），只有 text 非空的块参与 join。
  */
 export function buildSystemPromptBlocks(opts: BuildSystemPromptOptions): PromptBlock[] {
-  const blocks: PromptBlock[] = [];
-  // bash_run 等工具的可见性投影（builtInTools 裁剪贯通）：环境块/操作纪律/外部知识源
-  // 三处的工具名提示按真实可见性注入；未传 visibleToolNames 视为全量可见（golden 零扰动）
-  const visibleToolNameSet = opts.visibleToolNames ? new Set(opts.visibleToolNames) : null;
-  const seesTool = (name: string) => !visibleToolNameSet || visibleToolNameSet.has(name);
-  const bashRunVisible = visibleToolNameSet ? seesTool("bash_run") : undefined;
-  /** 可见的检索工具（外部知识源块的引导只列真实可见者；全不可见 → 整块不注入） */
-  const retrievalTools = ["glob", "grep", "fs_read"].filter(seesTool);
-  const add = (
-    id: PromptBlockId,
-    label: string,
-    source: PromptBlockSource,
-    text: string,
-    omittedReason?: "config-off" | "empty"
-  ) => {
-    blocks.push(omittedReason ? { id, label, source, text: "", omittedReason } : { id, label, source, text });
-  };
-
-  // ① 身份：恒注入，无开关
-  add("identity", "身份与角色", "builtin", IDENTITY_BLOCK_TEXT);
-
-  // ② 运行环境：环境采集有文件系统探测（.git），块关闭时跳过采集
-  if (opts.promptConfig?.includeEnvironmentBlock ?? true) {
-    const env = opts.env ?? collectRuntimeEnv(opts.workspace.rootPath);
-    add("environment", "运行环境", "builtin", buildEnvironmentBlock(opts.workspace, env, { bashRunVisible }));
-  } else {
-    add("environment", "运行环境", "builtin", "", "config-off");
-  }
-
-  // ③ 权限与审批模式
-  if (opts.promptConfig?.includePermissionBlock ?? true) {
-    add("permission", "权限与审批模式", "builtin", buildPermissionBlock(opts.workspace, opts.effectiveMode));
-  } else {
-    add("permission", "权限与审批模式", "builtin", "", "config-off");
-  }
-
-  // ④ 操作纪律
-  if (opts.promptConfig?.includeDisciplineBlock ?? true) {
-    const disciplineStyle = opts.promptConfig?.disciplineStyle ?? "standard";
-    add("discipline", "操作纪律", "builtin", buildDisciplineBlock(disciplineStyle, { bashRunVisible }));
-  } else {
-    add("discipline", "操作纪律", "builtin", "", "config-off");
-  }
-
-  // ⑤ UI 交互结果说明（TASK-089）：headless/无 UI 工具场景下可跳过，与工具可见性同源；
-  // Phase 3.3：按可见交互级别裁剪（仅 L0 时整块省略）
-  if (opts.promptConfig?.includeUiInteractionBlock === false) {
-    add("ui-interaction", "UI 交互结果说明", "builtin", "", "config-off");
-  } else {
-    const uiBlock = buildUiInteractionBlock(opts.promptConfig?.uiInteractionCapabilities);
-    add("ui-interaction", "UI 交互结果说明", "builtin", uiBlock, uiBlock ? undefined : "empty");
-  }
-
-  // ⑥ 技能目录（TASK-095）：name+description 摘要级注入，正文按需加载
-  const skillBlock = buildSkillCatalogBlock(opts.skillCatalog ?? []);
-  add("skills", "可用技能", "builtin", skillBlock, skillBlock ? undefined : "empty");
-
-  // ⑦ 延迟加载工具目录：仅简洁目录，完整 Schema 经 tool_search 按需展开
-  const deferredBlock = buildDeferredToolsBlock(opts.deferredTools ?? []);
-  add("deferred-tools", "可按需加载工具", "builtin", deferredBlock, deferredBlock ? undefined : "empty");
-
-  // ⑧ 外部知识源（TASK-096）：声明式目录引导
-  const referenceBlock = buildReferenceBlock(opts.references ?? [], {
-    bashRunVisible,
-    retrievalTools,
-  });
-  add("references", "外部知识源", "builtin", referenceBlock, referenceBlock ? undefined : "empty");
-
-  // ⑨ 显式终态协议块（finishTaskMode=enforced）：与引擎侧交付断言同源声明
-  const finishBlock = opts.promptConfig?.finishTaskEnforced
-    ? [
-        "## 任务完成协议",
-        "完成任务时必须调用 finish_task 工具宣告：summary 概括做了什么与结果，deliverables 列出交付物。",
-        "只有在本轮已产出实质性内容（面向用户的正文回复或工具产物）后才可宣告完成；",
-        "若交付断言未通过，你会收到结构化驳回说明——继续完成任务并产出实质内容后再次宣告。",
-      ].join("\n")
-    : "";
-  add("finish-task", "任务完成协议", "builtin", finishBlock, finishBlock ? undefined : "empty");
-
-  // ⑩ 上下文自管教学块（TASK-104）：与 context.* 工具可见性同源，harness 下均不注入
-  const contextManagementMode = opts.promptConfig?.contextManagementMode;
-  const contextBlock =
-    contextManagementMode === "hybrid" || contextManagementMode === "model"
-      ? buildContextManagementBlock()
-      : "";
-  add("context-management", "上下文自管", "builtin", contextBlock, contextBlock ? undefined : "empty");
-
-  // ⑪ 工作区级自定义指令（用户显式配置优先级最高，置后）
-  const workspaceInstruction = opts.workspace.systemInstruction?.trim() ?? "";
-  add(
-    "workspace-instruction",
-    "工作区自定义指令",
-    "workspace",
-    workspaceInstruction ? `## 工作区自定义指令\n${workspaceInstruction}` : "",
-    workspaceInstruction ? undefined : "empty"
-  );
-
-  // ⑫ 会话级上下文（session.systemContext）
-  const sessionContext = opts.sessionSystemContext?.trim() ?? "";
-  add(
-    "session-context",
-    "会话上下文",
-    "session",
-    sessionContext ? `## 会话上下文\n${sessionContext}` : "",
-    sessionContext ? undefined : "empty"
-  );
-
-  // ⑬ 全局自定义指令（TASK-027）：只能追加，不能覆盖/删除内置安全与契约块
-  const custom = opts.promptConfig?.customInstructions?.trim() ?? "";
-  add(
-    "custom-instructions",
-    "用户自定义指令",
-    "user",
-    custom ? `## 用户自定义指令\n${custom}` : "",
-    custom ? undefined : "empty"
-  );
-
-  return blocks;
+  return systemPromptRegistry.buildBlocks(opts);
 }
 
 /**

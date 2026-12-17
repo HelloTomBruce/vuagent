@@ -125,6 +125,8 @@ export interface BashRunResult {
   timedOut?: boolean;
   /** M2：沙箱拒绝（墙立不起来/墙内自检不过）——stderr 为多行诊断，绝不降级直跑 */
   sandboxRefused?: boolean;
+  /** 沙箱策略拒绝时给模型的行动指引（sandboxRefused=true 时附带，TASK-143） */
+  hint?: string;
 }
 
 /** 沙箱会话解析结果（provider + 逐次组装的策略；baseEnv 由 execute 注入） */
@@ -153,12 +155,13 @@ export function createBashRunTool(
       "在工作区根目录下通过系统默认 shell 执行命令（POSIX 为 /bin/sh -c；高风险动作，默认需人工审批）。",
       "执行契约：",
       "- 返回 { exitCode, stdout, stderr }。非零退出码【不】抛异常，照常返回三者，由你结合输出判断——grep 无匹配、条件检测等合法场景退出码也是非零。",
+      "- 若返回 sandboxRefused:true（附 hint 指引）：表示沙箱策略拒绝或墙未能建立（fail-closed），命令未在宿主机执行；属策略拒绝，不要换路径或换 shell 写法重试绕过，应向用户说明并请示。",
       "- stdout/stderr 各超过约 30000 字符时保留末尾并标注截断长度（失败诊断信息通常在末尾）；空输出不代表失败，以 exitCode 为准。",
       "- 每次调用都是全新 shell：cd、export、source、后台作业不会跨调用保留，需要时用 && 或 ; 串成一条命令。",
       "- && 链语义：任一环节失败（非零退出）后，后续命令不再执行，整体退出码为失败环节的退出码——把探测命令接进 && 链之前，先想清楚它失败会静默跳过后续动作。",
       "- 默认超时 30000ms（可用 timeoutMs 调整）；超时进程被杀死，返回 timedOut:true 与已产生的部分输出。有效超时另受执行器 60s 兜底上限约束。",
       "- 无法响应交互式输入：优先非交互式用法（-y/--yes、重定向、管道喂输入），交互式命令会挂起直至超时。",
-      "- 命令在工作区根目录启动；注意：bash 命令当前不受工作区路径限制（路径限制仅作用于 fs_read/fs_write/fs_edit），越界读写不会被拦截——勿依赖此假设保护工作区外文件，涉及敏感路径（如 ~/.ssh）的命令会触发硬底线人工审批。",
+      "- 命令在工作区根目录启动；工作区内文件读写与检索请优先使用 fs_read/fs_write/fs_edit/glob/grep 专用工具。direct 模式下 bash 不受工作区路径限制（路径限制仅作用于 fs_* 工具，勿依赖此假设保护工作区外文件，涉及敏感路径如 ~/.ssh 的命令会触发硬底线人工审批）；开启系统沙箱后，越界访问或访问白名单外网络属于策略拒绝（fail-closed），不要换路径或换 shell 写法重试绕过。",
       "- 子进程环境变量默认净化（safe：仅保留 PATH/HOME 等基础白名单，密钥类变量一律剥离，printenv 读不到 API key）；可在「设置 → 工具」切 strict（最小集）或 inherit（完整继承服务进程环境，密钥可被读出，慎用）。",
     ].join("\n"),
     parameters: BashRunParamsSchema, // TASK-055：契约收口至 @vuagent/protocol
@@ -196,6 +199,7 @@ export function createBashRunTool(
           stderr: diagnosis,
           exitCode: -1,
           sandboxRefused: true,
+          hint: "沙箱策略拒绝（fail-closed）：命令未在宿主机执行。请检查是否访问了工作区外路径或白名单外网络；不要换路径或换 shell 写法重试绕过，向用户说明并请示。",
         };
       }
 

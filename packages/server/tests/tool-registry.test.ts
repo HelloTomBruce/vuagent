@@ -170,4 +170,19 @@ describe("ToolRegistry (Tooling & Sandbox)", () => {
         .map((d) => d.function.name)
     ).toEqual(["a_tool", "m_tool", "z_tool", "b_tool"]);
   });
+
+  it("跨注册顺序与系统 locale 稳定：code-unit 字典序（大写在小写前，TASK-143）", () => {
+    const names = ["mcp__srv__beta", "a_tool", "Z_tool", "mcp__srv__alpha"];
+    const make = (order: string[]) => {
+      const r = new ToolRegistry();
+      for (const name of order) {
+        r.register({ name, description: name, parameters: Type.Object({}), execute: async () => ({}) });
+      }
+      return r.toModelToolDefinitions().map((d) => d.function.name);
+    };
+    const forward = make(names);
+    const reversed = make([...names].reverse());
+    expect(forward).toEqual(["Z_tool", "a_tool", "mcp__srv__alpha", "mcp__srv__beta"]);
+    expect(reversed).toEqual(forward);
+  });
 });

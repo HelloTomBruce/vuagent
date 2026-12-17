@@ -50,3 +50,26 @@ The server emits a `usage` event at every step, splitting the context into three
 3. **`tools`**: tool definitions and execution result occupation.
 
 The frontend component `VaContextWindow` can consume these three segments directly, rendering an intuitive colored segmented progress bar so users and administrators can see the current context watermark at a glance.
+
+---
+
+## System Prompt Assembly & Cache Governance
+
+`@vuagent/server` splits the system prompt into a **static prefix** and a **dynamic runtime snapshot**, preventing per-turn state from invalidating the model provider's prompt cache:
+
+- **Static system prompt**: identity, platform/workspace paths, operating discipline, tool-usage guidance (pruned by tool visibility), skill catalog, project instruction files, and custom instructions — assembled in explicit order by a lightweight `PromptSectionRegistry`.
+- **Dynamic runtime snapshot**: current time (with timezone), effective permission mode, workspace permission, and Bash sandbox policy (`direct` / `seatbelt` / `windows-account`, network allowlist mode), injected as a separate second `system` message. Stale snapshots are skipped during history replay and refreshed every turn.
+
+### Key `prompt` namespace settings
+
+| Setting | Default | Description |
+| --- | --- | --- |
+| `prompt.includeRuntimeContext` | `true` | Enables the static/dynamic split; set `false` to fall back to the legacy inline timestamp and permission block |
+| `prompt.includeInstructionFiles` | `true` | Auto-discovers `AGENTS.md` / `CLAUDE.md` (with `.local.md` overlays) from the global data directory (`~/.vuagent/AGENTS.md`) and along the project-root-to-workspace path |
+| `prompt.instructionFilesMaxBytes` | `32768` | Total byte budget for project instruction files; truncated with omitted files noted when exceeded |
+| `prompt.includeEnvironmentBlock` / `includePermissionBlock` | `true` | Controls the environment and permission blocks (in split mode, permissions are carried by the dynamic snapshot) |
+| `prompt.customInstructions` | `""` | Global custom instructions appended at the end of the system prompt (up to 4,000 characters) |
+
+### Tool ordering contract
+
+Tool definitions sent to the model follow a deterministic code-unit lexicographic order (never `localeCompare`): base tools are sorted by name, while deferred tools activated mid-turn via `tool_search` are appended in activation order, keeping the prompt prefix stable across machines and restarts.

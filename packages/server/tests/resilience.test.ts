@@ -444,6 +444,11 @@ describe("AgentLoop 整轮看门狗（TASK-048）", () => {
       }
     })();
 
+    // 先等真实异步准备（含工作区指令文件发现 IO）完成、模型流进入挂起点，再推进假时钟，
+    // 否则 advanceTimersByTimeAsync 可能在看门狗 setTimeout 注册前就跑完（TASK-141 实证竞争）
+    await vi.waitFor(() => {
+      expect(events.some((e) => e.type === "text_delta")).toBe(true);
+    });
     // 推进到看门狗触发点（req.timeoutMs=40s，钳制下限 30s 之上）
     await vi.advanceTimersByTimeAsync(40_001);
     await consumption;
@@ -500,6 +505,10 @@ describe("AgentLoop 整轮看门狗（TASK-048）", () => {
         events.push(ev);
       }
     })();
+    // 同上看门狗测试：先等模型流进入挂起点，确保看门狗定时器已注册
+    await vi.waitFor(() => {
+      expect(events.some((e) => e.type === "text_delta")).toBe(true);
+    });
     // 1ms 被钳到 30s → 30s 内不应触发；推进到 29.9s 验证尚未中止
     await vi.advanceTimersByTimeAsync(29_900);
     expect(events.some((e) => e.type === "error" && String((e as { message?: string }).message).includes("超时"))).toBe(false);

@@ -14,6 +14,7 @@ export * from "./core/context-compactor.js";
 export * from "./core/tool-result-pruner.js";
 export * from "./core/skill-registry.js";
 export * from "./core/references.js";
+export * from "./core/workspace-instructions.js";
 export * from "./core/config-schema.js";
 export * from "./core/config-resolver.js";
 export * from "./core/agent-loop.js";
