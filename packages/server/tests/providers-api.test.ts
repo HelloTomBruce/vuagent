@@ -368,4 +368,38 @@ describe("review 修复回归：默认端点映射与 PATCH 校验", () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it("discover：Kimi For Coding 同域双协议按协议头区分（anthropic 走 x-api-key，openai 走 Bearer）", async () => {
+    const { app } = makeHarness();
+    const anthropicProv = await createProvider(app, { name: "Kimi Anthropic", provider: "kimi-coding-anthropic", apiKey: "sk-kimi-ant" });
+    const openaiProv = await createProvider(app, { name: "Kimi OpenAI", provider: "kimi-coding", apiKey: "sk-kimi-oai" });
+
+    const calls: Array<{ url: string; headers: Record<string, string> }> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: unknown, init?: { headers?: Record<string, string> }) => {
+        calls.push({ url: String(url), headers: { ...(init?.headers ?? {}) } });
+        return new Response(JSON.stringify({ data: [{ id: "kimi-for-coding" }] }), { status: 200 });
+      })
+    );
+
+    try {
+      for (const id of [anthropicProv.json.id, openaiProv.json.id]) {
+        await app.request(`/api/settings/providers/${id}/models/discover`, {
+          headers: { Origin: LOCAL_ORIGIN },
+        });
+      }
+      expect(calls[0].url).toBe("https://api.kimi.com/coding/models");
+      expect(calls[0].headers["x-api-key"]).toBe("sk-kimi-ant");
+      expect(calls[0].headers["anthropic-version"]).toBe("2023-06-01");
+      expect(calls[0].headers.Authorization).toBeUndefined();
+
+      expect(calls[1].url).toBe("https://api.kimi.com/coding/v1/models");
+      expect(calls[1].headers.Authorization).toBe("Bearer sk-kimi-oai");
+      expect(calls[1].headers["x-api-key"]).toBeUndefined();
+      expect(calls[1].headers["anthropic-version"]).toBeUndefined();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

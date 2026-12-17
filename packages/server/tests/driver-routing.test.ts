@@ -52,12 +52,30 @@ describe("buildDriverForProfile · 协议路由", () => {
       "azure-openai",
       "ollama",
       "custom",
+      "kimi-coding",
+      "qwen-coding",
+      "zhipu-coding",
+      "minimax-openai",
+      "doubao-coding",
     ];
     for (const provider of providers) {
       expect(
         buildDriverForProfile(profile({ provider }), {}),
         `provider=${provider}`,
       ).toBeInstanceOf(OpenAICompatibleDriver);
+    }
+  });
+
+  it("Anthropic 协议的订阅/兼容变体 → AnthropicDriver（带显式 baseUrl）", () => {
+    const variants: Array<{ provider: ProviderKind; baseUrl: string }> = [
+      { provider: "kimi-coding-anthropic", baseUrl: "https://api.kimi.com/coding" },
+      { provider: "deepseek-anthropic", baseUrl: "https://api.deepseek.com/anthropic" },
+      { provider: "qwen-coding-anthropic", baseUrl: "https://coding.dashscope.aliyuncs.com/apps/anthropic" },
+      { provider: "zhipu-coding-anthropic", baseUrl: "https://open.bigmodel.cn/api/anthropic" },
+      { provider: "doubao-coding-anthropic", baseUrl: "https://ark.cn-beijing.volces.com/api/coding" },
+    ];
+    for (const v of variants) {
+      expect(buildDriverForProfile(profile(v)), v.provider).toBeInstanceOf(AnthropicDriver);
     }
   });
 

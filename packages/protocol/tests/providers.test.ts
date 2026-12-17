@@ -8,6 +8,7 @@ import {
   PROVIDER_PRESETS_IDS,
   PROVIDER_PRESET_BY_ID,
   providerPreset,
+  type ProviderId,
 } from "../src/providers.js";
 import { PROVIDER_KINDS, isProviderKind } from "../src/models.js";
 
@@ -83,5 +84,59 @@ describe("PROVIDER_PRESETS", () => {
     // 预设 domain 字段受「每域名至多一条」约束，Go 条目不带 domain
     expect(go?.domain).toBeUndefined();
     expect(zen?.domain).toBe("opencode.ai");
+  });
+
+  it("Kimi 开放平台与 Kimi For Coding 编程订阅分开（端点与密钥体系互不通用）", () => {
+    const platform = PROVIDER_PRESET_BY_ID.moonshot;
+    const coding = PROVIDER_PRESET_BY_ID["kimi-coding"];
+    const codingAnthropic = PROVIDER_PRESET_BY_ID["kimi-coding-anthropic"];
+    expect(platform?.baseUrl).toBe("https://api.moonshot.cn/v1");
+    expect(platform?.keyEnv).toBe("MOONSHOT_API_KEY");
+    expect(coding?.baseUrl).toBe("https://api.kimi.com/coding/v1");
+    expect(coding?.protocol).toBe("openai");
+    expect(coding?.keyEnv).toBe("KIMI_API_KEY");
+    expect(coding?.suggestedModel).toBe("kimi-for-coding");
+    expect(codingAnthropic?.baseUrl).toBe("https://api.kimi.com/coding");
+    expect(codingAnthropic?.protocol).toBe("anthropic");
+    expect(codingAnthropic?.keyEnv).toBe("KIMI_API_KEY");
+    // 与 kimi-coding 同域：domain 受「每域名至多一条」约束不重复声明
+    expect(codingAnthropic?.domain).toBeUndefined();
+  });
+
+  it.each([
+    ["deepseek-anthropic", "anthropic", "https://api.deepseek.com/anthropic", "DEEPSEEK_API_KEY"],
+    ["qwen-coding", "openai", "https://coding.dashscope.aliyuncs.com/v1", "DASHSCOPE_API_KEY"],
+    ["qwen-coding-anthropic", "anthropic", "https://coding.dashscope.aliyuncs.com/apps/anthropic", "DASHSCOPE_API_KEY"],
+    ["qwen-token-plan", "openai", "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1", "DASHSCOPE_API_KEY"],
+    ["qwen-token-plan-intl", "openai", "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1", "DASHSCOPE_API_KEY"],
+    ["zhipu-coding", "openai", "https://open.bigmodel.cn/api/coding/paas/v4", "ZHIPU_API_KEY"],
+    ["zhipu-coding-anthropic", "anthropic", "https://open.bigmodel.cn/api/anthropic", "ZHIPU_API_KEY"],
+    ["zai", "openai", "https://api.z.ai/api/paas/v4", "ZAI_API_KEY"],
+    ["zai-coding", "openai", "https://api.z.ai/api/coding/paas/v4", "ZAI_API_KEY"],
+    ["zai-coding-anthropic", "anthropic", "https://api.z.ai/api/anthropic", "ZAI_API_KEY"],
+    ["moonshot-anthropic", "anthropic", "https://api.moonshot.cn/anthropic", "MOONSHOT_API_KEY"],
+    ["minimax-openai", "openai", "https://api.minimaxi.com/v1", "MINIMAX_API_KEY"],
+    ["minimax-global", "anthropic", "https://api.minimax.io/anthropic", "MINIMAX_API_KEY"],
+    ["minimax-global-openai", "openai", "https://api.minimax.io/v1", "MINIMAX_API_KEY"],
+    ["doubao-coding", "openai", "https://ark.cn-beijing.volces.com/api/coding/v3", "ARK_API_KEY"],
+    ["doubao-coding-anthropic", "anthropic", "https://ark.cn-beijing.volces.com/api/coding", "ARK_API_KEY"],
+  ] as const)("%s 预设指向已核实的官方端点（%s）", (id, protocol, baseUrl, keyEnv) => {
+    const preset = PROVIDER_PRESET_BY_ID[id];
+    expect(preset?.protocol).toBe(protocol);
+    expect(preset?.baseUrl).toBe(baseUrl);
+    expect(preset?.keyEnv).toBe(keyEnv);
+  });
+
+  it("编程订阅与按量网关的默认端点不混用（防 Key 走错网关产生额外扣费/401）", () => {
+    const pairs: Array<[ProviderId, ProviderId, string]> = [
+      ["qwen", "qwen-coding", "dashscope.aliyuncs.com/compatible-mode"],
+      ["zhipu", "zhipu-coding", "/api/paas/v4"],
+      ["doubao", "doubao-coding", "/api/v3"],
+      ["minimax", "minimax-openai", "/anthropic"],
+    ];
+    for (const [paygo, coding, paygoFragment] of pairs) {
+      expect(PROVIDER_PRESET_BY_ID[paygo]?.baseUrl).toContain(paygoFragment);
+      expect(PROVIDER_PRESET_BY_ID[coding]?.baseUrl).not.toBe(PROVIDER_PRESET_BY_ID[paygo]?.baseUrl);
+    }
   });
 });

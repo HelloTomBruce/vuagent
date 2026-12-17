@@ -27,7 +27,7 @@ import type { ModelProfileEntity, SessionEntity } from "./storage/interfaces.js"
 import { isProviderKind, toCheckpointMeta } from "./storage/interfaces.js";
 import type { ModelCapabilities, ProviderEntity, ProviderKind } from "./storage/interfaces.js";
 import { detectModels } from "./core/model-probe.js";
-import { defaultBaseUrlFor, isAnthropicNativeEndpoint } from "./core/provider-defaults.js";
+import { defaultBaseUrlFor, isAnthropicNativeEndpoint, protocolFor } from "./core/provider-defaults.js";
 import { setCurrentTraceContext } from "./core/trace-context.js";
 import { createSSEResponse } from "./core/sse-response.js";
 import { createRedisActionPersist, createRedisEventLog } from "./core/redis-externalize.js";
@@ -2877,7 +2877,7 @@ export function createHarnessServer(options: ServerOptions = {}) {
       if (provider.apiKey) {
         // Anthropic 官方端点（默认或显式指向 anthropic.com）用 x-api-key；
         // 走自定义网关的 anthropic 兼容端点仍用 Bearer
-        if (isAnthropicNativeEndpoint(baseUrl)) {
+        if (isAnthropicNativeEndpoint(baseUrl, protocolFor(provider.provider))) {
           headers["x-api-key"] = provider.apiKey;
           headers["anthropic-version"] = "2023-06-01";
         } else {
@@ -2928,7 +2928,7 @@ export function createHarnessServer(options: ServerOptions = {}) {
     const profile = await settingsRepo.hydrateProfile(raw);
 
     const baseUrl = (profile.baseUrl || defaultBaseUrlFor(profile.provider)).replace(/\/+$/, "");
-    const isAnthropic = isAnthropicNativeEndpoint(baseUrl);
+    const isAnthropic = isAnthropicNativeEndpoint(baseUrl, protocolFor(profile.provider));
 
     const headers: Record<string, string> = {
       "Content-Type": "application/json",

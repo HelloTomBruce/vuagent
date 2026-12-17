@@ -7,16 +7,10 @@
  * 「anthropic 的 x-api-key 打在 OpenAI 端点上」。
  */
 import {
-  PROVIDER_PRESETS,
   providerPreset,
   type ProviderPreset,
   type ProviderProtocol,
 } from "@vuagent/protocol";
-
-/** 「anthropic 协议」预设的域名集合（MiniMax 这类兼容网关也走 x-api-key） */
-const ANTHROPIC_HOSTS: ReadonlySet<string> = new Set(
-  PROVIDER_PRESETS.filter((p) => p.protocol === "anthropic" && p.domain).map((p) => p.domain as string),
-);
 
 /** 取默认端点；未知 id 回落 custom 档，绝不抛错 */
 export function defaultBaseUrlFor(kind: string): string {
@@ -35,14 +29,9 @@ export function presetFor(kind: string): ProviderPreset {
 
 /**
  * 是否 Anthropic 原生端点（决定鉴权头用 x-api-key 还是 Bearer）。
- * 判定依据是「host 是否属于 anthropic 协议的预设域名」，而非硬编码单个域名。
+ * 判定依据是供应商的协议族（与 AnthropicDriver 恒发 x-api-key 一致），而非域名——
+ * 同一主机可能同时提供 OpenAI 与 Anthropic 协议（如 api.kimi.com），或用户改到自定义代理域名。
  */
-export function isAnthropicNativeEndpoint(baseUrl: string): boolean {
-  let host: string;
-  try {
-    host = new URL(baseUrl).host;
-  } catch {
-    return false;
-  }
-  return host === "api.anthropic.com" || ANTHROPIC_HOSTS.has(host);
+export function isAnthropicNativeEndpoint(_baseUrl: string, protocol: ProviderProtocol): boolean {
+  return protocol === "anthropic";
 }
