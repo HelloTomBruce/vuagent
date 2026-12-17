@@ -144,11 +144,20 @@ describe("buildFileTree 目录忽略清单", () => {
     expect(truncated).toBe(false);
   });
 
-  it("名字含点但非忽略清单的目录不过滤（如 .github）", async () => {
+  it("所有以 . 开头的目录一律隐藏（如 .github / .vscode / .agents），点文件保留展示", async () => {
     mkdirSync(path.join(root, ".github/workflows"), { recursive: true });
     writeFileSync(path.join(root, ".github/workflows/ci.yml"), "on: push");
+    mkdirSync(path.join(root, ".vscode"), { recursive: true });
+    mkdirSync(path.join(root, ".agents/skills"), { recursive: true });
+    writeFileSync(path.join(root, ".env.example"), "FOO=1");
+    writeFileSync(path.join(root, ".gitignore"), "dist/\n");
 
     const { tree } = await buildFileTree(root, { maxDepth: 4, maxNodes: 2000 });
-    expect(flatten(tree)).toContain(".github/workflows/ci.yml");
+    const paths = flatten(tree);
+    expect(paths.some((p) => p.startsWith(".github"))).toBe(false);
+    expect(paths.some((p) => p.startsWith(".vscode"))).toBe(false);
+    expect(paths.some((p) => p.startsWith(".agents"))).toBe(false);
+    expect(paths).toContain(".env.example");
+    expect(paths).toContain(".gitignore");
   });
 });

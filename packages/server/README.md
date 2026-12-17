@@ -193,7 +193,7 @@ pnpm --filter @vuagent/server verify:redis redis://127.0.0.1:6379  # Redis 形�
 
 控制台右栏「文件 / Git / 终端」三个 tab 的服务端能力，全部**只读或有界**，失败一律优雅降级：
 
-- **文件树**（`GET /api/workspaces/:id/files`）：`buildFileTree` 只读遍历（深度 4 / 节点 2000 双上限，超限截断标记），忽略依赖与构建产物目录（`node_modules` / `.pnpm-store` / `.git` 等）；
+- **文件树**（`GET /api/workspaces/:id/files`）：`buildFileTree` 只读遍历（深度 4 / 节点 2000 双上限，超限截断标记），忽略依赖与构建产物目录（`node_modules` / `.pnpm-store` / `.git` 等）及所有以 `.` 开头的目录，并自动应用各层 `.gitignore`（支持通配符、根锚定、目录后缀与 `!` 取反，被忽略项在计入节点配额前剪枝；点文件如 `.gitignore` 保留展示）；
 - **Git 状态**（`GET /api/workspaces/:id/git-status`）：`git status --porcelain=v1 -b` 解析为分支 + ahead/behind + 变更条目（M/A/D/?? 映射，条目上限 500）；固定 argv 无注入面，`core.quotepath=false` 保证非 ASCII 路径原样输出；git 缺失 / 非仓库 / 超时降级 `supported:false`。工作区是仓库子目录时经 `git rev-parse --show-prefix` 剥离前缀，只展示区内变更；
 - **单文件 diff**（`GET /api/workspaces/:id/git-file-diff?path=`）：HEAD vs 工作区双版本文本（untracked 旧版空 / deleted 新版空），供右栏 Git tab 的 diff 弹窗。路径归一化校验（拒绝绝对路径 / `..` / NUL / 反斜杠）+ `fs.realpath` 符号链接逃逸拒绝；512KB 单侧上限 + NUL 嗅探标记 `binary:true`；
 - **交互终端**（node-pty + SSE，见「安全模型 → 终端 PTY」）：创建 `POST /api/workspaces/:id/terminal` → 输出 `GET /api/terminals/:id/output`（SSE：环形缓冲回放先行 + base64 数据帧 + `event:exit` 带退出码 + 15s 心跳）→ 输入 `POST /api/terminals/:id/input` → 尺寸 `POST /api/terminals/:id/resize`（钳制 2..500 × 2..200）→ 关闭 `DELETE /api/terminals/:id`。SSE 断连不杀终端（刷新可回放），显式关闭 / 宿主停机才回收。

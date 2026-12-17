@@ -7,6 +7,7 @@
 import fs from "node:fs/promises";
 import type { Dirent } from "node:fs";
 import path from "node:path";
+import { parseGitignore, isGitignored, type GitignoreRule } from "./gitignore.js";
 
 /** 目录名忽略清单（依赖/构建产物/系统文件） */
 const IGNORED_DIRS = new Set([
@@ -45,6 +46,8 @@ export interface WorkspaceFileNode {
 export interface BuildFileTreeOptions {
   maxDepth?: number;
   maxNodes?: number;
+  /** 是否加载并应用各层 .gitignore（默认 true） */
+  respectGitignore?: boolean;
 }
 
 export interface BuildFileTreeResult {
@@ -58,20 +61,42 @@ function compareEntries(a: { name: string; isDir: boolean }, b: { name: string; 
   return a.name.localeCompare(b.name);
 }
 
+/** 进入可见目录时读取该层 .gitignore（不存在/不可读静默跳过），追加到作用域规则链 */
+async function loadGitignoreRules(
+  dir: string,
+  parent: readonly GitignoreRule[],
+  enabled: boolean
+): Promise<GitignoreRule[]> {
+  if (!enabled) return [...parent];
+  try {
+    const content = await fs.readFile(path.join(dir, ".gitignore"), "utf-8");
+    const parsed = parseGitignore(content, dir);
+    return parsed.length > 0 ? [...parent, ...parsed] : [...parent];
+  } catch {
+    return [...parent];
+  }
+}
+
 export async function buildFileTree(
   rootPath: string,
   options: BuildFileTreeOptions = {},
 ): Promise<BuildFileTreeResult> {
   const maxDepth = options.maxDepth ?? DEFAULT_MAX_DEPTH;
   const maxNodes = options.maxNodes ?? DEFAULT_MAX_NODES;
+  const respectGitignore = options.respectGitignore ?? true;
   let nodeCount = 0;
   let truncated = false;
 
-  async function walk(dir: string, depth: number): Promise<WorkspaceFileNode[]> {
+  async function walk(
+    dir: string,
+    depth: number,
+    inheritedRules: readonly GitignoreRule[]
+  ): Promise<WorkspaceFileNode[]> {
     if (depth > maxDepth || nodeCount >= maxNodes) {
       if (nodeCount >= maxNodes) truncated = true;
       return [];
     }
+    const rules = await loadGitignoreRules(dir, inheritedRules, respectGitignore);
     // 不能用 Awaited<ReturnType<typeof fs.readdir>> 标注：readdir 重载族里
     // ReturnType 只解析到无 options 的重载，Dirent 泛型落到 NonSharedBuffer
     // （Buffer 版），与下方 withFileTypes:true 实际返回的 Dirent<string>[] 冲突。
@@ -84,7 +109,12 @@ export async function buildFileTree(
     }
     const items = entries
       .map((e) => ({ name: e.name, isDir: e.isDirectory() }))
-      .filter((e) => (e.isDir ? !IGNORED_DIRS.has(e.name) : true))
+      .filter((e) => {
+        // 依赖/构建产物目录 + 所有 . 开头目录一律隐藏；文件与目录统一应用 .gitignore
+        if (e.isDir && (IGNORED_DIRS.has(e.name) || e.name.startsWith("."))) return false;
+        const abs = path.join(dir, e.name);
+        return !isGitignored(abs, e.isDir, rules);
+      })
       .sort(compareEntries);
 
     const nodes: WorkspaceFileNode[] = [];
@@ -97,7 +127,7 @@ export async function buildFileTree(
       const rel = path.relative(rootPath, abs).split(path.sep).join("/");
       nodeCount += 1;
       if (item.isDir) {
-        const children = await walk(abs, depth + 1);
+        const children = await walk(abs, depth + 1, rules);
         nodes.push({ path: rel, type: "dir", children });
       } else {
         nodes.push({ path: rel, type: "file" });
@@ -106,6 +136,6 @@ export async function buildFileTree(
     return nodes;
   }
 
-  const tree = await walk(rootPath, 0);
+  const tree = await walk(rootPath, 0, []);
   return { tree, truncated };
 }
