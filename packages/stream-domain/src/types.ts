@@ -95,10 +95,12 @@ export interface ActionCard {
 
 /**
  * 消息输出时序块（plan.md 设计的混排模型落地）
- * 文本与卡片按真实输出顺序交错，卡片不再固定堆在正文末尾
+ * 思考段/文本/卡片按真实输出顺序交错：每遇到工具调用边界，当前思考段封段插入
+ * blocks（思考₁ → 工具₁ → 思考₂ → 工具₂ …），不再固定堆在轮次最前
  */
 export type TurnBlock =
   | { kind: "text"; content: string }
+  | { kind: "thought"; content: string }
   | { kind: "card"; cardId: string };
 
 /**

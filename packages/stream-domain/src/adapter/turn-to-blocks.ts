@@ -31,6 +31,7 @@ export function turnToChatMessage(turn: TurnView): ChatMessage {
   const cardById = new Map<string, ActionCard>((turn.cards ?? []).map((c) => [c.id, c]));
   const blocks: ChatMessage["blocks"] = [];
 
+  // 首段思考（开场规划）仍在顶部思考框；工具调用后的思考段已在 blocks 内按序交错
   if (turn.thought) {
     blocks.push({ id: `${turn.id}:thought`, kind: "thought", content: turn.thought });
   }
@@ -39,6 +40,10 @@ export function turnToChatMessage(turn: TurnView): ChatMessage {
     if (b.kind === "text") {
       // 文本块 key 沿用旧实现的序号口径（`${kind}-${index}`）：流式重渲染行为对齐
       blocks.push({ id: `${turn.id}:text:${index}`, kind: "text", content: b.content });
+      return;
+    }
+    if (b.kind === "thought") {
+      blocks.push({ id: `${turn.id}:thought:${index}`, kind: "thought", content: b.content });
       return;
     }
     const card = cardById.get(b.cardId);
@@ -54,7 +59,7 @@ export function turnToChatMessage(turn: TurnView): ChatMessage {
     });
   });
 
-  return { id: turn.id, role: "assistant", createdAt: turn.timestamp, blocks };
+  return { id: turn.id, role: "assistant", createdAt: turn.timestamp, streaming: turn.isStreaming, blocks };
 }
 
 export function turnsToChatMessages(turns: TurnView[]): ChatMessage[] {

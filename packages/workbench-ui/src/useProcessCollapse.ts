@@ -46,6 +46,18 @@ export interface ProcessCollapseOptions {
 
 const stateByTurnId = new Map<string, ProcessCollapseState>();
 
+/**
+ * 只读访问某轮的过程折叠态（供轮外组件查询，如 console 消息视图把
+ * 折叠口径传给 VaMessageStream 的 hideInlineThoughtBlocks——内联思考段
+ * 须与工具卡同一折叠语义）。未创建过状态的轮返回 false（未折叠）。
+ * 【前置条件】仅在「该轮的 #thought/#component 插槽组件已挂载」之后调用才具备
+ * 响应性（状态由 useProcessCollapse 首次调用创建；console 渲染顺序保证插槽先于
+ * 消息流内联分支）。轮外独立使用请先确保 useProcessCollapse 已被调用过。
+ */
+export function isProcessCollapsed(turn: TurnView): boolean {
+  return stateByTurnId.get(turn.id)?.processCollapsed.value ?? false;
+}
+
 export function useProcessCollapse(
   turn: TurnView,
   options: ProcessCollapseOptions = {}
@@ -61,9 +73,14 @@ export function useProcessCollapse(
   /** 完成时刻的总耗时（秒）：完成后一次性计算；历史恢复的 turn 无从得知真实耗时，不展示该段 */
   const finishDurationSec = ref<number | null>(null);
 
-  /** 是否存在可收起的「过程」内容：思考文本或工具调用卡（纯文本回答没有过程，不出摘要条） */
+  /** 是否存在可收起的「过程」内容：思考文本（顶部或分段内联）、工具调用卡
+   *  （纯文本回答没有过程，不出摘要条）。分段思考（thought 块）也计入，
+   *  否则「工具卡+分段思考」的轮次永远不落摘要条（评审 Optional 回归）。 */
   const hasHideableProcess = computed(
-    () => Boolean(turn.thought) || (turn.cards || []).some((c) => c.type === "toolcall")
+    () =>
+      Boolean(turn.thought) ||
+      (turn.blocks ?? []).some((b) => b.kind === "thought") ||
+      (turn.cards || []).some((c) => c.type === "toolcall")
   );
 
   /** 摘要条上的工具调用次数 */

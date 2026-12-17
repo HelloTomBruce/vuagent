@@ -16,6 +16,7 @@ export { default as DockedPlanBar } from "./DockedPlanBar.vue";
 // P2：过程折叠策略（自 console useProcessCollapse 平移；settings 注入化）
 export {
   useProcessCollapse,
+  isProcessCollapsed,
   abortReasonLabelOf,
   DEFAULT_WB_INTERACTION_SETTINGS,
 } from "./useProcessCollapse.js";

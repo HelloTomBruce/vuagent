@@ -84,6 +84,37 @@ describe("turnToChatMessage", () => {
     });
     expect(JSON.stringify(msg.blocks)).not.toMatch(/[\u4e00-\u9fff]/);
   });
+
+  it("分段思考交错：首段 thought 先行，后续 thought 块按 blocks 时序内联（展示交错契约）", () => {
+    const turn: TurnView = {
+      id: "turn-i",
+      role: "assistant",
+      content: "最终回答",
+      timestamp: 3,
+      thought: "开场思考段",
+      cards: [textCard],
+      blocks: [
+        { kind: "card", cardId: "card-1" },
+        { kind: "thought", content: "工具结果后的再思考" },
+        { kind: "text", content: "最终回答" },
+      ],
+    };
+    const msg = turnToChatMessage(turn);
+    expect(msg.blocks).toEqual([
+      { id: "turn-i:thought", kind: "thought", content: "开场思考段" },
+      {
+        id: "card-1",
+        kind: "component",
+        toolCallId: "card-1",
+        componentName: "console/toolcall",
+        status: "done",
+        args: {},
+        result: textCard,
+      },
+      { id: "turn-i:thought:1", kind: "thought", content: "工具结果后的再思考" },
+      { id: "turn-i:text:2", kind: "text", content: "最终回答" },
+    ]);
+  });
 });
 
 describe("索引辅助", () => {

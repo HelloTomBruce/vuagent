@@ -41,6 +41,12 @@ export interface ChatMessage {
   content?: string;
   blocks?: MessageBlock[];
   createdAt: number;
+  /**
+   * 该消息自身的流式态（多轮宿主按轮携带；ui runtime 单活跃轮可省略，
+   * 组件回落到全局 isStreaming prop）。思考段等 per-message 时序呈现以此为准，
+   * 避免旧轮在会话级 isRunning 下被误标「正在思考中」。
+   */
+  streaming?: boolean;
 }
 
 /**

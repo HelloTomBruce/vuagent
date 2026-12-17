@@ -303,8 +303,32 @@ describe("applyStreamEvent", () => {
     expect(turn.cards!.find((c) => c.id === "ui-c2")?.data.props.status).toBe("error");
   });
 
-  it("引擎投影卡不受 HITL 挂起回声抑制：审批卡在场时 bash_run 输出仍落卡（评审 Required 回归）", () => {
+  it("分段思考交错：首段进顶部 thought，工具调用后的思考按边界封段插入 blocks（展示交错）", () => {
     const turn = makeTurn();
+    const { sink } = makeSink();
+    // 思考₁（开场段：尚无工具卡 → turn.thought）
+    applyStreamEvent(turn, { type: "thought_delta", delta: "先看配置 " }, { isActiveSession: true }, sink);
+    // 工具₁
+    applyStreamEvent(turn, { type: "tool_call_start", messageId: "m", toolCallId: "c1", toolName: "bash_run" }, { isActiveSession: true }, sink);
+    // 思考₂（工具已出现 → blocks 分段）
+    applyStreamEvent(turn, { type: "thought_delta", delta: "结果说明需要 " }, { isActiveSession: true }, sink);
+    applyStreamEvent(turn, { type: "thought_delta", delta: "重试" }, { isActiveSession: true }, sink);
+    // 工具₂ + 正文
+    applyStreamEvent(turn, { type: "tool_call_start", messageId: "m", toolCallId: "c2", toolName: "fs_edit" }, { isActiveSession: true }, sink);
+    applyStreamEvent(turn, { type: "text_delta", messageId: "m", delta: "完成" }, { isActiveSession: true }, sink);
+
+    // 首段思考仍由顶部思考框承载
+    expect(turn.thought).toBe("先看配置 ");
+    // blocks 时序：card₁ → 思考₂段（同段 delta 原地合并）→ card₂ → text
+    expect(turn.blocks).toEqual([
+      { kind: "card", cardId: "call-c1" },
+      { kind: "thought", content: "结果说明需要 重试" },
+      { kind: "card", cardId: "call-c2" },
+      { kind: "text", content: "完成" },
+    ]);
+  });
+
+  it("引擎投影卡不受 HITL 挂起回声抑制：审批卡在场时 bash_run 输出仍落卡（评审 Required 回归）", () => {    const turn = makeTurn();
     const { sink } = makeSink();
     // bash_run 必过审批：挂起先落审批卡（actionId = toolCallId）
     applyStreamEvent(
@@ -469,9 +493,16 @@ describe("applyUiComponentResult — UI 工具结果 → 卡片分发", () => {
     expect(turn.cards![0]).toMatchObject({ type: "ui", id: "ui-call-2", data: { component: "ui_metric_chart" } });
   });
 
-  it("ui_agent_plan 工具结果直接同步 planSteps（不生成卡片）", () => {
+  it("ui_agent_plan 工具结果同步 planSteps 并移除调用链卡（更新纪律下不堆积，评审 Required 回归）", () => {
     const turn = makeTurn();
     const { calls, sink } = makeSink();
+    // 工具调用先落调用链卡（tool_call_start 的常规管线）
+    applyStreamEvent(
+      turn,
+      { type: "tool_call_start", messageId: "m", toolCallId: "call-3", toolName: "ui_agent_plan" },
+      { isActiveSession: true },
+      sink
+    );
     applyUiComponentResult(
       turn,
       {
@@ -670,7 +701,6 @@ describe("双卡治理（纯 UI 工具调用卡抑制）", () => {
   it("L1/L2/L3 交互工具 HITL 挂起回声：call 卡保留（审计轨迹），交互结果不额外落通用 ui 卡", () => {
     for (const [toolCallId, component, extra] of [
       ["c-l1", "ui_approval_card", {}],
-      ["c-l3", "ui_agent_plan", { steps: [{ id: "s1", title: "a", status: "pending" }] }],
       ["c-l2", "ui_option_picker", { options: [{ id: "a", label: "A" }] }],
     ] as const) {
       const turn = turnWithCallCard(toolCallId);
@@ -699,6 +729,30 @@ describe("双卡治理（纯 UI 工具调用卡抑制）", () => {
     }
   });
 
+  it("ui_agent_plan 挂起回声：planSteps 同步 + call 卡移除（更新纪律下避免堆积），挂起卡保留", () => {
+    const turn = turnWithCallCard("c-l3");
+    turn.cards!.push({
+      id: "susp-c-l3",
+      type: "form",
+      data: { actionId: "c-l3", status: "pending" },
+    } as unknown as ActionCard);
+    applyStreamEvent(
+      turn,
+      {
+        type: "tool_call_result",
+        toolName: "ui_agent_plan",
+        toolCallId: "c-l3",
+        status: "done",
+        data: { rendered: true, component: "ui_agent_plan", props: { status: "submitted", steps: [{ id: "s1", title: "a", status: "pending" }] } },
+      },
+      { isActiveSession: true },
+      makeSink().sink
+    );
+    expect(turn.cards!.some((c) => c.id === "susp-c-l3")).toBe(true);
+    expect(turn.cards!.some((c) => c.id === "call-c-l3")).toBe(false);
+    expect(turn.cards!.some((c) => c.id === "ui-c-l3")).toBe(false);
+  });
+
   it("L1/L2/L3 交互工具直接渲染（无挂起卡）→ 落通用 ui 卡（只读呈现）", () => {
     // L2（ui_option_picker）落 default 分支 → ui 卡替换 call 卡（双卡治理）
     const l2Turn = turnWithCallCard("d-l2");
@@ -717,7 +771,8 @@ describe("双卡治理（纯 UI 工具调用卡抑制）", () => {
     expect(l2Turn.cards!.map((c) => c.id)).toEqual(["ui-d-l2"]);
     expect(l2Turn.cards![0].type).toBe("ui");
 
-    // L3（ui_agent_plan）走专属 planSteps/DockedPlanBar 通道（不动 call 卡，例外清单原文语义）
+    // L3（ui_agent_plan）走专属 planSteps/DockedPlanBar 通道；更新纪律（每步重发）下
+    // call 卡随结果移除——保留会按步堆积并膨胀摘要条工具计数（评审 Required 回归）
     const l3Turn = turnWithCallCard("d-l3");
     applyStreamEvent(
       l3Turn,
@@ -731,7 +786,7 @@ describe("双卡治理（纯 UI 工具调用卡抑制）", () => {
       { isActiveSession: true },
       makeSink().sink
     );
-    expect(l3Turn.cards!.some((c) => c.id === "call-d-l3")).toBe(true);
+    expect(l3Turn.cards!.some((c) => c.id === "call-d-l3")).toBe(false);
     expect(l3Turn.cards!.some((c) => c.id === "ui-d-l3")).toBe(false);
   });
 });

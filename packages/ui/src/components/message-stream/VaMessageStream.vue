@@ -148,9 +148,23 @@ const blockVisible = (b: MessageBlock): boolean => {
 
 // ---- 视图模型辅助 ----
 const isEmpty = computed(() => props.messages.length === 0 && !props.isStreaming);
+/**
+ * 思考段视图模型（分段交错）：
+ * - blocks 开头的**连续前导** thought 段 = 顶部承载（turn.thought 首段 / ui runtime
+ *   开场思考）——判定按位置（首个非思考块之前），而非「找到的第一个 thought」，
+ *   否则工具优先轮的首个分段会被错误提升到卡片之上（评审 Required 回归）；
+ * - 其余 thought 块在 blocks 循环中内联渲染（默认收起，流式活跃段展开）。
+ */
+const leadingThoughtBlocksOf = (m: ChatMessage): Array<Extract<MessageBlock, { kind: "thought" }>> => {
+  const leading: Array<Extract<MessageBlock, { kind: "thought" }>> = [];
+  for (const b of m.blocks ?? []) {
+    if (b.kind !== "thought") break;
+    leading.push(b);
+  }
+  return leading;
+};
 const thoughtOf = (m: ChatMessage): string =>
-  (m.blocks ?? [])
-    .filter((b): b is Extract<MessageBlock, { kind: "thought" }> => b.kind === "thought")
+  leadingThoughtBlocksOf(m)
     .map((b) => b.content)
     .join("");
 const textOf = (m: ChatMessage): string =>
@@ -162,6 +176,26 @@ const textOf = (m: ChatMessage): string =>
 const expandedOf = (m: ChatMessage): boolean => thoughtExpanded[m.id] ?? true;
 const updateThoughtExpanded = (m: ChatMessage) => (value: boolean) => {
   thoughtExpanded[m.id] = value;
+};
+/** 内联思考段（首段之外）的展开态：缺省 = 该消息流式中的最后一个思考段展开，其余收起。
+ *  流式判定：streaming 字段优先（多轮宿主按轮携带）；未携带时回落「全局 isStreaming
+ *  且为最后一条消息」（ui runtime 单活跃轮契约）——全局 isRunning 直接判定会让
+ *  旧轮的分段被误标「正在思考中」。 */
+const inlineThoughtExpanded = reactive<Record<string, boolean>>({});
+const inlineThoughtOf = (m: ChatMessage): Array<Extract<MessageBlock, { kind: "thought" }>> => {
+  const leadingCount = leadingThoughtBlocksOf(m).length;
+  const all = (m.blocks ?? []).filter((b): b is Extract<MessageBlock, { kind: "thought" }> => b.kind === "thought");
+  return all.slice(leadingCount);
+};
+const messageStreamingOf = (m: ChatMessage): boolean =>
+  m.streaming ?? (props.isStreaming === true && props.messages[props.messages.length - 1] === m);
+const inlineExpandedOf = (m: ChatMessage, b: MessageBlock): boolean => {
+  if (inlineThoughtExpanded[b.id] !== undefined) return inlineThoughtExpanded[b.id];
+  const segs = inlineThoughtOf(m);
+  return messageStreamingOf(m) && segs.length > 0 && segs[segs.length - 1].id === b.id;
+};
+const updateInlineThoughtExpanded = (b: MessageBlock, value: boolean) => {
+  inlineThoughtExpanded[b.id] = value;
 };
 /** 提交胶水缓存：同一块 id 复用同一函数引用（避免每次渲染新建闭包导致子组件 prop 抖动） */
 const submitGlueCache = new Map<string, (payload: unknown) => void>();
@@ -216,7 +250,7 @@ defineExpose({
           :message="m"
           :thought="thoughtOf(m)"
           :expanded="expandedOf(m)"
-          :streaming="props.isStreaming && !textOf(m)"
+          :streaming="messageStreamingOf(m) && !textOf(m)"
           :update-expanded="updateThoughtExpanded(m)"
         >
           <VaThoughtBox
@@ -236,6 +270,16 @@ defineExpose({
             >
               <VaMarkdown :content="b.content" />
             </div>
+            <!-- 分段思考（前导段之外的后续段）：内联折叠框，默认收起、流式活跃段展开；
+                 宿主过程折叠（hideInlineThoughtBlocks）在场时随过程一并隐藏 -->
+            <VaThoughtBox
+              v-else-if="b.kind === 'thought' && !leadingThoughtBlocksOf(m).includes(b) && !(props.hideInlineThoughtBlocks?.(m) ?? false)"
+              class="va-chat__inline-thought"
+              :thought="b.content"
+              :expanded="inlineExpandedOf(m, b)"
+              :streaming="messageStreamingOf(m) && inlineExpandedOf(m, b)"
+              @update:expanded="(val) => updateInlineThoughtExpanded(b, val)"
+            />
             <slot
               v-else-if="b.kind === 'component'"
               name="component"

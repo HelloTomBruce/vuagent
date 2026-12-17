@@ -66,6 +66,30 @@ function placeTurnCard(turn: TurnView, card: ActionCard): ActionCard {
 }
 
 /**
+ * 思考段追加（TASK-147+ 展示交错）：
+ * - 第一个思考段（尚未出现任何工具卡之前）仍写入 turn.thought，由顶部思考框承载
+ *   （开场体验与历史持久化形态一致）；
+ * - 此后的思考段按工具调用边界封段插入 blocks 时序——思考₂ 渲染在工具₁ 之后，
+ *   真实时序「思考₁ → 工具₁ → 思考₂ → 工具₂」在展示上不再被折叠堆到最前；
+ * - 同段内连续 delta 追加进同一块（尾块即 thought 块时原地增长）。
+ */
+function appendThought(turn: TurnView, delta: string): void {
+  if (!delta) return;
+  const hasCardBlock = (turn.blocks ?? []).some((b) => b.kind === "card");
+  if (!hasCardBlock) {
+    turn.thought = (turn.thought || "") + delta;
+    return;
+  }
+  if (!turn.blocks) turn.blocks = [];
+  const last = turn.blocks[turn.blocks.length - 1];
+  if (last && last.kind === "thought") {
+    last.content += delta;
+    return;
+  }
+  turn.blocks.push({ kind: "thought", content: delta });
+}
+
+/**
  * UI 工具结果 → 卡片分发（打通「模型调 ui_* 工具 → 前端渲染」断链）
  *
  * 双卡治理（已拍板方案 A）：纯 UI 工具成功产出业务卡后，移除伴生的技术向
@@ -120,6 +144,10 @@ export function applyUiComponentResult(
       if (Array.isArray(props.steps)) {
         sink.setPlanSteps(props.steps as PlanStep[]);
       }
+      // 计划呈现归 DockedPlanBar/planSteps 专属通道——调用链卡在结果到达后移除。
+      // 更新纪律（工具描述要求每步完成即重发）下不移除会堆积 N 张调用链卡，
+      // 且膨胀摘要条的「N 次工具调用」计数（评审 Required 回归）
+      supersedeCallCard();
       break;
 
     case "ui_approval_card":
@@ -204,8 +232,9 @@ export function applyStreamEvent(
       break;
 
     case "thought_delta":
+      // 首段思考进顶部思考框（turn.thought）；工具调用后的思考按边界分段插入 blocks
       turn.statusNotice = undefined;
-      turn.thought = (turn.thought || "") + (event.delta || "");
+      appendThought(turn, event.delta || "");
       break;
 
     case "error":

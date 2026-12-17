@@ -65,6 +65,108 @@ describe("VaMessageStream 缺省行为（零变化契约）", () => {
   });
 });
 
+describe("分段思考交错（展示交错契约）", () => {
+  it("首段 thought 顶部承载，后续段内联渲染（首段不重复出现）", () => {
+    // 夹具注意：内联段的成立条件是「非思考块分隔」（组件/文本打断前导连续段）——
+    // 连续相邻的 thought 块按位置规则同属顶部前导段
+    const segMsg: ChatMessage = {
+      id: "msg-seg",
+      role: "assistant",
+      createdAt: Date.now(),
+      blocks: [
+        { id: "blk-th1", kind: "thought", content: "开场思考" },
+        { id: "blk-c", kind: "component", componentName: "unregistered_tool", toolCallId: "c1", status: "done", args: {}, result: {} },
+        { id: "blk-th2", kind: "thought", content: "工具后的再思考" },
+        { id: "blk-t2", kind: "text", content: "正文结论" },
+      ],
+    };
+    const wrapper = mount(VaMessageStream, { props: { messages: [segMsg] } });
+    const text = wrapper.text();
+    expect(text).toContain("开场思考");
+    expect(text).toContain("工具后的再思考");
+    expect(text).toContain("正文结论");
+    // 首段只出现一次（顶部承载），不得在 blocks 循环中重复渲染
+    expect(text.split("开场思考").length - 1).toBe(1);
+    // 时序：首段 → 内联段 → 正文
+    expect(text.indexOf("开场思考")).toBeLessThan(text.indexOf("工具后的再思考"));
+    expect(text.indexOf("工具后的再思考")).toBeLessThan(text.indexOf("正文结论"));
+  });
+
+  it("已完成消息（streaming:false）不被全局 isStreaming 误标「正在思考中」", () => {
+    const done: ChatMessage = {
+      id: "msg-done",
+      role: "assistant",
+      createdAt: Date.now(),
+      streaming: false,
+      blocks: [
+        { id: "blk-t1", kind: "thought", content: "首段" },
+        { id: "blk-t2", kind: "thought", content: "第二段" },
+        { id: "blk-t3", kind: "text", content: "正文" },
+      ],
+    };
+    // 全局 isStreaming=true（同会话另一轮在跑）：完成轮的思考段不得出现思考中脉冲
+    const wrapper = mount(VaMessageStream, { props: { messages: [done], isStreaming: true } });
+    expect(wrapper.findAll(".va-thought-box__pulse-icon")).toHaveLength(0);
+    expect(wrapper.text()).not.toContain("正在思考");
+  });
+
+  it("工具优先轮（首块为卡片）：thought 段按 blocks 时序内联渲染，不被提升到卡片之上（评审 Required 回归）", () => {
+    const toolFirst: ChatMessage = {
+      id: "msg-tf",
+      role: "assistant",
+      createdAt: Date.now(),
+      streaming: false,
+      blocks: [
+        { id: "blk-c", kind: "component", componentName: "unregistered_tool", toolCallId: "c1", status: "done", args: {}, result: {} },
+        { id: "blk-th", kind: "thought", content: "工具后的思考" },
+        { id: "blk-tx", kind: "text", content: "正文" },
+      ],
+    };
+    const wrapper = mount(VaMessageStream, { props: { messages: [toolFirst] } });
+    const text = wrapper.text();
+    // 无前导思考段：顶部承载为空，分段只出现在 blocks 时序位置（卡片之后）
+    expect(text).toContain("工具后的思考");
+    expect(text.indexOf("工具后的思考")).toBeGreaterThan(-1);
+    expect(text.indexOf("正文")).toBeGreaterThan(text.indexOf("工具后的思考"));
+  });
+
+  it("hideInlineThoughtBlocks：回调返回 true 时内联段不渲染（宿主过程折叠契约）", () => {
+    const segMsg: ChatMessage = {
+      id: "msg-hide",
+      role: "assistant",
+      createdAt: Date.now(),
+      blocks: [
+        { id: "blk-h1", kind: "thought", content: "前导段" },
+        { id: "blk-hc", kind: "component", componentName: "unregistered_tool", toolCallId: "c1", status: "done", args: {}, result: {} },
+        { id: "blk-h2", kind: "thought", content: "应被隐藏的分段" },
+        { id: "blk-hx", kind: "text", content: "正文" },
+      ],
+    };
+    const wrapper = mount(VaMessageStream, {
+      props: { messages: [segMsg], hideInlineThoughtBlocks: (m: ChatMessage) => m.id === "msg-hide" },
+    });
+    expect(wrapper.text()).toContain("前导段");
+    expect(wrapper.text()).not.toContain("应被隐藏的分段");
+  });
+
+  it("流式消息（streaming:true）最后一个内联段自动展开并带思考中脉冲", () => {
+    const live: ChatMessage = {
+      id: "msg-live",
+      role: "assistant",
+      createdAt: Date.now(),
+      streaming: true,
+      blocks: [
+        { id: "blk-l1", kind: "thought", content: "首段" },
+        { id: "blk-l2", kind: "thought", content: "思考中分段" },
+      ],
+    };
+    const wrapper = mount(VaMessageStream, { props: { messages: [live], isStreaming: true } });
+    const lastBox = wrapper.findAll(".va-thought-box").find((b) => b.text().includes("思考中分段"))!;
+    expect(lastBox.classes()).toContain("va-thought-box--open");
+    expect(lastBox.find(".va-thought-box__pulse-icon").classes()).toContain("va-thought-box__pulse-icon");
+  });
+});
+
 describe("插槽覆盖语义", () => {
   it("#user-bubble：覆盖用户气泡（附件回显场景，默认 VaUserBubble 不渲染）", () => {
     const wrapper = mount(VaMessageStream, {

@@ -54,6 +54,12 @@ export interface MessageStreamProps {
    * 典型用途：长会话渲染预算类（content-visibility）等宿主行级策略。
    */
   messageAttrs?: (message: ChatMessage) => Record<string, unknown>;
+  /**
+   * 按消息隐藏内联思考段（首个 thought 块之外的分段）：返回 true 时不渲染。
+   * 宿主过程折叠语义（如 console 的「已完成」摘要条）由此接入——
+   * 工具卡经宿主插槽自管显隐，思考分段须走本回调保持同一折叠口径。
+   */
+  hideInlineThoughtBlocks?: (message: ChatMessage) => boolean;
 }
 
 export interface MessageStreamEvents {

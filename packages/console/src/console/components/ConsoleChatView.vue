@@ -11,6 +11,7 @@ import { computed, useTemplateRef } from "vue";
 import { useConsoleCopy } from "../locale";
 import { ArrowDown } from "@lucide/vue";
 import { VaMessageStream, VaTurnRail } from "@vuagent/ui";
+import { isProcessCollapsed } from "@vuagent/workbench-ui";
 import ConsoleUserBubble from "./ConsoleUserBubble.vue";
 import ConsoleThoughtChrome from "./ConsoleThoughtChrome.vue";
 import ConsoleCardSlot from "./ConsoleCardSlot.vue";
@@ -48,6 +49,12 @@ const turnIdByCardId = computed(() => cardTurnIndex(props.turns));
 function turnRowAttrs(message: { id: string; role: string }): Record<string, unknown> {
   const turn = turnById.value[message.id];
   return turn && !turn.isStreaming ? { class: "va-console__turn-row--offscreen" } : {};
+}
+
+/** 过程折叠口径传给消息流：内联思考段与工具卡同一折叠语义（摘要条收起时一并隐藏） */
+function inlineThoughtsHidden(message: { id: string }): boolean {
+  const turn = turnById.value[message.id];
+  return !!turn && isProcessCollapsed(turn);
 }
 
 // ---- 滚动所有权（VaMessageStream 自持容器，expose 委托）----
@@ -98,6 +105,7 @@ defineExpose({
       :messages="chatBlocks"
       :is-streaming="props.isRunning"
       :message-attrs="turnRowAttrs"
+      :hide-inline-thought-blocks="inlineThoughtsHidden"
       :features="{ streamingIndicator: false, abortedBadge: false }"
     >
       <!-- 用户气泡：附件回显 + 头像（TASK-050，ConsoleUserBubble） -->
