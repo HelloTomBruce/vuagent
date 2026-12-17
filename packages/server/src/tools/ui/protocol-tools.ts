@@ -140,7 +140,15 @@ export const UIMetricChartTool: HarnessTool = {
 
 export const UIAgentPlanTool: HarnessTool = {
   name: "ui_agent_plan",
-  description: "展示任务执行步骤规划与实时进展清单",
+  description: [
+    "展示任务执行步骤规划与实时进展清单。",
+    "更新纪律（重要，用户依赖计划卡实时了解进展）：",
+    "- 开始执行任务前先调用本工具声明步骤清单，并把第一个步骤置为 running；",
+    "- 每完成一个步骤立即重新调用本工具更新状态（该步骤置 done，下一个步骤置 running）——不要等全部完成才一次性更新；",
+    "- 同一时间只有一个步骤处于 running；单个步骤实际未成功时置 error 并继续后续步骤；",
+    "- 重新调用时 steps 必须携带完整清单（含已完成步骤的最终状态），而非只传变化的步骤；",
+    "- collaborative:true（协作模式）下避免频繁全量重发——会覆盖用户正在进行的计划编辑。",
+  ].join("\n"),
   parameters: AgentPlanToolSchema,
   riskLevel: "low",
   requiresApproval: false,
