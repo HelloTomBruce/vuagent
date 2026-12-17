@@ -12,6 +12,8 @@ export interface TrajectoryEvent {
   result?: string;
   turn: number;
   durationMs?: number;
+  /** 瞬态状态提示标记：模型重试 / 降级切换（前端流式指示器据此展示） */
+  noticeKind?: "retry" | "fallback";
 }
 
 export interface TelemetrySummary {

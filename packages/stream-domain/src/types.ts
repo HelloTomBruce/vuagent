@@ -126,6 +126,8 @@ export interface TurnView {
   lastSeq?: number;
   /** 三泳道轨迹事件（对齐 dsh：运行中实时追加，历史由 turn.telemetry.events 恢复） */
   trajEvents?: TrajEvent[];
+  /** 瞬态流式状态提示（如模型重试/降级），正文或工具事件到达时清除，不进历史正文 */
+  statusNotice?: string;
   timestamp: number;
 }
 

@@ -9,14 +9,18 @@ import {
   createResilientFetch,
   formatModelErrorDetail,
   resolveResiliencePolicy,
+  type ResiliencePolicy,
+  type ResilientFetchHooks,
 } from "./resilience.js";
 
 /** driver 级韧性选项：缺省启用默认策略；`resilience: false` 整体关闭（测试直连用） */
 export interface AnthropicDriverOptions {
+  /** 韧性策略参数（超时/重试次数），缺省与 OpenAI 驱动同一口径 */
+  resilience?: ResiliencePolicy | false;
+  /** 重试遥测接缝（上层轨迹可见性用） */
+  onRetry?: ResilientFetchHooks["onRetry"];
   /** fetch 注入点（测试 mock SSE 流用）；缺省全局 fetch */
   fetchImpl?: typeof fetch;
-  /** 是否启用韧性层（指数退避重试 + Retry-After 尊重 + 响应头前超时），缺省 true */
-  resilience?: boolean;
   /** Messages API 必填的 max_tokens 输出上限，缺省 8192；req.parameters.max_tokens 可按次覆盖 */
   maxTokens?: number;
   /**
@@ -265,8 +269,11 @@ export class AnthropicDriver implements IModelDriver {
     if (options.resilience === false) {
       this.fetchImpl = baseFetch;
     } else {
-      // 布尔开关仅控制启停；策略本体与 OpenAICompatibleDriver 共用默认口径
-      this.fetchImpl = createResilientFetch(baseFetch, resolveResiliencePolicy(undefined), {});
+      this.fetchImpl = createResilientFetch(
+        baseFetch,
+        resolveResiliencePolicy(options.resilience ?? undefined),
+        options.onRetry ? { onRetry: options.onRetry } : {}
+      );
     }
     this.maxTokens = options.maxTokens ?? 8192;
     // TASK-099：缺省 auto（新增能力默认开，off 回退旧版请求形态）

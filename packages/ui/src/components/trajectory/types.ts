@@ -19,6 +19,8 @@ export interface TrajEvent {
   result?: string;
   /** 第 N 轮（从 1，按用户消息切分） */
   turn: number;
+  /** 瞬态状态提示：模型重试 / 降级切换（前端流式指示器据此展示） */
+  noticeKind?: "retry" | "fallback";
 }
 
 export interface TrajStats {

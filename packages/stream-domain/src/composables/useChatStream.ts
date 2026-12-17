@@ -116,6 +116,10 @@ export function useChatStream(options: ChatStreamOptions, copy: VaCopyFn = ident
     if (event.type === "traj") {
       if (!turn.trajEvents) turn.trajEvents = [];
       turn.trajEvents.push(event.event);
+      // 模型重试 / 降级切换：同步到流式指示器（避免终端卡渲染后静默等待重试看似卡死）
+      if (event.event.noticeKind === "retry" || event.event.noticeKind === "fallback") {
+        turn.statusNotice = event.event.title;
+      }
       return;
     }
 
@@ -204,6 +208,8 @@ export function useChatStream(options: ChatStreamOptions, copy: VaCopyFn = ident
       flushTurnDelta(targetTurn);
       resetTurnDeltaBuffer(targetTurn);
       targetTurn.isStreaming = false;
+      // 瞬态状态提示随流收尾清除（turn 对象可能被重连复用，避免残留提示闪现）
+      targetTurn.statusNotice = undefined;
       targetTurn.thoughtDuration = Math.round((Date.now() - startTime) / 100) / 10;
       registry.markStopped(targetSessionId);
       // isRunning 为派生值，markStopped 后自动翻转；回底仅限当前查看的会话

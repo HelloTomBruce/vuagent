@@ -38,14 +38,13 @@ import { resolveContextPolicy } from "./context-policy.js";
 import {
   FallbackChainDriver,
   type FallbackAttempt,
-  type FallbackNotice,
 } from "./fallback-driver.js";
 import {
   FINISH_TASK_TOOL_NAME,
   defaultDeliverableAssertion,
   type DeliverableAssertion,
 } from "./finish-task.js";
-import { ClassifiedModelError } from "../adapters/resilience.js";
+import { ClassifiedModelError, resolveResiliencePolicy } from "../adapters/resilience.js";
 import {
   opsCodeForErrorClass,
   createNoopSink,
@@ -847,8 +846,31 @@ export class AgentLoop {
     let tokenBudgetFired = false;
     /** 单轮累计消耗（计费口径：输入+输出跨步求和） */
     let runTokensUsed = 0;
-    /** 降级通知缓冲（onFallback 回调收集，流结束后收敛为轨迹事件） */
-    const modelFallbackNotices: FallbackNotice[] = [];
+    /** 模型重试/降级通知缓冲：驱动回调收集，在流推进点即时下发为 traj 事件（前端不再静默干等） */
+    const pendingModelNotices: Array<{
+      at: number;
+      title: string;
+      detail: string;
+      noticeKind: "retry" | "fallback";
+    }> = [];
+    const resiliencePolicy = resolveResiliencePolicy({
+      requestTimeoutMs: Number(execCfg.modelRequestTimeoutMs),
+      maxRetries: Number(execCfg.modelMaxRetries),
+    });
+    const drainModelNotices = (): HarnessStreamEvent[] =>
+      pendingModelNotices.splice(0).map((n) => ({
+        type: "traj",
+        event: clipTrajectoryEvent(
+          telemetry.recordEvent({
+            at: n.at,
+            lane: "model",
+            role: "system",
+            title: n.title,
+            detail: n.detail,
+            noticeKind: n.noticeKind,
+          })
+        ),
+      }));
     /** 轮次收尾形态：explicit（finish_task 显式宣告）/ natural（自然停机）/ truncated（步数耗尽）；中止时 undefined */
     let finishReason: "explicit" | "natural" | "truncated" | undefined;
 
@@ -913,8 +935,21 @@ export class AgentLoop {
         // TASK-099：prompt caching 档位（配置中心 execution.promptCaching，缺省 auto；
         // 函数形态逐请求求值——运行中改档下一请求生效）
         promptCaching: () => (execCfg.promptCaching === "off" ? "off" : "auto"),
-        // TASK-051：TASK-048 韧性层的重试遥测接缝 → model_retry 运维事件
-        onRetry: (info) => ops.modelRetry(info),
+        // TASK-051：TASK-048 韧性层的重试遥测接缝 → model_retry 运维事件 + 即时 traj 通知
+        resilience: resiliencePolicy,
+        onRetry: (info) => {
+          ops.modelRetry(info);
+          pendingModelNotices.push({
+            at: Date.now(),
+            noticeKind: "retry",
+            title: t("s.agentLoop.modelRetryTitle", {
+              attempt: info.attempt,
+              max: resiliencePolicy.maxRetries,
+              seconds: Math.round(info.delayMs / 100) / 10,
+            }),
+            detail: `${info.errorClass}: ${info.reason}`,
+          });
+        },
       });
 
     let effectiveDriver: IModelDriver;
@@ -945,7 +980,12 @@ export class AgentLoop {
                 errorClass: notice.errorClass,
                 reason: notice.reason,
               });
-              modelFallbackNotices.push(notice);
+              pendingModelNotices.push({
+                at: notice.at,
+                noticeKind: "fallback",
+                title: t("s.agentLoop.modelFallbackTitle", { from: notice.from, to: notice.to }),
+                detail: notice.reason,
+              });
             })
           : attempts[0].driver;
     }
@@ -1047,6 +1087,7 @@ export class AgentLoop {
               });
 
         let stepContent = "";
+        let stepThought = "";
         const pendingToolCalls: Map<
           number,
           { id: string; name: string; argumentsStr: string }
@@ -1078,7 +1119,10 @@ export class AgentLoop {
 
         try {
           chunkResult = await streamIterator.next();
+          // 首 chunk 前若发生了退避重试，先下发重试状态通知
+          for (const ev of drainModelNotices()) yield ev;
         } catch (err: unknown) {
+          for (const ev of drainModelNotices()) yield ev;
           // 诚实自愈边界：在流尚未吐出任何 chunk 前若遭遇模型端 400 上下文超限（context_overflow），
           // 触发一次紧急深度压缩折叠历史并自动重试
           if (err instanceof ClassifiedModelError && err.errorClass === "context_overflow") {
@@ -1096,6 +1140,7 @@ export class AgentLoop {
             activeStream = createModelStream(emergencyMessages);
             streamIterator = activeStream[Symbol.asyncIterator]();
             chunkResult = await streamIterator.next();
+            for (const ev of drainModelNotices()) yield ev;
           } else {
             throw err;
           }
@@ -1162,6 +1207,7 @@ export class AgentLoop {
 
           if (chunk.type === "thought_delta" && chunk.text) {
             accumulatedThought += chunk.text;
+            stepThought += chunk.text;
             yield {
               type: "thought_delta",
               messageId: currentMsgId,
@@ -1219,23 +1265,19 @@ export class AgentLoop {
           }
 
           chunkResult = await streamIterator.next();
+          for (const ev of drainModelNotices()) yield ev;
         }
 
-        // 降级通知收敛为轨迹事件（模型 lane，前端时间线可见「档案 A → 档案 B」切换）
-        for (const notice of modelFallbackNotices.splice(0)) {
-          const ev = telemetry.recordEvent({
-            at: notice.at,
-            lane: "model",
-            role: "system",
-            title: t("s.agentLoop.modelFallbackTitle", { from: notice.from, to: notice.to }),
-            detail: notice.reason,
-          });
-          yield { type: "traj", event: clipTrajectoryEvent(ev) };
-        }
+        // 重试 / 降级通知即时收敛为轨迹事件（模型 lane，前端流式指示器与时间线可见）
+        for (const ev of drainModelNotices()) yield ev;
 
-        // 保存本步骤助手的文本输出
+        // 保存本步骤助手的文本输出（Kimi K3 保留式思考：附带 reasoning_content）
         if (stepContent) {
-          messages.push({ role: "assistant", content: stepContent });
+          messages.push({
+            role: "assistant",
+            content: stepContent,
+            ...(stepThought ? { reasoning_content: stepThought } : {}),
+          });
           const ev = telemetry.recordEvent({
             at: Date.now(),
             lane: "model",
@@ -1294,10 +1336,11 @@ export class AgentLoop {
           break;
         }
 
-        // 整理工具调用对象入上下文
+        // 整理工具调用对象入上下文（Kimi K3 保留式思考：工具调用 assistant 消息同样保留 reasoning_content）
         const callsArray = Array.from(pendingToolCalls.values());
         messages.push({
           role: "assistant",
+          ...(stepThought ? { reasoning_content: stepThought } : {}),
           tool_calls: callsArray.map((c) => ({
             id: c.id,
             type: "function",
@@ -1519,18 +1562,9 @@ export class AgentLoop {
     } catch (err: unknown) {
       // R5 修复：catch 路径同样走集中映射（token 预算 > watchdog > 顶替 > user）
       const catchCause = mapAbortCause({ watchdogFired, tokenBudgetFired, signalReason: runSignal.reason });
-      // 降级通知兜底收敛：流中途异常时，本步流结束后的常规收敛点不会到达——
-      // 在此补发已发生的降级轨迹，运维台账与前端时间线不丢「档案切换」事实
-      for (const notice of modelFallbackNotices.splice(0)) {
-        const ev = telemetry.recordEvent({
-          at: notice.at,
-          lane: "model",
-          role: "system",
-          title: t("s.agentLoop.modelFallbackTitle", { from: notice.from, to: notice.to }),
-          detail: notice.reason,
-        });
-        yield { type: "traj", event: clipTrajectoryEvent(ev) };
-      }
+      // 重试/降级通知兜底收敛：流中途异常时，本步流结束后的常规收敛点不会到达——
+      // 在此补发已发生的重试与降级轨迹，运维台账与前端时间线不丢事实
+      for (const ev of drainModelNotices()) yield ev;
       // TASK-054：信号中止在流内部以异常冒出时，先补 aborted 控制事件（区分成因）
       if (runSignal.aborted) {
         abortedReasonForPersist = catchCause.protocolReason;

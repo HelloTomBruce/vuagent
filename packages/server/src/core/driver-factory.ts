@@ -21,6 +21,7 @@ import { OpenAICompatibleDriver, type OpenAIDriverOptions } from "../adapters/op
 import type { IModelDriver } from "../adapters/model-driver.js";
 import type { ModelProfileEntity } from "../storage/interfaces.js";
 import { defaultBaseUrlFor, protocolFor, presetFor } from "./provider-defaults.js";
+import type { ResiliencePolicy } from "../adapters/resilience.js";
 
 export interface BuildDriverOptions {
   /** 宿主/测试注入的驱动优先于一切（保持既有语义） */
@@ -31,6 +32,8 @@ export interface BuildDriverOptions {
   onRetry?: OpenAIDriverOptions["onRetry"];
   /** prompt caching 档位求值（TASK-099）；函数形态逐请求求值 */
   promptCaching?: AnthropicDriverOptions["promptCaching"];
+  /** 韧性策略（首字节超时 / 最大重试次数），来自配置中心 execution 命名空间 */
+  resilience?: ResiliencePolicy;
 }
 
 /** 该档案是否需要 API Key（本地无鉴权供应商如 Ollama / LM Studio 不需要） */
@@ -60,11 +63,14 @@ export function buildDriverForProfile(
     return new AnthropicDriver(apiKey, profile.baseUrl || defaultBaseUrlFor(profile.provider), {
       ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
       ...(options.promptCaching !== undefined ? { promptCaching: options.promptCaching } : {}),
+      ...(options.resilience ? { resilience: options.resilience } : {}),
+      ...(options.onRetry ? { onRetry: options.onRetry } : {}),
     });
   }
 
   return new OpenAICompatibleDriver(apiKey, profile.baseUrl || defaultBaseUrlFor(profile.provider), {
     ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
     ...(options.onRetry ? { onRetry: options.onRetry } : {}),
+    ...(options.resilience ? { resilience: options.resilience } : {}),
   });
 }

@@ -52,6 +52,8 @@ const TrajStreamEventSchema = Type.Object({
   result: Type.Optional(Type.String()),
   turn: Type.Number(),
   durationMs: Type.Optional(Type.Number()),
+  /** 瞬态状态提示：模型重试 / 降级切换（前端流式指示器据此展示） */
+  noticeKind: Type.Optional(Type.Union([Type.Literal("retry"), Type.Literal("fallback")])),
 });
 
 // ==========================================

@@ -168,6 +168,7 @@ export const serverEnUS: Record<ServerCopyKey, string> = {
   "s.agentLoop.userInputTitle": "User input",
   "s.agentLoop.historyTrajLabel": "对话历史",
   "s.agentLoop.modelFallbackTitle": "Model fallback: {from} → {to}",
+  "s.agentLoop.modelRetryTitle": "Model request failed; retrying in {seconds}s (attempt {attempt}/{max})",
   "s.agentLoop.modelThinkingTitle": "Model thinking reply",
   "s.agentLoop.deliverableAssertionBlocked": "Deliverable assertion failed (natural-stop intercepted)",
 
@@ -216,6 +217,10 @@ export const serverEnUS: Record<ServerCopyKey, string> = {
   "s.config.execution.maxSteps.desc": "Cap on model-tool round-trips within a single turn; once reached, the run is force-finished (finishReason=truncated); 0 = no step limit (bounded by turn timeout / token budget / manual abort)",
   "s.config.execution.approvalTimeoutMs.title": "Approval pending timeout (ms)",
   "s.config.execution.approvalTimeoutMs.desc": "How long a pending HITL approval waits for a human decision before being auto-rejected",
+  "s.config.execution.modelRequestTimeoutMs.title": "Model request timeout (ms)",
+  "s.config.execution.modelRequestTimeoutMs.desc": "Time-to-first-byte cap for a model HTTP request; timeouts are retried with backoff as network errors (increase for slow gateways)",
+  "s.config.execution.modelMaxRetries.title": "Model max retries",
+  "s.config.execution.modelMaxRetries.desc": "Maximum backoff retries for network/rate-limit/server errors (excluding the initial request); 0 = no retries",
   "s.config.execution.contextBudgetRatio.title": "Context budget ratio",
   "s.config.execution.contextBudgetRatio.desc": "Usable budget relative to the model's context window; sliding-window trimming kicks in once exceeded",
   "s.config.execution.preserveRecentTurns.title": "Recent turns kept when trimming",

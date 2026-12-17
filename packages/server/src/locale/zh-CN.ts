@@ -154,6 +154,7 @@ export const serverZhCN = {
   "s.agentLoop.userInputTitle": "用户输入",
   "s.agentLoop.historyTrajLabel": "对话历史",
   "s.agentLoop.modelFallbackTitle": "模型降级：{from} → {to}",
+  "s.agentLoop.modelRetryTitle": "模型请求异常，{seconds}s 后重试（第 {attempt}/{max} 次）",
   "s.agentLoop.modelThinkingTitle": "模型思考回复",
   "s.agentLoop.deliverableAssertionBlocked": "交付断言未通过（自然停机拦截）",
 
@@ -199,6 +200,10 @@ export const serverZhCN = {
   "s.config.execution.maxSteps.desc": "单轮执行的模型-工具往返上限，达到后强制收尾（finishReason=truncated）；0 = 无步数上限（由整轮超时 / token 预算 / 人工中止兜底）",
   "s.config.execution.approvalTimeoutMs.title": "审批挂起超时（毫秒）",
   "s.config.execution.approvalTimeoutMs.desc": "HITL 审批挂起等待人工决策的时长，超时自动驳回",
+  "s.config.execution.modelRequestTimeoutMs.title": "模型单次请求超时（毫秒）",
+  "s.config.execution.modelRequestTimeoutMs.desc": "模型 HTTP 请求首字节返回前的超时上限，超时按网络错误退避重试（慢网关可调大）",
+  "s.config.execution.modelMaxRetries.title": "模型请求最大重试次数",
+  "s.config.execution.modelMaxRetries.desc": "网络/限流/服务端错误时的最大退避重试次数（不含首次请求），0 = 不重试",
   "s.config.execution.contextBudgetRatio.title": "上下文预算比例",
   "s.config.execution.contextBudgetRatio.desc": "相对模型上下文窗口的可用预算，超出后触发滑动窗口裁剪",
   "s.config.execution.preserveRecentTurns.title": "裁剪保留最近轮数",

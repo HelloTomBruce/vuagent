@@ -36,10 +36,10 @@ const abortLabel = computed(() => abortReasonLabelOf(props.turn.abortedReason, w
     @feedback="(kind, reason) => emit('feedback', kind, reason)"
   />
 
-  <!-- 流式输出光标 -->
+  <!-- 流式输出光标（模型重试/降级时优先展示具体状态，避免看似卡死） -->
   <div v-if="turn.isStreaming" class="va-console__streaming-indicator">
     <span class="va-console__cursor-dot" />
-    <span>{{ t('console.turnFoot.analyzing') }}</span>
+    <span>{{ turn.statusNotice || t('console.turnFoot.analyzing') }}</span>
   </div>
 
   <!-- TASK-054：中止控制事件徽标（轮级：历史中止轮保留成因呈现） -->
