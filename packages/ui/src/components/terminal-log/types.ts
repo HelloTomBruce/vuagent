@@ -24,6 +24,12 @@ export interface TerminalLogProps {
   showLineNumbers?: boolean;
   /** 内容区最大高度 px；不设则随内容撑开 */
   maxHeight?: number;
+  /** 开启标题栏折叠：完成后自动收起（error 保持展开），点击标题栏切换；默认 false */
+  collapsible?: boolean;
+  /** 初始展开态（collapsible 时生效）；缺省按 status 推导——done 收起、其余展开 */
+  defaultExpanded?: boolean;
+  /** 执行状态（running/done/error）：驱动自动折叠与标题状态色 */
+  status?: "running" | "done" | "error";
 }
 
 export interface TerminalLogEvents {

@@ -38,6 +38,13 @@
 .va-term .va-term__spacer { flex: 1; }
 .va-term .va-term__count { font-family: var(--va-font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); font-size: var(--va-fs-xs, 11px); color: #6f6b63; }
 
+/* 折叠（collapsible）：标题栏可点 + 旋转 chevron + 错误状态色 */
+.va-term .va-term__head--collapsible { cursor: pointer; user-select: none; }
+.va-term .va-term__head--collapsible:focus-visible { outline: 2px solid var(--va-accent, #c2410c); outline-offset: -2px; }
+.va-term .va-term__chevron { color: #98948b; transition: transform var(--va-dur-1, 120ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1)); }
+.va-term .va-term__chevron--open { transform: rotate(180deg); }
+.va-term .va-term--error .va-term__title { color: var(--va-danger, #d5453c); }
+
 .va-term .va-term__body {
   padding: var(--va-s3, 8px) 0 var(--va-s3, 8px) var(--va-s4, 12px);
   font-family: var(--va-font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);

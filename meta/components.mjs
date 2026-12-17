@@ -480,7 +480,7 @@ export const components = [
     ],
   },
   {
-    dir: "terminal-log", slug: "terminal-log", title: "Terminal Log", category: "Agent-Ops", components: ["VaTerminalLog"],
+    dir: "terminal-log", slug: "terminal-log", title: "Terminal Log", category: "Agent-Ops", components: ["VaTerminalLog"], deps: ["scroll-follow"],
     desc: "命令输出流：深底终端窗、等宽、ANSI 常用色（含 256/真彩、\\r 进度条重写）、语义行着色、自动滚动（上翻暂停）、行复制。",
     descEn: "Command output stream: dark terminal window, monospace, common ANSI colors (incl. 256/truecolor and \\r progress-bar rewrites), semantic line coloring, auto-scroll (pauses on scroll-up), and line copy.",
     props: [
@@ -960,7 +960,7 @@ export const components = [
   },
   {
     dir: "message-stream", slug: "message-stream", title: "Message Stream", category: "Screens", components: ["VaMessageStream"],
-    deps: ["markdown", "thought-box", "user-bubble"],
+    deps: ["markdown", "thought-box", "user-bubble", "scroll-follow"],
     desc: "消息流渲染面（块模型进 → 完整消息流出）：用户气泡/思考折叠框/markdown/组件块/流式指示器/中止徽标/钉底跟随 + 插槽化扩展面（#user-bubble/#thought/#component/#actions/#abort-badge/#streaming-indicator + messageAttrs + isPinned expose）——console 级自建数据域宿主经插槽注入领域 chrome 全量复用；一站式场景用 Agent Chat（缺省零插槽零影响）。",
     descEn: "Message-stream rendering surface (block model in → full message flow out): user bubbles / collapsible thought box / markdown / component blocks / streaming indicator / abort badge / pin-to-bottom following + a slot-based extension surface (#user-bubble/#thought/#component/#actions/#abort-badge/#streaming-indicator + messageAttrs + isPinned expose) — console-grade hosts with their own data domain inject domain chrome via slots and reuse everything; for one-stop scenarios use Agent Chat (zero slots, zero impact by default).",
     props: [

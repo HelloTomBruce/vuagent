@@ -260,6 +260,8 @@ export function setupDefaultAgentRegistry(): void {
             }
           }
         }
+        // 历史 { title, lines } 形态：静态历史输出，刻意不启用折叠
+        // （collapsible 仅引擎投影的结构化卡携带，见下方分支）
         return { title, lines };
       }
 
@@ -285,7 +287,8 @@ export function setupDefaultAgentRegistry(): void {
       if (stdout) lines.push({ text: stdout, kind: status === "error" ? "err" : "out" });
       if (stderr) lines.push({ text: stderr, kind: "err" });
       if (hint) lines.push({ text: hint, kind: "warn" });
-      return { title, lines };
+      // 折叠纪律（对齐思考框）：完成即收起（done 默认收起、error 保持展开），点击标题栏切换
+      return { title, lines, collapsible: true, status, defaultExpanded: status === "error" };
     },
   });
 

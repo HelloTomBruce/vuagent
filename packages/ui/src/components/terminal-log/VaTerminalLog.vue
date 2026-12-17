@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from "vue";
+import { ChevronDown } from "@lucide/vue";
 import type { TerminalLogEvents, TerminalLogProps } from "./types";
 import { useTerminalLog } from "./useTerminalLog";
 import { useCopyable } from "../../composables/useCopyable";
@@ -8,11 +9,38 @@ import { useVaCopy } from "../../locale";
 
 const { t } = useVaCopy();
 
-const props = withDefaults(defineProps<TerminalLogProps>(), { autoScroll: true });
+const props = withDefaults(defineProps<TerminalLogProps>(), {
+  autoScroll: true,
+  collapsible: false,
+  defaultExpanded: undefined,
+  status: undefined,
+});
 
 const emit = defineEmits<TerminalLogEvents>();
 
 const { rows, spans, plainText } = useTerminalLog(props);
+
+/**
+ * 折叠状态（对齐 VaThoughtBox 语义）：完成即收起、error 保持展开。
+ * 初始推导与 watch 均以 collapsible 为前提——非折叠模式下正文恒可见
+ * （status="done" 且 collapsible=false 时绝不能藏内容，评审 Required 回归）。
+ * status 由宿主随执行阶段更新——running→done 转换触发自动折叠（用户手动展开后
+ * 仍会被后续 status 变化覆盖，属可接受的最小实现）。
+ */
+const expanded = ref(
+  props.collapsible ? (props.defaultExpanded ?? props.status !== "done") : true
+);
+watch(
+  () => props.status,
+  (status) => {
+    if (!props.collapsible || !status) return;
+    expanded.value = status === "error";
+  }
+);
+function toggleExpanded() {
+  if (!props.collapsible) return;
+  expanded.value = !expanded.value;
+}
 
 /** 终端输出用平滑滚动（尊重 reduced-motion）；平滑为一次性，不参与逐帧收敛 */
 const scrollBehavior: ScrollBehavior =
@@ -41,15 +69,32 @@ const spanStyle = (fg?: string, bg?: string) => ({
 </script>
 
 <template>
-  <figure class="va-term">
-    <header class="va-term__head">
+  <figure class="va-term" :class="{ 'va-term--error': props.status === 'error' }">
+    <header
+      class="va-term__head"
+      :class="{ 'va-term__head--collapsible': props.collapsible }"
+      :role="props.collapsible ? 'button' : undefined"
+      :tabindex="props.collapsible ? 0 : undefined"
+      :aria-expanded="props.collapsible ? expanded : undefined"
+      @click="toggleExpanded"
+      @keydown.enter.prevent="toggleExpanded"
+      @keydown.space.prevent="toggleExpanded"
+    >
       <span class="va-term__dots" aria-hidden="true"><i /><i /><i /></span>
       <span class="va-term__title">{{ props.title ?? "terminal" }}</span>
       <span class="va-term__spacer" />
       <span v-if="rows.length" class="va-term__count">{{ t('terminalLog.lineCount', { count: rows.length }) }}</span>
+      <ChevronDown
+        v-if="props.collapsible"
+        :size="13"
+        class="va-term__chevron"
+        :class="{ 'va-term__chevron--open': expanded }"
+        aria-hidden="true"
+      />
     </header>
 
     <VaScrollFollow
+      v-show="expanded"
       class="va-term__body"
       :class="{ 'va-term__body--scroll': props.maxHeight }"
       :max-height="props.maxHeight"
