@@ -311,4 +311,44 @@ describe("length 截断诚实标记（finish_reason=length）", () => {
     expect(turn.finishReason).toBe("natural");
     expect(turn.content).not.toContain("max_tokens");
   });
+
+  it("SSE 静默断流（finish=eof）：finishReason=truncated + 断流说明（不与正常完成混淆）", async () => {
+    const driver = new MemoryStorageDriver();
+    const workspaceRepo = new WorkspaceRepository(driver);
+    const sessionRepo = new SessionRepository(driver);
+    const settingsRepo = new SettingsRepository(driver);
+    const ws = await workspaceRepo.create({ name: "ws", rootPath: "/tmp", permission: "read-write" });
+    const session = await sessionRepo.create({ workspaceId: ws.id, title: "s" });
+    await settingsRepo.createProfile({ id: "m", name: "M", provider: "openai", model: "m", isDefault: true });
+
+    // 代理/网关掐断长响应的典型形态：流直接关闭，无 [DONE] 无 finish_reason
+    const eofDriver = {
+      async *generateStream() {
+        yield { type: "text_delta" as const, text: "部分输出" };
+        yield { type: "done" as const, finish: "eof" };
+      },
+    };
+    const loop = new AgentLoop({
+      workspaceRepo,
+      sessionRepo,
+      settingsRepo,
+      toolConfigRepo: new ToolConfigRepository(driver),
+      toolRegistry: new ToolRegistry(),
+      actionHub: new ActionHub(),
+      modelDriver: eofDriver as never,
+    });
+
+    await (async () => {
+      for await (const _ of loop.runTurn({ workspaceId: ws.id, sessionId: session.id, prompt: "长任务" })) {
+        // drain
+      }
+    })();
+
+    const detail = await sessionRepo.get(session.id);
+    const turn = detail!.turns.at(-1)!;
+    expect(turn.finishReason).toBe("truncated");
+    expect(turn.content).toContain("意外中断");
+    const trajTitles = (turn.telemetry?.events ?? []).map((e: { title?: string }) => e.title ?? "");
+    expect(trajTitles.some((title) => title.includes("意外中断"))).toBe(true);
+  });
 });

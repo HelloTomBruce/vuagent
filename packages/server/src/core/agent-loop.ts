@@ -1377,17 +1377,24 @@ export class AgentLoop {
             }
           }
           // 自然停机（off 模式默认路径 / enforced 模式断言通过的兜底）。
-          // finish_reason=length：输出被 max_tokens/推理预算截断——诚实标记 truncated，
-          // 正文追加截断说明（前端可见、可操作），不静默标 done/natural
-          if (modelFinish === "length") {
+          // finish_reason=length：输出被 max_tokens/推理预算截断；finish=eof：SSE 流
+          // 无完成标记被掐断（代理/网关超时/网络抖动）——两者都诚实标记 truncated，
+          // 正文追加可操作说明（前端可见、可重试），不静默标 done/natural
+          if (modelFinish === "length" || modelFinish === "eof") {
             finishReason = "truncated";
-            const note = t("s.agentLoop.lengthTruncatedNote");
+            const note =
+              modelFinish === "length"
+                ? t("s.agentLoop.lengthTruncatedNote")
+                : t("s.agentLoop.eofTruncatedNote");
             accumulatedContent += (accumulatedContent ? "\n\n" : "") + note;
             const ev = telemetry.recordEvent({
               at: Date.now(),
               lane: "model",
               role: "assistant",
-              title: t("s.agentLoop.lengthTruncatedTitle"),
+              title:
+                modelFinish === "length"
+                  ? t("s.agentLoop.lengthTruncatedTitle")
+                  : t("s.agentLoop.eofTruncatedTitle"),
               detail: note,
             });
             yield { type: "traj", event: clipTrajectoryEvent(ev) };

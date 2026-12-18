@@ -418,6 +418,8 @@ export class AnthropicDriver implements IModelDriver {
     }
 
     const state: StreamState = { toolBlocks: new Map() };
+    /** 是否收到 message_stop 终止事件：未收到的流结束 = 静默断流（finish=eof） */
+    let sawMessageStop = false;
     const reader = res.body.getReader();
     const decoder = new TextDecoder("utf-8");
     let buffer = "";
@@ -435,7 +437,14 @@ export class AnthropicDriver implements IModelDriver {
           throw new ClassifiedModelError(`模型流读取中断: ${msg}`, errorClass, res.status);
         }
         const { done, value } = readResult;
-        if (done) break;
+        if (done) {
+          // 静默断流判定：无 message_stop 终止事件的连接结束 = 异常中断
+          // （代理/网关掐断或 provider 侧超时），不得与正常完成混淆
+          if (!sawMessageStop) {
+            yield { type: "done", finish: state.stopReason ?? "eof" };
+          }
+          break;
+        }
 
         buffer += decoder.decode(value, { stream: true });
         const lines = buffer.split("\n");
@@ -458,7 +467,10 @@ export class AnthropicDriver implements IModelDriver {
           }
 
           const chunk = toStreamChunk(parsed, state);
-          if (chunk) yield chunk;
+          if (chunk) {
+            if (parsed.type === "message_stop") sawMessageStop = true;
+            yield chunk;
+          }
         }
       }
     } finally {

@@ -431,3 +431,30 @@ describe("推理档位 → extended thinking 映射（能力运行时 P1）", ()
     await expect(collect(driver)).rejects.toThrow(/Anthropic 流式错误: Anthropic is currently overloaded/);
   });
 });
+
+describe("静默断流判定（无 message_stop 的连接结束）", () => {
+  it("流在无 message_stop 时结束 → done 携带 finish=eof（静默掐断不与正常完成混淆）", async () => {
+    const fetchImpl = anthropicSseFetch([
+      { type: "message_start", message: { usage: { input_tokens: 10 } } },
+      { type: "content_block_delta", delta: { type: "text_delta", text: "部分输出" } },
+      // 无 message_delta / message_stop：连接被直接关闭（网关掐断的典型形态）
+    ]);
+    const driver = new AnthropicDriver("k", "http://x", { fetchImpl, resilience: false });
+    const chunks = await collect(driver);
+    const last = chunks[chunks.length - 1] as { type: string; finish?: string };
+    expect(last).toEqual({ type: "done", finish: "eof" });
+  });
+
+  it("message_stop 前捕获 stop_reason 但连接未到达 message_stop → 透传捕获原因（不落 eof）", async () => {
+    const fetchImpl = anthropicSseFetch([
+      { type: "message_start", message: { usage: { input_tokens: 10 } } },
+      { type: "content_block_delta", delta: { type: "text_delta", text: "输出" } },
+      { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 3 } },
+      // 连接在 message_stop 前断开：已捕获 stop_reason=end_turn
+    ]);
+    const driver = new AnthropicDriver("k", "http://x", { fetchImpl, resilience: false });
+    const chunks = await collect(driver);
+    const last = chunks[chunks.length - 1] as { type: string; finish?: string };
+    expect(last).toEqual({ type: "done", finish: "stop" });
+  });
+});

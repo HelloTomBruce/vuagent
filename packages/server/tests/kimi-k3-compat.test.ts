@@ -183,21 +183,32 @@ describe("finish_reason 透传（length 截断感知）", () => {
     expect(finish).toBe("length");
   });
 
-  it("无 finish_reason（流无 [DONE] 直接断开）→ done 不带 finish 字段", async () => {
+  it("静默断流（无 [DONE] 无 finish_reason 直接断开）→ done 携带 finish=eof", async () => {
     const driver = new OpenAICompatibleDriver("sk", "https://api.moonshot.cn/v1", {
       resilience: false,
       fetchImpl: (async () =>
         sseResponse([chunk({ content: "部分输出" })])) as typeof fetch,
     });
-    let finish: string | undefined = "";
-    let sawDone = false;
+    let finish: string | undefined;
     for await (const c of driver.generateStream({ model: "kimi-k3", messages: [] })) {
-      if (c.type === "done") {
-        sawDone = true;
-        finish = c.finish;
-      }
+      if (c.type === "done") finish = c.finish;
     }
-    expect(sawDone).toBe(false);
-    expect(finish).toBe("");
+    expect(finish).toBe("eof");
+  });
+
+  it("无 [DONE] 但最后 chunk 带 finish_reason → done 透传该原因（不落 eof）", async () => {
+    const driver = new OpenAICompatibleDriver("sk", "https://api.moonshot.cn/v1", {
+      resilience: false,
+      fetchImpl: (async () =>
+        sseResponse([
+          chunk({ content: "完整输出" }),
+          'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n',
+        ])) as typeof fetch,
+    });
+    let finish: string | undefined;
+    for await (const c of driver.generateStream({ model: "kimi-k3", messages: [] })) {
+      if (c.type === "done") finish = c.finish;
+    }
+    expect(finish).toBe("stop");
   });
 });

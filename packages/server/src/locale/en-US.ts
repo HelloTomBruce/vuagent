@@ -172,6 +172,8 @@ export const serverEnUS: Record<ServerCopyKey, string> = {
   "s.agentLoop.planTitleFallback": "Task plan",
   "s.agentLoop.lengthTruncatedNote": "*(Output was cut off at the model's max_tokens limit — with long context, reasoning models can burn a large thinking budget. Raise maxTokens in the model config parameters, or lower the reasoning effort, then retry.)*",
   "s.agentLoop.lengthTruncatedTitle": "Output truncated by max_tokens",
+  "s.agentLoop.eofTruncatedNote": "*(The model output stream was interrupted (connection closed without a completion marker) — proxies or gateways may cut long responses under heavy context. Please retry; if it keeps happening, lower the reasoning effort or shrink the context.)*",
+  "s.agentLoop.eofTruncatedTitle": "Output stream interrupted (no completion marker)",
   "s.agentLoop.modelThinkingTitle": "Model thinking reply",
   "s.agentLoop.deliverableAssertionBlocked": "Deliverable assertion failed (natural-stop intercepted)",
 

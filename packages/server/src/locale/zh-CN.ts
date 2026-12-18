@@ -158,6 +158,8 @@ export const serverZhCN = {
   "s.agentLoop.planTitleFallback": "任务执行计划",
   "s.agentLoop.lengthTruncatedNote": "*(输出因达到模型 max_tokens 上限被截断——长上下文下推理模型可能耗尽大量思考预算。可在模型配置的参数中调大 maxTokens，或将推理档位调低后重试。)*",
   "s.agentLoop.lengthTruncatedTitle": "输出被 max_tokens 截断",
+  "s.agentLoop.eofTruncatedNote": "*(模型输出流意外中断（连接被掐断，无完成标记）——长上下文下代理/网关可能掐断长响应。请重试；若反复发生，可降低推理档位或调小上下文。)*",
+  "s.agentLoop.eofTruncatedTitle": "输出流意外中断（无完成标记）",
   "s.agentLoop.modelThinkingTitle": "模型思考回复",
   "s.agentLoop.deliverableAssertionBlocked": "交付断言未通过（自然停机拦截）",
 

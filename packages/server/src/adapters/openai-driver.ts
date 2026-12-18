@@ -180,6 +180,8 @@ export class OpenAICompatibleDriver implements IModelDriver {
     let thinkCarry = "";
     /** 最后一个 choice 的 finish_reason（stop/length/tool_calls）：done 透传给调用方 */
     let finishReason: string | undefined;
+    /** 是否收到 [DONE] 终止标记：未收到的流结束 = 静默断流（finish=eof） */
+    let sawDoneMarker = false;
 
     try {
       while (true) {
@@ -203,6 +205,11 @@ export class OpenAICompatibleDriver implements IModelDriver {
               : { type: "text_delta", text: thinkCarry };
             thinkCarry = "";
           }
+          // 静默断流判定：无 [DONE] 标记的连接结束 = 异常中断（代理/网关掐断长响应
+          // 或 provider 侧超时），不得与正常完成混淆——finish=eof 交给调用方诚实标记
+          if (!sawDoneMarker) {
+            yield { type: "done", finish: finishReason ?? "eof" };
+          }
           break;
         }
 
@@ -216,6 +223,7 @@ export class OpenAICompatibleDriver implements IModelDriver {
           const dataStr = trimmed.slice(6).trim();
 
           if (dataStr === "[DONE]") {
+            sawDoneMarker = true;
             yield { type: "done", ...(finishReason ? { finish: finishReason } : {}) };
             continue;
           }
