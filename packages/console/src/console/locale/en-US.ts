@@ -558,6 +558,7 @@ export const consoleEnUS: Record<keyof typeof consoleZhCN, string> = {
   "console.turnFoot.abortReasonUser": "Stopped manually",
   "console.turnFoot.aborted": "⏹ Task stopped",
   "console.turnFoot.analyzing": "Agent is analyzing…",
+  "console.turnFoot.collapseProcess": "Collapse process",
   "console.types.permissionAutoDesc": "Tools run fully automatically in the sandbox",
   "console.types.permissionAutoLabel": "Auto execution (Auto)",
   "console.types.permissionReadonlyDesc": "All writes and executions are disabled",

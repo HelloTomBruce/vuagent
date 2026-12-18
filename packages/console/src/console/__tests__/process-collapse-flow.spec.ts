@@ -72,7 +72,34 @@ describe("ConsoleChatView · 过程折叠全链路", () => {
     expect(wrapper.find(".va-thought-box--open").exists()).toBe(true);
   });
 
-  it("内联思考段折叠↔展开往返（用户反馈问题 3 回归：折叠后点「展开」必须生效）", async () => {
+  it("展开后：消息操作区出现「折叠过程」图标，点击回到摘要条", async () => {
+    const wrapper = mountView([finishedTurn(`turn-${Math.random().toString(36).slice(2, 8)}`)]);
+    await nextTick();
+    await wrapper.find(".va-thought-box__summary").trigger("click");
+    const collapseBtn = wrapper.find('[data-test="collapse-process"]');
+    expect(collapseBtn.exists()).toBe(true);
+    expect(collapseBtn.text()).toBe(""); // 纯图标：无文字
+    await collapseBtn.trigger("click");
+    await nextTick();
+    expect(wrapper.find(".va-thought-box__summary").exists()).toBe(true);
+    expect(wrapper.find('[data-test="collapse-process"]').exists()).toBe(false);
+  });
+
+  it("流式渲染中不显示折叠图标；渲染完成展开态才显示（用户反馈回归）", async () => {
+    const streaming = finishedTurn(`turn-${Math.random().toString(36).slice(2, 8)}`);
+    streaming.isStreaming = true;
+    const wrapper = mountView([streaming]);
+    await nextTick();
+    // 渲染中：折叠图标不可见（此时内容仍在到达，折叠无意义）
+    expect(wrapper.find('[data-test="collapse-process"]').exists()).toBe(false);
+
+    // 完成后（展开态）：图标出现
+    await wrapper.setProps({ turns: reactive([finishedTurn(`turn-${Math.random().toString(36).slice(2, 8)}`)]) });
+    await wrapper.find(".va-thought-box__summary").trigger("click");
+    expect(wrapper.find('[data-test="collapse-process"]').exists()).toBe(true);
+  });
+
+  it("内联思考段折叠↔展开往返（评审问题 3 回归：折叠后点「展开」必须生效）", async () => {
     const wrapper = mountView([finishedTurn(`turn-${Math.random().toString(36).slice(2, 8)}`)]);
     await nextTick();
     await wrapper.find(".va-thought-box__summary").trigger("click");

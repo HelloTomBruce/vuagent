@@ -1158,6 +1158,48 @@
   margin-top: 6px;
 }
 
+/* 操作行：折叠过程入口 + 消息操作（复制/重发/反馈）同排 */
+.va-console__foot-actions {
+  display: flex;
+  align-items: center;
+  /* gap 对齐 va-msg__bar 的 2px：折叠图标与复制按钮的间距 = 其内部按钮间距 */
+  gap: 2px;
+  margin-top: 6px;
+}
+.va-console__foot-actions .va-console__message-actions {
+  margin-top: 0;
+}
+/* 纯图标折叠入口（与 va-msg__act 同款视觉口径）。
+ * 色彩用 --va-muted（亮/暗双主题均有定义）：ink-3 令牌不存在，
+ * 回退深墨色会在暗色下不可见——hover 才能看到的根因（用户反馈）。 */
+/* 淡显口径同 .va-msg--quiet：常态 0.4，悬停/键盘聚焦显现——与复制等图标观感一致
+ * （色值此前已对齐 --va-muted，不一致的真正来源是缺 quiet 淡显） */
+.va-console__collapse-process {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: var(--va-radius-s, 8px);
+  background: transparent;
+  color: var(--va-muted, #6f6d66);
+  opacity: 0.4;
+  cursor: pointer;
+  transition: color var(--va-dur-1, 120ms) ease, background var(--va-dur-1, 120ms) ease, opacity var(--va-dur-2, 200ms) ease;
+}
+.va-console__collapse-process:hover,
+.va-console__collapse-process:focus-visible {
+  opacity: 1;
+  background: var(--va-bg-subtle, #efede7);
+  color: var(--va-ink-2, #43413c);
+}
+.va-console__collapse-process:focus-visible {
+  outline: 2px solid var(--va-accent, #c2410c);
+  outline-offset: -2px;
+}
+
 
 /* ==========================================================================
    聊天区 + 右侧栏 布局与右侧 tab 容器（轨迹 / …）

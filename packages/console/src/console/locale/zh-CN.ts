@@ -559,6 +559,7 @@ export const consoleZhCN = {
   "console.turnFoot.abortReasonUser": "手动停止",
   "console.turnFoot.aborted": "⏹ 任务已中止",
   "console.turnFoot.analyzing": "Agent 正在分析中…",
+  "console.turnFoot.collapseProcess": "折叠过程",
   "console.types.permissionAutoDesc": "工具沙箱全自动运行",
   "console.types.permissionAutoLabel": "自动执行 (Auto)",
   "console.types.permissionReadonlyDesc": "禁止一切写入与执行操作",
