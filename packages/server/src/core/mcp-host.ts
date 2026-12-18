@@ -1,5 +1,6 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import fs from "node:fs";
 import path from "node:path";
@@ -34,8 +35,14 @@ function clipError(msg: string, max = 500): string {
 export interface McpServerConfig {
   /** 配置键（即 mcp.json 的 mcpServers 对象键名），用作命名空间 */
   name: string;
+  /** 传输类型：stdio（缺省，本地子进程）| http（远程 Streamable HTTP） */
+  type?: "stdio" | "http";
   command: string;
   args?: string[];
+  /** http 专属：远程 server 地址 */
+  url?: string;
+  /** http 专属：静态鉴权头 */
+  headers?: Record<string, string>;
   env?: Record<string, string>;
   /** 缺省 confirm：每次调用走 HITL 审批 */
   trust?: "confirm" | "trusted";
@@ -49,8 +56,12 @@ export interface McpServerConfig {
 /** 运行时 MCP Server 完整视图（配置 + 实时连接态，供 Console 管理面板消费） */
 export interface McpServerView {
   name: string;
+  /** 传输类型：stdio（缺省）| http（远程 Streamable HTTP） */
+  type?: "stdio" | "http";
   command: string;
   args: string[];
+  url?: string;
+  headers?: Record<string, string>;
   env: Record<string, string>;
   trust: "confirm" | "trusted";
   timeoutMs?: number;
@@ -63,9 +74,15 @@ export interface McpServerView {
 
 export interface McpServerInput {
   name: string;
+  /** 传输类型：stdio（缺省，本地子进程）| http（远程 Streamable HTTP） */
+  type?: "stdio" | "http";
   command: string;
   args?: string[];
   env?: Record<string, string>;
+  /** http 专属：远程 server 地址（https:// 强烈建议；http 仅限本机调试） */
+  url?: string;
+  /** http 专属：静态鉴权头（如 Authorization: Bearer …；明文存 mcp.json，与 env 同级） */
+  headers?: Record<string, string>;
   trust?: "confirm" | "trusted";
   timeoutMs?: number;
   enabled?: boolean;
@@ -102,13 +119,29 @@ export function validateMcpServerName(raw: string): string {
 }
 
 function normalizeServerConfig(name: string, input: Omit<McpServerInput, "name">): McpServerConfig {
+  // 传输类型：缺省 stdio（存量 mcp.json 零迁移）
+  const type = input.type === "http" ? "http" : "stdio";
   const command = typeof input.command === "string" ? input.command.trim() : "";
-  if (!command) {
+  const url = typeof input.url === "string" ? input.url.trim() : "";
+  if (type === "http" && !/^https?:\/\/.+/.test(url)) {
+    throw new McpConfigError("VALIDATION", "http 类型必须提供合法的 url（https://…）");
+  }
+  if (type === "stdio" && !command) {
     throw new McpConfigError("VALIDATION", "启动命令 command 不能为空");
   }
   const args = Array.isArray(input.args)
     ? input.args.map((a) => String(a)).filter((a) => a.length > 0)
     : undefined;
+  let headers: Record<string, string> | undefined;
+  if (input.headers && typeof input.headers === "object" && !Array.isArray(input.headers)) {
+    const clean: Record<string, string> = {};
+    for (const [k, v] of Object.entries(input.headers)) {
+      const key = k.trim();
+      if (!key) continue;
+      clean[key] = String(v ?? "");
+    }
+    if (Object.keys(clean).length > 0) headers = clean;
+  }
   let env: Record<string, string> | undefined;
   if (input.env && typeof input.env === "object" && !Array.isArray(input.env)) {
     const clean: Record<string, string> = {};
@@ -129,8 +162,10 @@ function normalizeServerConfig(name: string, input: Omit<McpServerInput, "name">
   }
   return {
     name,
-    command,
-    ...(args && args.length > 0 ? { args } : {}),
+    type,
+    ...(type === "http" ? { url, ...(headers ? { headers } : {}) } : {}),
+    command: type === "http" ? "" : command,
+    ...(type === "stdio" && args && args.length > 0 ? { args } : {}),
     ...(env ? { env } : {}),
     trust: input.trust === "trusted" ? "trusted" : "confirm",
     ...(timeoutMs !== undefined ? { timeoutMs } : {}),
@@ -215,17 +250,41 @@ export function loadMcpConfigFile(configPath: string): McpServerConfig[] {
   const servers = (parsed as Partial<McpConfigFile> | null)?.mcpServers;
   if (!servers || typeof servers !== "object") return [];
   return Object.entries(servers)
-    .filter(([, v]) => v && typeof v === "object" && typeof (v as { command?: unknown }).command === "string")
-    .map(([name, v]) => ({
-      name,
-      command: String((v as { command: string }).command),
-      args: Array.isArray(v.args) ? v.args.map(String) : undefined,
-      env: v.env && typeof v.env === "object" ? Object.fromEntries(Object.entries(v.env).map(([k, val]) => [k, String(val)])) : undefined,
-      trust: v.trust === "trusted" ? ("trusted" as const) : ("confirm" as const),
-      timeoutMs: typeof v.timeoutMs === "number" && v.timeoutMs > 0 ? v.timeoutMs : undefined,
-      enabled: v.enabled !== false,
-      defer: v.defer !== false,
-    }));
+    .filter(([, v]) => {
+      if (!v || typeof v !== "object") return false;
+      // http 形态以 url 为准入；stdio 形态以 command 为准入
+      const rec = v as { type?: unknown; url?: unknown; command?: unknown };
+      return rec.type === "http" ? typeof rec.url === "string" : typeof rec.command === "string";
+    })
+    .map(([name, v]) => {
+      const rec = v as {
+        type?: unknown;
+        command?: unknown;
+        url?: unknown;
+        headers?: unknown;
+        args?: unknown;
+        env?: unknown;
+        trust?: unknown;
+        timeoutMs?: unknown;
+        enabled?: unknown;
+        defer?: unknown;
+      };
+      const isHttp = rec.type === "http";
+      return {
+        name,
+        ...(isHttp ? { type: "http" as const, url: String(rec.url) } : {}),
+        command: String(rec.command ?? ""),
+        ...(isHttp && rec.headers && typeof rec.headers === "object" && !Array.isArray(rec.headers)
+          ? { headers: Object.fromEntries(Object.entries(rec.headers).map(([k, val]) => [k, String(val)])) }
+          : {}),
+        args: Array.isArray(rec.args) ? rec.args.map(String) : undefined,
+        env: rec.env && typeof rec.env === "object" ? Object.fromEntries(Object.entries(rec.env).map(([k, val]) => [k, String(val)])) : undefined,
+        trust: rec.trust === "trusted" ? ("trusted" as const) : ("confirm" as const),
+        timeoutMs: typeof rec.timeoutMs === "number" && rec.timeoutMs > 0 ? rec.timeoutMs : undefined,
+        enabled: rec.enabled !== false,
+        defer: rec.defer !== false,
+      };
+    });
 }
 
 const MCP_TOOL_PREFIX = "mcp__";
@@ -237,6 +296,20 @@ interface McpConnection {
   transport: StdioClientTransport;
   /** 上一次连接/刷新失败的错误（state=error 时有值） */
   error?: string;
+  /** 握手元信息：InitializeResult.instructions（server 作者撰写的使用说明，全貌一手来源） */
+  instructions?: string;
+  /** 握手元信息：serverInfo.version */
+  serverVersion?: string;
+  /** 命名空间后的工具清单（mcp__<server>__<tool> + 描述首行），随 listChanged 刷新 */
+  serverTools: Array<{ name: string; description: string }>;
+}
+
+/** 对外投影：模型上下文注入（system prompt MCP 块）与面板展示共用的 server 全貌 */
+export interface McpServerBrief {
+  name: string;
+  version?: string;
+  instructions?: string;
+  tools: Array<{ name: string; description: string }>;
 }
 
 export class McpHostService {
@@ -280,6 +353,26 @@ export class McpHostService {
     });
   }
 
+  /**
+   * 已连接 server 的全貌投影（InitializeResult.instructions + serverInfo + 命名空间工具）：
+   * 供 system prompt MCP 块与 console 面板消费。仅含 enabled 且连接成功的 server
+   * （server 级开关关闭 = 无连接 = 自然不注入；工具级开关不影响全貌注入——
+   * instructions 描述的是 server 整体，与个别工具启停正交）。
+   */
+  serverBriefs(): McpServerBrief[] {
+    const briefs: McpServerBrief[] = [];
+    for (const [name, conn] of this.connections) {
+      if (!conn.client || conn.config.enabled === false) continue;
+      briefs.push({
+        name,
+        version: conn.serverVersion,
+        instructions: conn.instructions,
+        tools: conn.serverTools,
+      });
+    }
+    return briefs;
+  }
+
   /** Console 管理界面用：配置详情 + 实时状态 + 暴露工具列表（含明文 env 供直接编辑） */
   listServers(): McpServerView[] {
     return this.configList().map((config) => this.toView(config));
@@ -288,6 +381,7 @@ export class McpHostService {
   private toView(config: McpServerConfig): McpServerView {
     const base = {
       name: config.name,
+      ...(config.type === "http" ? { type: "http" as const, url: config.url, ...(config.headers ? { headers: { ...config.headers } } : {}) } : {}),
       command: config.command,
       args: config.args ? [...config.args] : [],
       env: config.env ? { ...config.env } : {},
@@ -463,18 +557,32 @@ export class McpHostService {
     try {
       const transport = this.opts.createTransport
         ? this.opts.createTransport(config)
-        : new StdioClientTransport({
-            command: config.command,
-            args: config.args,
-            env: { ...(process.env as Record<string, string>), ...(config.env || {}) },
-            stderr: "pipe", // 不让 MCP server 的 stderr 污染宿主 stdout
-          });
+        : config.type === "http"
+          ? new StreamableHTTPClientTransport(new URL(config.url!), {
+              requestInit: { headers: config.headers },
+              // SDK 内置 SSE 断流自动重连（指数退避）——网络抖动的第一层容错
+              reconnectionOptions: { maxRetries: 3, maxReconnectionDelay: 30_000, initialReconnectionDelay: 500, reconnectionDelayGrowFactor: 1.5 },
+            })
+          : new StdioClientTransport({
+              command: config.command,
+              args: config.args,
+              env: { ...(process.env as Record<string, string>), ...(config.env || {}) },
+              stderr: "pipe", // 不让 MCP server 的 stderr 污染宿主 stdout
+            });
       const client = new Client({
         name: this.opts.clientName ?? "vuagent",
         version: this.opts.clientVersion ?? "0.0.0",
       });
       await client.connect(transport as never);
-      const conn: McpConnection = { config, client, transport: transport as StdioClientTransport };
+      const conn: McpConnection = {
+        config,
+        client,
+        transport: transport as StdioClientTransport,
+        // 握手元信息（InitializeResult）：instructions 为 server 作者撰写的使用说明
+        instructions: client.getInstructions(),
+        serverVersion: client.getServerVersion()?.version,
+        serverTools: [],
+      };
       this.connections.set(config.name, conn);
 
       client.onclose = () => {
@@ -503,6 +611,7 @@ export class McpHostService {
           // 占位连接（无 client/transport）——status 报 error
           client: null as unknown as Client,
           transport: null as unknown as StdioClientTransport,
+          serverTools: [],
         });
     }
   }
@@ -512,6 +621,11 @@ export class McpHostService {
     const { config, client } = conn;
     const { tools } = await client.listTools();
     const wanted = new Set<string>();
+    // server 全貌缓存：命名空间工具名 + 描述（供 serverBriefs 注入模型上下文/面板展示）
+    conn.serverTools = tools.map((t) => ({
+      name: `${MCP_TOOL_PREFIX}${config.name}__${t.name}`,
+      description: t.description || "",
+    }));
     for (const t of tools) {
       const namespaced = `${MCP_TOOL_PREFIX}${config.name}__${t.name}`;
       wanted.add(namespaced);
@@ -579,9 +693,21 @@ export class McpHostService {
           isError?: boolean;
         };
         try {
+          // 懒重连容错：连接死亡（onclose 删除）后调用本工具时自动重连一次再执行
+          // ——stdio 子进程崩溃与 http 断连统一此路径；disabled 不复活；
+          // 重连失败直接落错误通道（不无限重试）。
+          let liveConn = this.connections.get(config.name);
+          if (!liveConn?.client && config.enabled !== false) {
+            await this.connectOne(config).catch(() => {});
+            liveConn = this.connections.get(config.name);
+          }
+          const client = liveConn?.client;
+          if (!client) {
+            throw new Error(`MCP server「${config.name}」未连接（可在设置中重连后重试）`);
+          }
           result = (await (timeoutMs
             ? Promise.race([
-                conn.client.callTool({ name: originalName, arguments: ctx.args ?? {} }),
+                client.callTool({ name: originalName, arguments: ctx.args ?? {} }),
                 new Promise<never>((_, reject) => {
                   timer = setTimeout(
                     () => reject(new Error(`MCP 工具调用超时（${timeoutMs}ms）`)),
@@ -589,7 +715,7 @@ export class McpHostService {
                   );
                 }),
               ])
-            : conn.client.callTool({ name: originalName, arguments: ctx.args ?? {} }))) as typeof result;
+            : client.callTool({ name: originalName, arguments: ctx.args ?? {} }))) as typeof result;
         } finally {
           if (timer !== undefined) clearTimeout(timer);
         }

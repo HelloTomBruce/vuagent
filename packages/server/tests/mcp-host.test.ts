@@ -429,3 +429,166 @@ function createHostWithInMemory(
     createTransport: transportFor,
   });
 }
+
+describe("McpHostService.serverBriefs（握手元信息全貌投影）", () => {
+  it("连接后缓存 instructions/version/命名空间工具，serverBriefs 投影齐全", async () => {
+    const registry = new ToolRegistry();
+    // 真 McpServer 带 instructions：initialize 握手时传给 client（getInstructions 可取）
+    const server = new McpServer(
+      { name: "mock", version: "2.3.4" },
+      { instructions: "这是文件系统 server：先用 list_directory 浏览，再用 read_file 读取。" }
+    );
+    server.registerTool("read_file", { description: "读取文件" }, async () => ({
+      content: [{ type: "text" as const, text: "ok" }],
+    }));
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await server.connect(serverTransport as Transport);
+
+    const host = createHostWithInMemory(
+      writeConfig({ demo: { command: "noop" } }),
+      registry,
+      () => clientTransport as unknown as FakeTransport
+    );
+    await host.ensureConnected();
+
+    const briefs = host.serverBriefs();
+    expect(briefs).toHaveLength(1);
+    const brief = briefs[0]!;
+    expect(brief.name).toBe("demo");
+    expect(brief.version).toBe("2.3.4");
+    expect(brief.instructions).toContain("先用 list_directory 浏览");
+    expect(brief.tools).toEqual([
+      { name: "mcp__demo__read_file", description: "读取文件" },
+    ]);
+    await host.shutdown();
+  });
+
+  it("server 未声明 instructions：投影仍含 name/version/tools（组装层按 instructions 缺失跳过成节）", async () => {
+    const registry = new ToolRegistry();
+    const transport = await makeMockServer([{ name: "ping", description: "回个声" }]);
+    const host = createHostWithInMemory(
+      writeConfig({ demo: { command: "noop" } }),
+      registry,
+      () => transport
+    );
+    await host.ensureConnected();
+
+    const briefs = host.serverBriefs();
+    expect(briefs[0]!.instructions).toBeUndefined();
+    expect(briefs[0]!.tools[0]!.name).toBe("mcp__demo__ping");
+    await host.shutdown();
+  });
+});
+
+describe("http transport 与懒重连容错", () => {
+  it("配置校验：http 缺 url → VALIDATION；stdio 缺 command → VALIDATION", async () => {
+    const registry = new ToolRegistry();
+    const transport = await makeMockServer([]);
+    const host = createHostWithInMemory(writeConfig({ demo: { command: "noop" } }), registry, () => transport);
+
+    await expect(host.addServer({ name: "bad-http", type: "http" } as never)).rejects.toMatchObject({
+      code: "VALIDATION",
+    });
+    await expect(host.addServer({ name: "bad-stdio", command: "" })).rejects.toMatchObject({
+      code: "VALIDATION",
+    });
+    await host.shutdown();
+  });
+
+  it("http transport：StreamableHTTP 端到端（工具注册 + serverBriefs 含 instructions/mime 相关元信息）", async () => {
+    const registry = new ToolRegistry();
+    // SDK server 侧挂 StreamableHTTPServerTransport，起本地 http 服务
+    const mcpServer = new McpServer(
+      { name: "http-mock", version: "3.2.1" },
+      { instructions: "HTTP mock：先 ping 一下。" }
+    );
+    mcpServer.registerTool("ping", { description: "回个声" }, async () => ({
+      content: [{ type: "text" as const, text: "pong" }],
+    }));
+    const { StreamableHTTPServerTransport } = await import("@modelcontextprotocol/sdk/server/streamableHttp.js");
+    const { createServer } = await import("node:http");
+    // stateless 模式官方用法：每个请求新建 transport + **新建 server 实例**（Protocol
+    // 不支持多 transport 复用），MCP server 逻辑以工厂函数重建
+    const makeServerLogic = (): McpServer => {
+      const server = new McpServer({ name: "http-mock", version: "3.2.1" }, { instructions: "HTTP mock：先 ping 一下。" });
+      server.registerTool("ping", { description: "回个声" }, async () => ({
+        content: [{ type: "text" as const, text: "pong" }],
+      }));
+      return server;
+    };
+    const httpServer = createServer(async (req, res) => {
+      try {
+        const t = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+        res.on("close", () => void t.close());
+        await makeServerLogic().connect(t);
+        await t.handleRequest(req, res);
+      } catch (e) {
+        console.error("mock http error:", e instanceof Error ? e.message : e);
+        if (!res.headersSent) res.writeHead(500).end();
+      }
+    });
+    await new Promise<void>((resolve) => httpServer.listen(0, "127.0.0.1", resolve));
+    const port = (httpServer.address() as { port: number }).port;
+    const url = `http://127.0.0.1:${port}/mcp`;
+
+    // 配置直接写 http 形态（addServer 同路径已由校验用例覆盖）；
+    // transportFor 对 http 分支返回真实 StreamableHTTP client transport
+    const { StreamableHTTPClientTransport } = await import("@modelcontextprotocol/sdk/client/streamableHttp.js");
+    const host = createHostWithInMemory(
+      writeConfig({ remote: { type: "http", command: "", url } }),
+      registry,
+      (config) => {
+        if (config.type === "http") {
+          return new StreamableHTTPClientTransport(new URL(config.url!)) as unknown as FakeTransport;
+        }
+        throw new Error("unexpected stdio config in http test");
+      }
+    );
+    await host.ensureConnected();
+
+    const tool = registry.get("mcp__remote__ping");
+    expect(tool).toBeDefined();
+    const res = await tool!.execute({ toolCallId: "t1", args: {} } as never);
+    expect(res).toBe("pong");
+
+    const briefs = host.serverBriefs();
+    expect(briefs[0]!.name).toBe("remote");
+    expect(briefs[0]!.version).toBe("3.2.1");
+    expect(briefs[0]!.instructions).toContain("先 ping");
+
+    await host.shutdown();
+    await new Promise<void>((resolve) => httpServer.close(() => resolve()));
+  });
+
+  it("懒重连容错：连接死亡后调用工具自动重连一次并成功（stdio/InMemory 同路径）", async () => {
+    const registry = new ToolRegistry();
+    // 预建两个 pair（server 侧均已就绪）：第一次连接用 pair1，
+    // 懒重连时工厂同步弹出 pair2（transportFor 契约为同步返回）
+    const pair1 = await makeMockServer([{ name: "ping", description: "回个声" }]);
+    const pair2 = await makeMockServer([{ name: "ping", description: "回个声" }]);
+    const pairs = [pair1, pair2];
+    let currentTransport: FakeTransport | null = null;
+    const host = createHostWithInMemory(
+      writeConfig({ demo: { command: "noop" } }),
+      registry,
+      () => {
+        currentTransport = pairs.shift() ?? pair2;
+        return currentTransport;
+      }
+    );
+    await host.ensureConnected();
+    const tool = registry.get("mcp__demo__ping");
+    expect(tool).toBeDefined();
+
+    // 模拟进程崩溃断开：transport.close 触发 client.onclose（连接删除，工具注册保留）
+    await (currentTransport as unknown as { close(): Promise<void> }).close();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(host.serverBriefs()).toHaveLength(0);
+
+    // 调用工具 → 懒重连自动接管 → 返回结果
+    const res = await tool!.execute({ toolCallId: "t2", args: {} } as never);
+    expect(res).toBe("mock-result:ping");
+    expect(host.serverBriefs()).toHaveLength(1);
+    await host.shutdown();
+  });
+});

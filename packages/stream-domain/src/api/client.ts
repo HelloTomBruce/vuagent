@@ -738,8 +738,14 @@ export function patchSkillEnabled(
 
 export interface McpServerItem {
   name: string;
+  /** 传输类型：stdio（缺省）| http（远程 Streamable HTTP） */
+  type?: "stdio" | "http";
   command: string;
   args: string[];
+  /** http 专属：远程 server 地址 */
+  url?: string;
+  /** http 专属：静态鉴权头 */
+  headers?: Record<string, string>;
   env: Record<string, string>;
   trust: "confirm" | "trusted";
   timeoutMs?: number;
@@ -759,7 +765,13 @@ export interface McpListResponse {
 
 export interface McpServerPayload {
   name?: string;
+  /** 传输类型：stdio（缺省，本地子进程）| http（远程 Streamable HTTP） */
+  type?: "stdio" | "http";
   command: string;
+  /** http 专属：远程 server 地址 */
+  url?: string;
+  /** http 专属：静态鉴权头 */
+  headers?: Record<string, string>;
   args?: string[];
   env?: Record<string, string>;
   trust?: "confirm" | "trusted";

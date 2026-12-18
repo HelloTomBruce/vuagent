@@ -474,6 +474,19 @@ export interface BuildSystemPromptOptions {
   visibleToolNames?: string[];
   /** 自动发现的项目指令文件（TASK-141）；空列表/未传不注入 */
   projectInstructions?: ResolvedWorkspaceInstructions;
+  /** 已连接 MCP server 握手元信息（server 级开关关闭的 server 不在其中——宿主过滤）；
+   *  仅 instructions 非空的 server 成节注入，空数组/缺省不注入 */
+  mcpBriefs?: McpPromptBrief[];
+}
+
+/** MCP server 握手元信息（mcp-host.serverBriefs 投影）：instructions 为
+ *  InitializeResult 官方「使用说明书」字段——模型了解 server 全貌的一手来源 */
+export interface McpPromptBrief {
+  name: string;
+  version?: string;
+  instructions?: string;
+  /** 命名空间后的工具名（mcp__<server>__<tool>）+ 描述 */
+  tools: Array<{ name: string; description: string }>;
 }
 
 /**
@@ -481,6 +494,29 @@ export interface BuildSystemPromptOptions {
  * 摘要优先取 catalogSummary（一句话触发条件），未提供时回退取 description 首行、
  * 截断 120 字符（放宽自 60：长领域描述不应被腰斩丢失触发条件）。
  */
+/**
+ * MCP server 全貌块：instructions 是 MCP 规范为「server 使用说明」设计的官方字段
+ * （InitializeResult.instructions，server 作者亲自撰写），配合命名空间工具清单
+ * 让模型开局即有「这个 server 是谁、工具如何配合」的一手地图。
+ * 仅 instructions 非空的 server 成节（缺失时工具定义本身已可见，避免重复注入）；
+ * 全部缺失 / 未传不注入。instructions 不截断（server 作者语义完整交付——已拍板）。
+ */
+export function buildMcpServersBlock(briefs: McpPromptBrief[]): string {
+  const sections = briefs
+    .filter((b) => b.instructions && b.instructions.trim())
+    .map((b) => {
+      const versionSuffix = b.version ? ` (v${b.version})` : "";
+      const toolLines = b.tools.map((t) => `- \`${t.name}\`${t.description ? ` — ${t.description.split("\n")[0]}` : ""}`);
+      return [
+        `## MCP: ${b.name}${versionSuffix}`,
+        b.instructions!.trim(),
+        ...(toolLines.length > 0 ? ["可用工具：", ...toolLines] : []),
+      ].join("\n");
+    });
+  if (sections.length === 0) return "";
+  return sections.join("\n\n");
+}
+
 export function buildDeferredToolsBlock(
   tools: Array<{ name: string; description: string; catalogSummary?: string }>
 ): string {
@@ -517,6 +553,7 @@ export type PromptBlockId =
   | "skills"
   | "deferred-tools"
   | "references"
+  | "mcp-servers"
   | "finish-task"
   | "context-management"
   | "project-instructions"
@@ -681,6 +718,13 @@ export const systemPromptRegistry = new PromptSectionRegistry()
         buildReferenceBlock(opts.references ?? [], { bashRunVisible, retrievalTools })
       );
     },
+  })
+  .register({
+    id: "mcp-servers",
+    label: "MCP server 全貌",
+    source: "builtin",
+    order: 95,
+    render: (opts) => textBlock(buildMcpServersBlock(opts.mcpBriefs ?? [])),
   })
   .register({
     id: "finish-task",

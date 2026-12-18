@@ -33,6 +33,7 @@ import { resolveEffectivePermissionMode } from "./permissions.js";
 import { buildDriverForProfile, fallbackApiKeyEnv, profileNeedsApiKey } from "./driver-factory.js";
 import { defaultNamespaceValues, getNamespaceSchema } from "./config-schema.js";
 import { resolveContextWindow } from "./model-catalog.js";
+import type { McpPromptBrief } from "./system-prompt.js";
 import { computeBaseHiddenTools, resolveToolExposure } from "./tool-exposure.js";
 import { resolveContextPolicy } from "./context-policy.js";
 import {
@@ -164,6 +165,9 @@ export interface AgentLoopServices {
   skillRegistry?: SkillRegistry;
   /** MCP 首连有界等待钩子：开轮前最多等待指定毫秒，避免冷启动首轮丢失 MCP 工具 */
   mcpReadyWaiter?: (timeoutMs: number) => Promise<void>;
+  /** 已连接 MCP server 全貌投影：注入 system prompt MCP 块（server 级开关关闭的
+   *  server 不在其中；工具级开关不影响——instructions 描述 server 整体） */
+  mcpServerBriefs?: () => McpPromptBrief[];
 }
 
 /**
@@ -576,6 +580,9 @@ export class AgentLoop {
         skillCatalog,
         references: referencesResolved,
         projectInstructions,
+        // 已连接 MCP server 全貌（instructions + 命名空间工具清单）：
+        // 模型开局即知各 server 是谁、官方建议怎么用（server 级开关关闭者不在投影中）
+        mcpBriefs: this.services.mcpServerBriefs?.() ?? [],
         // 本轮模型可见工具名全集（exposure.visible 投影）：环境块内 bash_run
         // 执行机制提示按真实可见性注入——被 builtInTools 裁剪的工具不出现在提示词
         visibleToolNames: visibleCandidates.map((t) => t.name),

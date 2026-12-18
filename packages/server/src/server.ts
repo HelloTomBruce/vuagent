@@ -843,6 +843,7 @@ export function createHarnessServer(options: ServerOptions = {}) {
     configResolver,
     eventSink,
     mcpReadyWaiter: mcpHost ? (ms) => mcpHost!.waitUntilReady(ms) : undefined,
+    mcpServerBriefs: mcpHost ? () => mcpHost!.serverBriefs() : undefined,
     // TASK-052 成本记账：turn 收尾按计价表折算 USD 后落账（fail-open）
     costRecorder: async (entry) => {
       const pricing = pricingTable.priceFor(entry.model);

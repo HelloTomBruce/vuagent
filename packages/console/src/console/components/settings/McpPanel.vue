@@ -42,7 +42,10 @@ const expandedTools = reactive<Record<string, boolean>>({});
 
 const form = reactive<{
   name: string;
+  type: "stdio" | "http";
   command: string;
+  url: string;
+  headersText: string;
   argsText: string;
   envRows: Array<{ key: string; value: string }>;
   trust: "confirm" | "trusted";
@@ -51,7 +54,10 @@ const form = reactive<{
   defer: boolean;
 }>({
   name: "",
+  type: "stdio",
   command: "",
+  url: "",
+  headersText: "",
   argsText: "",
   envRows: [],
   trust: "confirm",
@@ -63,6 +69,11 @@ const form = reactive<{
 const TRUST_OPTIONS = computed(() => [
   { value: "confirm", label: t("console.mcpPanel.trustConfirm") },
   { value: "trusted", label: t("console.mcpPanel.trustTrusted") },
+]);
+
+const TYPE_OPTIONS = computed(() => [
+  { value: "stdio", label: t("console.mcpPanel.typeStdio") },
+  { value: "http", label: t("console.mcpPanel.typeHttp") },
 ]);
 
 const connectedCount = computed(() => props.servers.filter((s) => s.state === "connected").length);
@@ -79,7 +90,10 @@ const visibleServers = computed(() =>
 
 function resetForm() {
   form.name = "";
+  form.type = "stdio";
   form.command = "";
+  form.url = "";
+  form.headersText = "";
   form.argsText = "";
   form.envRows = [];
   form.trust = "confirm";
@@ -97,8 +111,14 @@ function openCreate() {
 
 function openEdit(server: McpServerItem) {
   editingName.value = server.name;
+  form.type = server.type === "http" ? "http" : "stdio";
   form.name = server.name;
   form.command = server.command;
+  form.url = server.url ?? "";
+  form.headersText = Object.entries(server.headers ?? {})
+    .map(([key, value]) => ({ key, value }))
+    .map((r) => `${r.key}: ${r.value}`)
+    .join("\n");
   form.argsText = server.args.join("\n");
   form.envRows = Object.entries(server.env ?? {}).map(([key, value]) => ({ key, value }));
   form.trust = server.trust;
@@ -150,10 +170,28 @@ function parseArgsInput(raw: string): string[] {
     .filter(Boolean);
 }
 
+/** 解析 headers 文本：每行「Key: Value」 */
+function parseHeadersInput(raw: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const line of raw.split(/\r?\n/)) {
+    const idx = line.indexOf(":");
+    if (idx <= 0) continue;
+    const key = line.slice(0, idx).trim();
+    const value = line.slice(idx + 1).trim();
+    if (key) out[key] = value;
+  }
+  return out;
+}
+
 function submitForm() {
   formError.value = "";
-  const command = form.command.trim();
-  if (!command) {
+  const isHttp = form.type === "http";
+  const command = isHttp ? "" : form.command.trim();
+  if (isHttp && !/^https?:\/\/.+/.test(form.url.trim())) {
+    formError.value = t("console.mcpPanel.errUrlRequired");
+    return;
+  }
+  if (!isHttp && !command) {
     formError.value = t("console.mcpPanel.errCommandRequired");
     return;
   }
@@ -176,6 +214,7 @@ function submitForm() {
   }
 
   const args = parseArgsInput(form.argsText);
+  const headers = isHttp ? parseHeadersInput(form.headersText) : {};
 
   if (mode.value === "create") {
     const name = form.name.trim();
@@ -187,15 +226,16 @@ function submitForm() {
       "add",
       {
         name,
-        command,
-        args,
+        // http 时 command 置空串（服务端 http 分支不校验 command）
+        command: isHttp ? "" : command,
+        ...(isHttp ? { type: "http" as const, url: form.url.trim(), ...(Object.keys(headers).length > 0 ? { headers } : {}) } : { args }),
         env,
         trust: form.trust,
         ...(timeoutMs !== undefined ? { timeoutMs } : {}),
         enabled: form.enabled,
         defer: form.defer,
       },
-      (ok) => {
+      (ok: boolean) => {
         if (ok) closeEditor();
       }
     );
@@ -207,15 +247,15 @@ function submitForm() {
       "edit",
       editingName.value,
       {
-        command,
-        args,
+        command: isHttp ? "" : command,
+        ...(isHttp ? { type: "http" as const, url: form.url.trim(), ...(Object.keys(headers).length > 0 ? { headers } : {}) } : { args }),
         env,
         trust: form.trust,
         timeoutMs: timeoutMs ?? null,
         enabled: form.enabled,
         defer: form.defer,
       },
-      (ok) => {
+      (ok: boolean) => {
         if (ok) closeEditor();
       }
     );
@@ -249,6 +289,26 @@ function submitImport() {
   for (const [name, cfg] of Object.entries(serversMap)) {
     if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) continue;
     const rec = cfg as Record<string, unknown>;
+    const isHttp = rec.type === "http";
+    if (isHttp) {
+      if (typeof rec.url !== "string" || !/^https?:\/\/.+/.test(rec.url.trim())) continue;
+      const headers =
+        rec.headers && typeof rec.headers === "object" && !Array.isArray(rec.headers)
+          ? Object.fromEntries(Object.entries(rec.headers).map(([k, v]) => [k, String(v ?? "")]))
+          : undefined;
+      items.push({
+        name: name.trim(),
+        type: "http",
+        command: "",
+        url: rec.url.trim(),
+        ...(headers ? { headers } : {}),
+        trust: rec.trust === "trusted" ? "trusted" : "confirm",
+        ...(typeof rec.timeoutMs === "number" ? { timeoutMs: rec.timeoutMs } : {}),
+        enabled: rec.enabled !== false,
+        defer: rec.defer !== false,
+      });
+      continue;
+    }
     if (typeof rec.command !== "string" || !rec.command.trim()) continue;
     const args = Array.isArray(rec.args) ? rec.args.map(String).filter(Boolean) : [];
     const env =
@@ -371,6 +431,42 @@ function toggleToolsExpand(name: string) {
               <span class="va-settings__mcp-hint">{{ t('console.mcpPanel.fieldNameHint') }}</span>
             </label>
 
+            <div class="va-settings__mcp-field">
+              <span class="va-settings__mcp-label">{{ t('console.mcpPanel.fieldType') }}</span>
+              <VaSelect
+                size="sm"
+                :model-value="form.type"
+                :options="TYPE_OPTIONS"
+                :label="t('console.mcpPanel.fieldType')"
+                @update:model-value="(v: unknown) => { form.type = String(v) === 'http' ? 'http' : 'stdio'; }"
+              />
+            </div>
+          </div>
+
+          <!-- http：url + headers -->
+          <template v-if="form.type === 'http'">
+            <label class="va-settings__mcp-field">
+              <span class="va-settings__mcp-label">{{ t('console.mcpPanel.fieldUrl') }}</span>
+              <input
+                v-model="form.url"
+                class="va-console__input"
+                type="text"
+                placeholder="https://mcp.example.com/mcp"
+              />
+            </label>
+            <label class="va-settings__mcp-field">
+              <span class="va-settings__mcp-label">{{ t('console.mcpPanel.fieldHeaders') }}</span>
+              <textarea
+                v-model="form.headersText"
+                class="va-console__input va-settings__mcp-textarea"
+                rows="2"
+                :placeholder="t('console.mcpPanel.fieldHeadersPlaceholder')"
+              />
+            </label>
+          </template>
+
+          <!-- stdio：command + args -->
+          <template v-else>
             <label class="va-settings__mcp-field">
               <span class="va-settings__mcp-label">{{ t('console.mcpPanel.fieldCommand') }}</span>
               <input
@@ -380,17 +476,17 @@ function toggleToolsExpand(name: string) {
                 :placeholder="t('console.mcpPanel.fieldCommandPlaceholder')"
               />
             </label>
-          </div>
 
-          <label class="va-settings__mcp-field">
-            <span class="va-settings__mcp-label">{{ t('console.mcpPanel.fieldArgs') }}</span>
-            <textarea
-              v-model="form.argsText"
-              class="va-console__input va-settings__mcp-textarea"
-              rows="3"
-              placeholder="-y&#10;@modelcontextprotocol/server-filesystem&#10;/path/to/dir"
-            />
-          </label>
+            <label class="va-settings__mcp-field">
+              <span class="va-settings__mcp-label">{{ t('console.mcpPanel.fieldArgs') }}</span>
+              <textarea
+                v-model="form.argsText"
+                class="va-console__input va-settings__mcp-textarea"
+                rows="3"
+                placeholder="-y&#10;@modelcontextprotocol/server-filesystem&#10;/path/to/dir"
+              />
+            </label>
+          </template>
 
           <div class="va-settings__mcp-field">
             <div class="va-settings__mcp-env-head">
@@ -545,9 +641,9 @@ function toggleToolsExpand(name: string) {
                 </div>
                 <span
                   class="va-settings__toggle-desc va-settings__mcp-cmd"
-                  :title="`${server.command} ${server.args.join(' ')}`"
+                  :title="server.type === 'http' ? server.url : `${server.command} ${server.args.join(' ')}`"
                 >
-                  $ {{ server.command }} {{ server.args.join(" ") }}
+                  {{ server.type === "http" ? server.url : `$ ${server.command} ${server.args.join(" ")}` }}
                 </span>
                 <div v-if="Object.keys(server.env).length > 0" class="va-settings__mcp-env-chips">
                   <span v-for="k in Object.keys(server.env)" :key="k" class="va-settings__mcp-env-chip">

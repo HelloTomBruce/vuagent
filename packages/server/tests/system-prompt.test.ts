@@ -9,6 +9,7 @@ import {
   buildPermissionBlock,
   buildDisciplineBlock,
   buildToolGuidanceBlock,
+  buildMcpServersBlock,
   PromptSectionRegistry,
   buildSkillCatalogBlock,
   buildContextManagementBlock,
@@ -295,6 +296,7 @@ describe("系统提示块化（上下文审视面数据源）", () => {
       "skills",
       "deferred-tools",
       "references",
+      "mcp-servers",
       "finish-task",
       "context-management",
       "project-instructions",
@@ -810,5 +812,58 @@ describe("上下文自管教学块（TASK-104）", () => {
     expect(block.length).toBeLessThan(1200);
     expect(block).toContain("归档不等于丢失");
     expect(block).toContain("不强制");
+  });
+});
+
+describe("MCP server 全貌块（buildMcpServersBlock / mcpBriefs）", () => {
+  const briefs = [
+    {
+      name: "filesystem",
+      version: "1.2.0",
+      instructions: "这是文件系统 server：先用 list_directory 浏览，再用 read_file 读取。",
+      tools: [
+        { name: "mcp__filesystem__read_file", description: "读取文件" },
+        { name: "mcp__filesystem__list_directory", description: "列出目录" },
+      ],
+    },
+    {
+      name: "no-instructions",
+      tools: [{ name: "mcp__no-instructions__x", description: "x" }],
+    },
+  ];
+
+  it("buildMcpServersBlock：仅 instructions 非空的 server 成节（名称+版本+原文+工具清单）", () => {
+    const block = buildMcpServersBlock(briefs);
+    expect(block).toContain("## MCP: filesystem (v1.2.0)");
+    expect(block).toContain("先用 list_directory 浏览");
+    expect(block).toContain("`mcp__filesystem__read_file` — 读取文件");
+    // instructions 缺失的 server 不成节
+    expect(block).not.toContain("no-instructions");
+  });
+
+  it("buildSystemPrompt：注入 mcpBriefs 时块出现在系统提示词；未传时不注入（golden 零扰动）", () => {
+    const withBriefs = buildSystemPrompt({
+      workspace: fakeWorkspace(),
+      effectiveMode: "review",
+      env: fakeEnv(),
+      mcpBriefs: [briefs[0]!],
+    });
+    expect(withBriefs).toContain("## MCP: filesystem");
+    expect(withBriefs).toContain("先用 list_directory 浏览");
+
+    const without = buildSystemPrompt({
+      workspace: fakeWorkspace(),
+      effectiveMode: "review",
+      env: fakeEnv(),
+    });
+    expect(without).not.toContain("## MCP:");
+  });
+
+  it("工具级开关不影响全貌注入：briefs 由宿主按 server 级状态构造（语义锚点）", () => {
+    // 语义锚点测试：instructions 是 server 整体说明，与个别工具启停正交——
+    // briefs 的构造方（mcp-host.serverBriefs）只按 server 连接/开关过滤，
+    // 工具级开关在 tool-exposure 层生效。此处固定组装层对 briefs 的透传行为。
+    const block = buildMcpServersBlock([briefs[0]!]);
+    expect(block).toContain("mcp__filesystem__list_directory");
   });
 });
