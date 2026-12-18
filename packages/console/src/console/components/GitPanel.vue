@@ -82,14 +82,20 @@ const diffLoading = ref(false);
 const diffPath = ref("");
 const diffStatus = ref<GitFileStatus | null>(null);
 const diff = ref<GitFileDiff | null>(null);
+/** 请求序号：快速连续打开两个变更文件时，慢的先发响应后到不得覆盖新内容
+ *  （last-request-wins；与 FileContentDialog 同款守卫） */
+let diffSeq = 0;
 
 async function openFileDiff(node: { path: string; status?: string }) {
   diffPath.value = node.path;
   diffStatus.value = (node.status as GitFileStatus) ?? null;
   diff.value = null;
   diffOpen.value = true;
+  const seq = ++diffSeq;
   diffLoading.value = true;
-  diff.value = await fetchGitFileDiff(props.workspaceId, node.path);
+  const result = await fetchGitFileDiff(props.workspaceId, node.path);
+  if (seq !== diffSeq) return; // 已切到其他文件：过期响应丢弃
+  diff.value = result;
   diffLoading.value = false;
 }
 </script>

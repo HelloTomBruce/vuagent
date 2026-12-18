@@ -219,6 +219,36 @@ export function fetchGitFileDiff(id: string, path: string): Promise<GitFileDiff 
   return httpGet<GitFileDiff>(`/api/workspaces/${id}/git-file-diff?path=${encodeURIComponent(path)}`);
 }
 
+/* ---------------- 工作区文件内容查看（右栏文件树 → 只读预览弹窗） ---------------- */
+
+export type WorkspaceFileKind = "text" | "markdown" | "image" | "binary";
+
+export interface WorkspaceFileContent {
+  supported: boolean;
+  reason?: string;
+  path: string;
+  kind: WorkspaceFileKind;
+  /** image 时的精确 MIME（svg → image/svg+xml；前端 data URL 直接使用） */
+  mime?: string;
+  size: number;
+  truncated: boolean;
+  content?: string;
+  encoding?: "base64";
+}
+
+/** 读工作区文件内容（只读预览）：按格式分类（markdown/text/image/binary），
+ *  文本超 512KB 截断标记；不支持时 supported=false + reason；请求失败返回 null */
+export function fetchWorkspaceFileContent(id: string, path: string): Promise<WorkspaceFileContent | null> {
+  return httpGet<WorkspaceFileContent>(
+    `/api/workspaces/${id}/file-content?path=${encodeURIComponent(path)}`
+  );
+}
+
+/** 文件下载直链（attachment；浏览器原生下载，二进制/超大文件的兜底出口） */
+export function workspaceFileDownloadUrl(id: string, path: string): string {
+  return `/api/workspaces/${id}/file-download?path=${encodeURIComponent(path)}`;
+}
+
 /* ---------------- 工作区终端（node-pty + SSE，右栏终端 tab） ---------------- */
 
 /** 在工作区根目录创建 PTY 终端；上限满时返回 409（result.ok=false, status=409） */

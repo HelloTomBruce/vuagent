@@ -8,6 +8,12 @@ import fs from "node:fs/promises";
 import type { Dirent } from "node:fs";
 import path from "node:path";
 import { parseGitignore, isGitignored, type GitignoreRule } from "./gitignore.js";
+import {
+  sanitizeRelPath,
+  resolveSafeRealPath,
+  looksBinary,
+} from "./git-status.js";
+import { CREDENTIAL_DIR_SEGMENTS } from "./dangerous-commands.js";
 
 /** 目录名忽略清单（依赖/构建产物/系统文件） */
 const IGNORED_DIRS = new Set([
@@ -138,4 +144,198 @@ export async function buildFileTree(
 
   const tree = await walk(rootPath, 0, []);
   return { tree, truncated };
+}
+
+// ==========================================
+// 文件内容查看（只读预览 + 下载，配合右栏文件树）
+// ==========================================
+
+/** 文本预览截断上限：超过按 truncated 返回前 N 字节 */
+export const FILE_CONTENT_MAX_BYTES = 512 * 1024;
+/** 图片预览上限：超过不返回内容（提示用下载） */
+export const FILE_IMAGE_MAX_BYTES = 2 * 1024 * 1024;
+/** 下载封顶：超过拒绝（避免大文件拖垮服务进程内存） */
+export const FILE_DOWNLOAD_MAX_BYTES = 20 * 1024 * 1024;
+
+const IMAGE_EXTS = new Set(["png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "svg"]);
+const MARKDOWN_EXTS = new Set(["md", "markdown"]);
+
+export type WorkspaceFileKind = "text" | "markdown" | "image" | "binary";
+
+export interface WorkspaceFileContent {
+  supported: boolean;
+  /** 不支持/失败的原因（supported=false 时有值）。注意：本端点对 unsupported
+   *  返回 200 + supported:false（对齐 git-file-diff 同族模式）——客户端 httpGet
+   *  会把非 2xx 折叠为 null，400 会让前端丢失 reason 无法展示。 */
+  reason?: string;
+  path: string;
+  kind: WorkspaceFileKind;
+  /** image 时的精确 MIME（svg → image/svg+xml；前端 data URL 直接使用） */
+  mime?: string;
+  /** 文件全量字节数 */
+  size: number;
+  /** 文本预览是否被截断（size > 预览上限） */
+  truncated: boolean;
+  /** text/markdown 为 UTF-8 内容；image 为 base64；binary 为空 */
+  content?: string;
+  /** image 时 content 的编码标记 */
+  encoding?: "base64";
+}
+
+/**
+ * 段级安全检查（文件内容查看与 git-file-diff 共用）：dot 段拒绝（与树过滤口径
+ * 闭环，防 URL 直连读 .env 等）+ 敏感目录段拒绝（复用硬底线常量）。
+ * 大小写不敏感（Windows 文件系统 .ENV 与 .env 同文件，防大写变体绕过）。
+ * 返回 null = 通过；字符串 = 拒绝原因。
+ */
+export function checkHiddenOrCredentialPath(safe: string): string | null {
+  const segs = safe.split("/").map((s) => s.toLowerCase());
+  if (segs.some((s) => s.startsWith("."))) return "隐藏文件与隐藏目录不支持访问";
+  for (const seg of segs) {
+    if ((CREDENTIAL_DIR_SEGMENTS as readonly string[]).includes(seg)) {
+      return "敏感目录不支持访问";
+    }
+  }
+  return null;
+}
+
+/**
+ * 安全校验段（预览与下载共用）：越界/NUL 拒绝 → 段级检查 → realpath 软链逃逸
+ * 拒绝 → stat（存在且为文件）。返回 { real, size } 或 { error }。
+ */
+async function resolveWorkspaceFileSafe(
+  rootPath: string,
+  relPath: string
+): Promise<{ real: string; size: number } | { error: string }> {
+  const safe = sanitizeRelPath(relPath);
+  if (!safe) return { error: "非法文件路径" };
+
+  const segmentError = checkHiddenOrCredentialPath(safe);
+  if (segmentError) return { error: segmentError };
+
+  const real = await resolveSafeRealPath(rootPath, safe);
+  if (real === null) return { error: "文件不存在或路径经符号链接指向工作区外" };
+
+  const st = await fs.stat(real).catch(() => null);
+  if (!st) return { error: "文件不存在" };
+  if (st.isDirectory()) return { error: "目录不支持预览，请展开文件树浏览" };
+  return { real, size: st.size };
+}
+
+function extOf(p: string): string {
+  const base = p.slice(p.lastIndexOf("/") + 1);
+  const dot = base.lastIndexOf(".");
+  return dot <= 0 ? "" : base.slice(dot + 1).toLowerCase();
+}
+
+/**
+ * 读工作区文件内容（只读预览）：
+ * 按「NUL 嗅探 → 扩展名」分类为 image / markdown / text / binary：
+ * - image：base64 返回（前端 <img> data URL 渲染；SVG 走 img 天然隔离脚本）；
+ * - markdown：UTF-8 文本（前端复用 VaMarkdown 渲染）；
+ * - text：UTF-8 文本（超 FILE_CONTENT_MAX_BYTES 截断并标记 truncated）；
+ * - binary：不返回内容（前端提示 + 下载兜底）。
+ * 安全链见 resolveWorkspaceFileSafe。不抛出。
+ */
+export async function readWorkspaceFile(
+  rootPath: string,
+  relPath: string
+): Promise<WorkspaceFileContent> {
+  const failed = (reason: string): WorkspaceFileContent => ({
+    supported: false,
+    reason,
+    path: relPath,
+    kind: "binary",
+    size: 0,
+    truncated: false,
+  });
+
+  const safe = sanitizeRelPath(relPath);
+  const checked = await resolveWorkspaceFileSafe(rootPath, relPath);
+  if ("error" in checked) return failed(checked.error);
+
+  const ext = extOf(safe);
+  const size = checked.size;
+  /** image 的精确 MIME：svg 必须是 image/svg+xml（Chromium 不对 SVG 做嗅探）；
+   *  由服务端统一判定，前端 data URL 直接使用（不再重复 ext→MIME 映射） */
+  const imageMime = ext === "svg" ? "image/svg+xml" : `image/${ext}`;
+
+  if (IMAGE_EXTS.has(ext)) {
+    if (size > FILE_IMAGE_MAX_BYTES) {
+      return {
+        supported: false,
+        reason: "图片超过预览上限（2MB），请下载后查看",
+        path: safe,
+        kind: "image",
+        mime: imageMime,
+        size,
+        truncated: false,
+      };
+    }
+    const buf = await fs.readFile(checked.real).catch(() => null);
+    if (!buf) return failed("文件读取失败");
+    return {
+      supported: true,
+      path: safe,
+      kind: "image",
+      mime: imageMime,
+      size,
+      truncated: false,
+      content: buf.toString("base64"),
+      encoding: "base64",
+    };
+  }
+
+  // 非图片：读取至预览上限 +1（用于判断截断）
+  const handle = await fs.open(checked.real, "r").catch(() => null);
+  if (!handle) return failed("文件读取失败");
+  try {
+    // 注意 read 返回的 r.buffer 是全量分配 buffer（未读部分零填充）——
+    // 必须按 bytesRead 截取，否则零填充尾部会被 NUL 嗅探误判为二进制
+    const { buffer, bytesRead } = await handle.read(
+      Buffer.alloc(FILE_CONTENT_MAX_BYTES + 1),
+      0,
+      FILE_CONTENT_MAX_BYTES + 1,
+      0
+    );
+    const buf = buffer.subarray(0, bytesRead);
+    if (looksBinary(buf)) {
+      return {
+        supported: false,
+        reason: "二进制文件不支持预览，请下载后查看",
+        path: safe,
+        kind: "binary",
+        size,
+        truncated: false,
+      };
+    }
+    const truncated = size > FILE_CONTENT_MAX_BYTES;
+    const content = (truncated ? buf.subarray(0, FILE_CONTENT_MAX_BYTES) : buf).toString("utf8");
+    return {
+      supported: true,
+      path: safe,
+      kind: MARKDOWN_EXTS.has(ext) ? "markdown" : "text",
+      size,
+      truncated,
+      content,
+    };
+  } finally {
+    await handle.close();
+  }
+}
+
+/**
+ * 下载校验（attachment 流式的前置安全段）：同预览安全链 + 下载封顶。
+ * 返回 { real, size } 或 { error }。
+ */
+export async function resolveWorkspaceFileDownload(
+  rootPath: string,
+  relPath: string
+): Promise<{ real: string; size: number } | { error: string }> {
+  const checked = await resolveWorkspaceFileSafe(rootPath, relPath);
+  if ("error" in checked) return checked;
+  if (checked.size > FILE_DOWNLOAD_MAX_BYTES) {
+    return { error: "文件超过下载上限（20MB）" };
+  }
+  return checked;
 }

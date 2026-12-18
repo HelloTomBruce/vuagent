@@ -36,6 +36,7 @@ describe("stream-domain 导出面", () => {
   "fetchFinopsLimits",
   "fetchFinopsSummary",
   "fetchGitFileDiff",
+  "fetchWorkspaceFileContent",
   "fetchWorkspaceFiles",
   "fetchWorkspaceGitStatus",
   "getConfig",
@@ -87,6 +88,7 @@ describe("stream-domain 导出面", () => {
   "useTurnAbort",
   "useWorkspaces",
   "verifyModelCapabilities",
+  "workspaceFileDownloadUrl",
   "writeTerminalInput"
 ]);
   });

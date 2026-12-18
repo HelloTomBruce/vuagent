@@ -599,4 +599,12 @@ export const consoleEnUS: Record<keyof typeof consoleZhCN, string> = {
   "console.workspaces.taskNotSentDesc": "No workspace selected yet — your input is kept; pick or create a workspace and send again.",
   "console.workspaces.taskNotSentTitle": "Message not sent",
   "console.workspaces.untitledWorkspace": "Untitled workspace",
+
+  // File content viewer dialog (right-sidebar file tree → read-only preview)
+  "console.fileViewer.dialogAria": "File content viewer",
+  "console.fileViewer.loadingAria": "Loading file content",
+  "console.fileViewer.download": "Download file",
+  "console.fileViewer.size": "Size: {size}",
+  "console.fileViewer.truncated": "File too large, showing first 512KB",
+  "console.fileViewer.loadFailed": "Failed to load file content",
 };

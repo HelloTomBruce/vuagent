@@ -732,6 +732,8 @@ const steps = ref([
 
 滚动行为与消息流同源（内部为 [`VaScrollFollow`](/components/overlays#_20-vascrollfollow-—-滚动跟随容器)）：`autoScroll` 开启时新行到达自动贴底，用户上翻后暂停，滚回底部恢复；`maxHeight` 设定后内容区滚动，终端输出用平滑滚动（尊重 `prefers-reduced-motion`）。
 
+**折叠模式**（`collapsible`）：开启后标题栏可点击收起/展开（Enter/Space 同效，`aria-expanded`）——`status` 转为 `done` 时自动收起，`error` 保持展开供诊断；`defaultExpanded` 可显式指定初始态（缺省按 status 推导）。非折叠模式下内容恒可见。
+
 ### 交互效果预览
 
 <div class="demo-preview vp-raw">

@@ -372,8 +372,10 @@ const tlTurns = ref<TurnItem[]>([
     toolCount: 2,
     avatar: "bot",
     blocks: [
+      { kind: "thought", content: "先看文档了解接口设计" },
       { kind: "text", content: "看完文档了：当前接口把整个 CSV 拼成一个大字符串再返回，这正是内存峰值的元凶。改造方向如下：" },
       { kind: "card", cardId: "tc-stream" },
+      { kind: "thought", content: "接口改为流式响应后，前端用 fetch 的 ReadableStream 边收边存" },
       { kind: "text", content: "接口改为 `Transfer-Encoding: chunked` 的流式响应，前端用 fetch 的 ReadableStream 边收边存，预计峰值内存下降 90% 以上。" },
     ],
     cards: [
@@ -843,7 +845,11 @@ Agent 运行期间继续接收新任务的排队消息停靠栏：支持插队�
 
 ## 15. VaAssistantTurn — 助手单轮回复
 
-助手单轮回复复合组件：头像 + 思考盒（可折叠为摘要条）+ Markdown 正文 + 工具卡片时序穿插（`blocks` + `cards`，经 `#card` 作用域插槽透传给 VaToolCallCard 渲染）+ 底部操作条（复制 / 重新生成 / 点赞点踩）。
+助手单轮回复复合组件：头像 + 思考盒（可折叠为摘要条，承载 blocks 开头的**前导**思考段）+ Markdown 正文 + 思考分段/工具卡片/正文按真实输出顺序时序穿插（`blocks` + `cards`，经 `#card` 作用域插槽透传给 VaToolCallCard 渲染）+ 底部操作条（复制 / 重新生成 / 点赞点踩）。
+
+**思考分段交错**：`blocks` 支持 `{ kind: "thought", content }` 段——工具调用后的思考段以内联折叠框渲染在其发生位置（默认收起，流式活跃段展开），不再全部堆在轮次开头。`ChatMessage.streaming`（可选，按消息粒度）驱动分段与顶部思考盒的「思考中」状态——多轮宿主应按轮携带，缺省回落全局 `isStreaming`（仅末条消息生效）。
+
+**宿主过程折叠**：`hideInlineThoughtBlocks` 回调返回 true 时内联思考段随宿主摘要条一并隐藏——工具卡与思考分段保持同一折叠口径（console 的「已完成」摘要条即此模式）。
 
 ### 交互效果预览
 

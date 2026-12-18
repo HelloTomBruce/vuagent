@@ -372,8 +372,10 @@ const tlTurns = ref<TurnItem[]>([
     toolCount: 2,
     avatar: "bot",
     blocks: [
+      { kind: "thought", content: "Read the doc first to understand the endpoint design" },
       { kind: "text", content: "I've read the doc: the current endpoint builds the whole CSV as one big string before returning it — exactly the source of the memory peak. Rework direction:" },
       { kind: "card", cardId: "tc-stream" },
+      { kind: "thought", content: "With streaming responses, the frontend saves as it receives via fetch's ReadableStream" },
       { kind: "text", content: "Switch the endpoint to a `Transfer-Encoding: chunked` streaming response; the frontend uses fetch's ReadableStream to save as it receives, cutting peak memory by over 90%." },
     ],
     cards: [
@@ -843,7 +845,11 @@ A collapsible thought-chain box: while thinking it shows a pulse motion with a "
 
 ## 15. VaAssistantTurn — Assistant single-turn reply
 
-A composite component for one assistant turn: avatar + thought box (collapsible into a summary bar) + Markdown body + tool cards interleaved in time order (`blocks` + `cards`, forwarded to VaToolCallCard via the `#card` scoped slot) + a bottom action bar (copy / regenerate / thumbs up-down).
+A composite component for one assistant turn: avatar + thought box (collapsible into a summary bar, hosting the **leading** thought segments of `blocks`) + Markdown body + thought segments / tool cards / body interleaved in true output order (`blocks` + `cards`, forwarded to VaToolCallCard via the `#card` scoped slot) + a bottom action bar (copy / regenerate / thumbs up-down).
+
+**Thought segment interleaving**: `blocks` supports `{ kind: "thought", content }` segments — thought segments that follow tool calls render as inline collapsible boxes at their actual position (collapsed by default; the streaming-active segment expands), instead of piling up at the turn start. `ChatMessage.streaming` (optional, per-message) drives the "thinking" state of segments and the top thought box — multi-turn hosts should carry it per turn; when absent it falls back to the global `isStreaming` (only the last message is affected).
+
+**Host process collapse**: when the `hideInlineThoughtBlocks` callback returns true, inline thought segments hide together with the host's summary bar — tool cards and thought segments share one collapse semantic (console's "completed" summary bar uses this pattern).
 
 ### Interactive preview
 

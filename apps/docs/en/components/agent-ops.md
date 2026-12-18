@@ -732,6 +732,8 @@ Renders the standard output stream of an agent running shell commands or a build
 
 Scrolling behavior is shared with the message flow (implemented internally with [`VaScrollFollow`](/en/components/overlays#_20-vascrollfollow-—-scroll-follow-container)): with `autoScroll` on, new lines stick to the bottom automatically; scrolling up pauses, and scrolling back to the bottom resumes; once `maxHeight` is set the content area scrolls, and terminal output uses smooth scrolling (respecting `prefers-reduced-motion`).
 
+**Collapse mode** (`collapsible`): when enabled, the title bar toggles collapse/expand on click (Enter/Space work too, with `aria-expanded`) — `status` flipping to `done` auto-collapses, `error` stays expanded for diagnostics; `defaultExpanded` explicitly sets the initial state (defaults derived from status). Without collapse mode, content is always visible.
+
 ### Interactive preview
 
 <div class="demo-preview vp-raw">

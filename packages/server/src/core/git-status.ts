@@ -143,7 +143,7 @@ export async function readGitStatus(rootPath: string): Promise<GitStatusResult> 
 /* ---------------- 单文件 diff（Git tab 点击变更文件弹窗） ---------------- */
 
 const MAX_DIFF_FILE_BYTES = 512 * 1024; // 单侧内容上限，超出按二进制处理（前端提示不渲染）
-const BINARY_SNIFF_BYTES = 8 * 1024;
+export const BINARY_SNIFF_BYTES = 8 * 1024;
 const GIT_SHOW_TIMEOUT_MS = 5000;
 
 export interface GitFileDiffResult {
@@ -158,7 +158,7 @@ export interface GitFileDiffResult {
 }
 
 /** 相对路径安全校验：拒绝绝对路径、`..` 上跳、NUL；返回空串表示非法 */
-function sanitizeRelPath(relPath: string): string {
+export function sanitizeRelPath(relPath: string): string {
   if (!relPath || relPath.includes("\0") || relPath.includes("\\")) return "";
   const normalized = path.posix.normalize(relPath);
   if (path.posix.isAbsolute(normalized) || normalized === ".." || normalized.startsWith("../")) return "";
@@ -166,7 +166,7 @@ function sanitizeRelPath(relPath: string): string {
 }
 
 /** 嗅探二进制：前 8KB 出现 NUL 即视为二进制 */
-function looksBinary(buf: Buffer): boolean {
+export function looksBinary(buf: Buffer): boolean {
   const head = buf.subarray(0, BINARY_SNIFF_BYTES);
   return head.includes(0);
 }
@@ -190,7 +190,7 @@ async function repoPrefix(rootPath: string): Promise<string> {
 }
 
 /** 符号链接越界防护：realpath 后必须仍落在 rootPath 内（new 侧读工作区文件前校验） */
-async function resolveSafeRealPath(rootPath: string, relPath: string): Promise<string | null> {
+export async function resolveSafeRealPath(rootPath: string, relPath: string): Promise<string | null> {
   try {
     const realRoot = await fs.realpath(rootPath);
     const realTarget = await fs.realpath(path.join(rootPath, relPath));

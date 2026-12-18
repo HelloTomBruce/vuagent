@@ -5,6 +5,7 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { randomUUID } from "node:crypto";
 import { Type } from "@sinclair/typebox";
 import fs from "node:fs";
+import fsPromises from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { IStorageDriver } from "./storage/drivers/base.driver.js";
@@ -20,7 +21,7 @@ import type { RateLimitOptions } from "./core/rate-limit.js";
 import { createOtlpSink } from "./core/otlp-sink.js";
 import { createOtlpTraceSink } from "./core/otlp-trace-sink.js";
 import { createAdmissionPipeline } from "./core/admission.js";
-import { buildFileTree } from "./core/workspace-files.js";
+import { buildFileTree, readWorkspaceFile, resolveWorkspaceFileDownload } from "./core/workspace-files.js";
 import { readGitStatus, readGitFileDiff } from "./core/git-status.js";
 import { TerminalHub, type TerminalHubLike, TerminalLimitError } from "./core/terminal-hub.js";
 import type { ModelProfileEntity, SessionEntity } from "./storage/interfaces.js";
@@ -2129,6 +2130,37 @@ export function createHarnessServer(options: ServerOptions = {}) {
       // TASK-089：目录错误详情进服务端日志，响应侧通用信封（500 不外泄内部路径细节）
       return serverError(c, "WORKSPACE_FILES_READ_FAILED", e);
     }
+  });
+
+  // 文件内容查看（只读预览）：path 为工作区相对路径。安全链（越界/软链逃逸/dot 段/
+  // 敏感目录拒绝）与格式分类（image/markdown/text/binary，按 NUL 嗅探 + 扩展名）
+  // 见 readWorkspaceFile；文本超 512KB 截断标记 truncated，图片 base64，二进制不回内容。
+  // unsupported 返回 200 + supported:false（对齐 git-file-diff 同族模式）——
+  // 客户端 httpGet 会把非 2xx 折叠为 null，400 会让前端丢失 reason
+  app.get("/api/workspaces/:id/file-content", async (c) => {
+    const ws = await workspaceRepo.get(c.req.param("id"));
+    if (!ws) return c.json({ error: "workspace not found" }, 404);
+    const relPath = c.req.query("path") ?? "";
+    const result = await readWorkspaceFile(ws.rootPath, relPath);
+    return c.json({ root: ws.rootPath, ...result });
+  });
+
+  // 文件下载（attachment）：同安全链 + 20MB 封顶。二进制/图片/超大文件的查看兜底出口
+  app.get("/api/workspaces/:id/file-download", async (c) => {
+    const ws = await workspaceRepo.get(c.req.param("id"));
+    if (!ws) return c.json({ error: "workspace not found" }, 404);
+    const relPath = c.req.query("path") ?? "";
+    const checked = await resolveWorkspaceFileDownload(ws.rootPath, relPath);
+    if ("error" in checked) {
+      return c.json({ root: ws.rootPath, supported: false, reason: checked.error }, 400);
+    }
+    const buf = await fsPromises.readFile(checked.real);
+    const filename = relPath.slice(relPath.lastIndexOf("/") + 1) || "download";
+    // RFC 5987：非 ASCII 文件名走 filename*（ASCII 名两个都会带）
+    c.header("Content-Type", "application/octet-stream");
+    c.header("Content-Length", String(buf.length));
+    c.header("Content-Disposition", `attachment; filename="${encodeURIComponent(filename)}"; filename*=UTF-8''${encodeURIComponent(filename)}`);
+    return c.body(buf);
   });
 
   // 工作区 git 状态（只读）：porcelain 解析 + 优雅降级，供控制台右栏 Git tab

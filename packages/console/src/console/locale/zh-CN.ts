@@ -600,4 +600,12 @@ export const consoleZhCN = {
   "console.workspaces.taskNotSentDesc": "尚未选择工作区——已保留输入，选择或新建工作区后再次发送即可。",
   "console.workspaces.taskNotSentTitle": "任务未发送",
   "console.workspaces.untitledWorkspace": "未命名工作区",
+
+  // 文件内容查看弹窗（右栏文件树 → 只读预览）
+  "console.fileViewer.dialogAria": "文件内容查看",
+  "console.fileViewer.loadingAria": "正在加载文件内容",
+  "console.fileViewer.download": "下载文件",
+  "console.fileViewer.size": "大小：{size}",
+  "console.fileViewer.truncated": "文件过大，仅显示前 512KB",
+  "console.fileViewer.loadFailed": "文件内容加载失败",
 } as const;

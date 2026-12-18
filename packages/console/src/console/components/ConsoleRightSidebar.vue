@@ -14,6 +14,7 @@ import { VaDecisionInbox, VaFileTree, VaSkeleton, VaTooltip } from "@vuagent/ui"
 import type { Decision } from "@vuagent/ui";
 import GitPanel from "./GitPanel.vue";
 import TerminalPanel from "./TerminalPanel.vue";
+import FileContentDialog from "./FileContentDialog.vue";
 import { fetchWorkspaceFiles, type WorkspaceFileNode } from "../api/client";
 import { useInteractionSettings } from "../composables/useInteractionSettings";
 
@@ -61,6 +62,8 @@ const fileTree = ref<WorkspaceFileNode[]>([]);
 const filesLoading = ref(false);
 const filesTruncated = ref(false);
 const filesError = ref("");
+/** 文件查看弹窗：树叶子 @open 的相对路径；null = 关闭 */
+const viewingFile = ref<string | null>(null);
 
 async function loadFiles(wsId: string) {
   fileTree.value = [];
@@ -164,6 +167,7 @@ watch(
             :tree="fileTree"
             :default-expand-depth="1"
             :aria-label="t('console.rightSidebar.fileTreeAria')"
+            @open="(node: { path: string }) => { viewingFile = node.path; }"
           />
         </template>
       </template>
@@ -184,6 +188,13 @@ watch(
         <p>{{ t('console.rightSidebar.allTabsHidden') }}</p>
       </div>
     </div>
+
+    <!-- 文件内容查看弹窗（文件树叶子 @open 触发；跨 tab 常驻——弹窗归文件 tab 宿主） -->
+    <FileContentDialog
+      :workspace-id="workspaceId"
+      :file-path="viewingFile"
+      @close="viewingFile = null"
+    />
   </aside>
 </template>
 
