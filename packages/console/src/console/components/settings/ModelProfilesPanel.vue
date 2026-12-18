@@ -164,7 +164,7 @@ const editingModelId = computed(() => props.modelDraft?.id || "");
         </div>
 
         <div class="va-console__modal-profile-list">
-          <!-- 新建中的占位项 -->
+          <!-- 新建中的占位项（单行解剖，与真实卡一致；new-chip 标识创建中） -->
           <div
             v-if="isCreatingProvider"
             class="va-console__profile-card va-console__profile-card--active"
@@ -172,9 +172,6 @@ const editingModelId = computed(() => props.modelDraft?.id || "");
             <div class="va-console__profile-card-top">
               <span class="va-console__profile-name">{{ providerForm.name || t('console.modelProfiles.newProviderFallback') }}</span>
               <span class="va-console__new-chip">{{ t('console.modelProfiles.creatingChip') }}</span>
-            </div>
-            <div class="va-console__profile-card-sub">
-              <span class="va-console__provider-pill">{{ providerForm.provider }}</span>
             </div>
           </div>
 
@@ -187,13 +184,16 @@ const editingModelId = computed(() => props.modelDraft?.id || "");
           >
             <div class="va-console__profile-card-top">
               <span class="va-console__profile-name">{{ p.name }}</span>
-              <span v-if="(p.models || []).length" class="va-prov-count-chip">
-                {{ (p.models || []).length }}
-              </span>
-            </div>
-            <div class="va-console__profile-card-sub">
-              <span class="va-console__provider-pill">{{ p.provider }}</span>
-              <span v-if="p.maskedApiKey" class="va-console__model-id">{{ p.maskedApiKey }}</span>
+              <!-- 删除入口（hover 显示、靠最右，对齐会话列表交互）：点击走既有 vaConfirm 二次确认 -->
+              <button
+                type="button"
+                class="va-console__profile-del"
+                :aria-label="t('console.modelProfiles.deleteProviderAria', { name: p.name })"
+                :title="t('console.modelProfiles.deleteProviderAria', { name: p.name })"
+                @click.stop="emit('delete-provider', p.id)"
+              >
+                <Trash2 :size="13" />
+              </button>
             </div>
           </div>
 
@@ -547,18 +547,8 @@ const editingModelId = computed(() => props.modelDraft?.id || "");
     </div>
 
     <!-- ============ 底栏 ============ -->
+    <!-- 删除供应商入口已收敛到列表卡 hover（带 vaConfirm 二次确认），底栏只保留取消/保存 -->
     <div class="va-console__modal-foot">
-      <div class="va-console__foot-left">
-        <button
-          v-if="!isCreatingProvider && currentProvider"
-          class="va-console__btn-delete-profile"
-          type="button"
-          @click="emit('delete-provider', currentProvider.id)"
-        >
-          <Trash2 :size="13" /> {{ t('console.modelProfiles.deleteProvider') }}
-        </button>
-      </div>
-
       <div class="va-console__foot-right">
         <button
           class="va-console__btn-ghost"

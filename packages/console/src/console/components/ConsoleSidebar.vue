@@ -9,7 +9,7 @@ import { computed } from "vue";
 import { useConsoleCopy, wbConsoleCopy } from "../locale";
 import { useLocaleStore } from "../composables/useLocale";
 import { Bell, Gauge, Settings } from "@lucide/vue";
-import { VaButton, VaNotificationStack, VaPopover, VaSessionTree, VaSkeleton } from "@vuagent/ui";
+import { VaNotificationStack, VaPopover, VaSessionTree, VaSkeleton } from "@vuagent/ui";
 import type { NotificationItem } from "@vuagent/ui";
 import { UsagePanel } from "@vuagent/workbench-ui";
 import type { UsageState } from "../composables/useUsage";
@@ -144,9 +144,9 @@ const uiLocale = computed(() => useLocaleStore().preference.value);
             @update:open="(open: boolean) => emit('update:notifOpen', open)"
           >
             <template #trigger>
-              <button class="va-console__bell" type="button" :aria-label="t('console.sidebar.notifAria')">
+              <button class="va-console__icon-btn" type="button" :aria-label="t('console.sidebar.notifAria')">
                 <Bell :size="15" />
-                <span v-if="unreadCount > 0" class="va-console__bell-badge">{{ unreadCount > 9 ? "9+" : unreadCount }}</span>
+                <span v-if="unreadCount > 0" class="va-console__icon-badge">{{ unreadCount > 9 ? "9+" : unreadCount }}</span>
               </button>
             </template>
             <div class="va-console__notif-panel">
@@ -170,7 +170,7 @@ const uiLocale = computed(() => useLocaleStore().preference.value);
             @update:open="(open: boolean) => emit('update:usageOpen', open)"
           >
             <template #trigger>
-              <button class="va-console__bell" type="button" :aria-label="t('console.sidebar.usageAria')">
+              <button class="va-console__icon-btn" type="button" :aria-label="t('console.sidebar.usageAria')" :title="t('console.sidebar.usageAria')">
                 <Gauge :size="15" />
               </button>
             </template>
@@ -178,12 +178,16 @@ const uiLocale = computed(() => useLocaleStore().preference.value);
               <UsagePanel :usage="props.usage!" :copy="wbT" :locale="uiLocale" />
             </div>
           </VaPopover>
-          <VaButton variant="ghost" size="sm" block @click="emit('open-settings')">
-            <template #icon>
-              <Settings :size="15" />
-            </template>
-            {{ t('console.sidebar.settings') }}
-          </VaButton>
+          <!-- 设置（纯图标，与铃铛/用量同规格 va-console__icon-btn；文字移除，语义走 aria-label/title） -->
+          <button
+            class="va-console__icon-btn"
+            type="button"
+            :aria-label="t('console.sidebar.settings')"
+            :title="t('console.sidebar.settings')"
+            @click="emit('open-settings')"
+          >
+            <Settings :size="15" />
+          </button>
         </div>
       </template>
     </VaSessionTree>

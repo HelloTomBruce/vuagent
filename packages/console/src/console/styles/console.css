@@ -784,25 +784,59 @@
   gap: 6px;
 }
 
+/* Provider 卡（对齐会话列表交互语义：无边框、背景区分 active/hover、hover 显删除；
+ * 名称常态 regular、active accent+semibold——与 va-stree__session-title 同一语义） */
 .va-console__profile-card {
   padding: 10px 12px;
   background: var(--va-card, #ffffff);
-  border: 1px solid var(--va-edge, rgba(26, 25, 23, 0.12));
   border-radius: var(--va-radius-s, 8px);
   cursor: pointer;
   display: flex;
   flex-direction: column;
   gap: 4px;
-  transition: all var(--va-dur-1, 120ms) ease;
+  transition: background var(--va-dur-1, 120ms) ease;
 }
 .va-console__profile-card:hover {
-  border-color: color-mix(in srgb, var(--va-accent, #c2410c) 45%, var(--va-edge, rgba(26, 25, 23, 0.12)));
+  background: var(--va-bg-subtle, #efede7);
 }
-/* 激活态带 :hover 提升特异性对齐 hover 规则（同特异性下后来者胜），替代 !important */
+/* active：背景强调（无边框），名称 accent 色加粗——对齐 va-stree__session[data-active] */
 .va-console__profile-card--active,
 .va-console__profile-card--active:hover {
-  border-color: var(--va-accent, #c2410c);
   background: var(--va-accent-soft, rgba(194, 65, 12, 0.1));
+}
+.va-console__profile-card--active .va-console__profile-name {
+  font-weight: var(--va-fw-semibold, 600);
+  color: var(--va-accent, #c2410c);
+}
+
+/* 删除入口：hover 卡片才显现（对齐 va-stree__op 的 opacity 显隐模式） */
+.va-console__profile-del {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: var(--va-radius-s, 8px);
+  background: none;
+  color: var(--va-muted, #6f6d66);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--va-dur-1, 120ms) ease, color var(--va-dur-1, 120ms) ease, background var(--va-dur-1, 120ms) ease;
+}
+.va-console__profile-card:hover .va-console__profile-del,
+.va-console__profile-del:focus-visible {
+  opacity: 1;
+}
+.va-console__profile-del:hover {
+  background: color-mix(in srgb, var(--va-danger, #d5453c) 12%, transparent);
+  color: var(--va-danger, #d5453c);
+}
+.va-console__profile-del:focus-visible {
+  outline: 2px solid var(--va-accent, #c2410c);
+  outline-offset: -2px;
 }
 
 .va-console__profile-card-top {
@@ -812,8 +846,9 @@
 }
 
 .va-console__profile-name {
+  /* flex 子项收缩前提（min-width:auto 会让长名把删除 icon 挤出卡片） */
+  min-width: 0;
   font-size: 13px;
-  font-weight: 600;
   color: var(--va-ink, #1a1917);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -987,7 +1022,7 @@
 .va-console__modal-foot {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   padding: 12px 24px;
   border-top: 1px solid var(--va-edge, rgba(26, 25, 23, 0.12));
   background: var(--va-bg-subtle, #efede7);
@@ -997,21 +1032,6 @@
   display: flex;
   align-items: center;
   gap: 8px;
-}
-
-.va-console__btn-delete-profile {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  background: none;
-  border: none;
-  color: var(--va-danger, #d5453c);
-  font-size: 12px;
-  cursor: pointer;
-  padding: 4px 6px;
-}
-.va-console__btn-delete-profile:hover {
-  text-decoration: underline;
 }
 
 .va-console__btn-ghost {
@@ -2265,18 +2285,13 @@
   padding: 10px;
 }
 
-/* TASK-076 F3：通知铃铛（已迁移至侧栏 footer 设置左侧）与通知面板；
-   footer 行布局：铃铛固宽 + 设置按钮吃满剩余 */
+/* 侧栏 footer 行：铃铛/用量/设置三枚等宽图标按钮（ va-console__icon-btn） */
 .va-sidebar__foot {
   display: flex;
   align-items: center;
   gap: 6px;
 }
-.va-sidebar__foot .va-btn {
-  flex: 1;
-  min-width: 0;
-}
-.va-console__bell {
+.va-console__icon-btn {
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -2289,10 +2304,10 @@
   color: var(--va-ink, #1a1917);
   cursor: pointer;
 }
-.va-console__bell:hover {
+.va-console__icon-btn:hover {
   border-color: var(--va-accent, #c2410c);
 }
-.va-console__bell-badge {
+.va-console__icon-badge {
   position: absolute;
   top: -5px;
   right: -5px;
@@ -2508,16 +2523,6 @@
 
 .va-cap-toggle__check {
   color:var(--va-accent, #c2410c);
-}
-
-.va-prov-count-chip {
-  font-size:10px;
-  line-height:16px;
-  padding:0 6px;
-  border-radius:var(--va-radius-pill, 999px);
-  background:var(--va-bg-subtle, #efede7);
-  color:var(--va-muted, #6f6d66);
-  flex-shrink:0;
 }
 
 .va-prov-actions {
