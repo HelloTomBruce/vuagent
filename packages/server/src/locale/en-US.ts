@@ -169,6 +169,7 @@ export const serverEnUS: Record<ServerCopyKey, string> = {
   "s.agentLoop.historyTrajLabel": "对话历史",
   "s.agentLoop.modelFallbackTitle": "Model fallback: {from} → {to}",
   "s.agentLoop.modelRetryTitle": "Model request failed; retrying in {seconds}s (attempt {attempt}/{max})",
+  "s.agentLoop.planTitleFallback": "Task plan",
   "s.agentLoop.modelThinkingTitle": "Model thinking reply",
   "s.agentLoop.deliverableAssertionBlocked": "Deliverable assertion failed (natural-stop intercepted)",
 

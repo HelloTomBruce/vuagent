@@ -155,6 +155,7 @@ export const serverZhCN = {
   "s.agentLoop.historyTrajLabel": "对话历史",
   "s.agentLoop.modelFallbackTitle": "模型降级：{from} → {to}",
   "s.agentLoop.modelRetryTitle": "模型请求异常，{seconds}s 后重试（第 {attempt}/{max} 次）",
+  "s.agentLoop.planTitleFallback": "任务执行计划",
   "s.agentLoop.modelThinkingTitle": "模型思考回复",
   "s.agentLoop.deliverableAssertionBlocked": "交付断言未通过（自然停机拦截）",
 

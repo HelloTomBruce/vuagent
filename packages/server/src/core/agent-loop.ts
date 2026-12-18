@@ -55,7 +55,7 @@ import {
 import type { CostRecorder } from "./pricing-table.js";
 import type { CheckpointEntity, ModelProfileEntity } from "../storage/interfaces.js";
 import { OpsReporter } from "./ops-reporter.js";
-import { TurnPersistence } from "./turn-persistence.js";
+import { TurnPersistence, type TurnFinalState } from "./turn-persistence.js";
 import { buildHistoryMessages, SLASH_SKILL_INJECTION_PREFIX, CONTEXT_PRESSURE_PREFIX } from "./history-builder.js";
 import { executeToolCallStep, toolReplayKey } from "./tool-step-executor.js";
 import { LiveContextHandle } from "./context-handle.js";
@@ -838,6 +838,49 @@ export class AgentLoop {
     let accumulatedThought = "";
     let lastContextTokens = 0;
     const accumulatedCards: Array<{ id: string; type: string; data: any }> = [];
+    /**
+     * 任务计划最新态（ui_agent_plan 工具结果的跟踪镜像）：
+     * 模型收尾步常漏调最后一次计划更新（最后一步停在 running）——终态时
+     * 由 finalizePlanForTerminal 兜底归一（done→running 置 done；error/中止置 error），
+     * 既即时下发给实时前端，也持久化供历史恢复（此前真实轮次不落 plan，刷新后计划条消失）。
+     */
+    let latestPlan: TurnFinalState["plan"] | null = null;
+    /** 工具执行流透传器：旁路记录最近一次 ui_agent_plan 的计划态（事件本身原样下发） */
+    async function* trackPlanEvents(
+      stream: AsyncIterable<HarnessStreamEvent>
+    ): AsyncGenerator<HarnessStreamEvent> {
+      for await (const ev of stream) {
+        if (ev.type === "tool_call_result" && ev.toolName === "ui_agent_plan" && ev.status === "done") {
+          const props = (ev.data as { props?: { title?: unknown; steps?: unknown } } | null | undefined)?.props;
+          if (props && Array.isArray(props.steps)) {
+            latestPlan = {
+              title: typeof props.title === "string" && props.title ? props.title : t("s.agentLoop.planTitleFallback"),
+              steps: props.steps as NonNullable<TurnFinalState["plan"]>["steps"],
+            };
+          }
+        }
+        yield ev;
+      }
+    }
+    /**
+     * 计划终态归一：done 轮将 running 步骤置 done；error/中止/截断轮置 error。
+     * pending 步骤保持原样（模型未执行的步骤不虚报完成）。changed=false 时
+     * 不额外下发计划事件（避免与模型的最后一次正常更新重复闪烁），但照常落库。
+     */
+    function finalizePlanForTerminal(
+      terminal: "done" | "error"
+    ): { plan: NonNullable<TurnFinalState["plan"]>; changed: boolean } | null {
+      if (!latestPlan) return null;
+      let changed = false;
+      const steps = latestPlan.steps.map((s) => {
+        if (s.status === "running") {
+          changed = true;
+          return { ...s, status: (terminal === "done" ? "done" : "error") as "done" | "error" };
+        }
+        return s;
+      });
+      return { plan: { title: latestPlan.title, steps }, changed };
+    }
     /** 非正常收尾的分类码（中止/超时/预算），正常 done 为 undefined */
     let turnFinishCode: HarnessOpsCode | undefined;
     /** R8：中止成因（协议 reason 枚举），落库持久化供历史恢复呈现徽标 */
@@ -1384,40 +1427,42 @@ export class AgentLoop {
 
           const restCalls = callsArray.filter((c) => c !== finishCall);
           if (restCalls.length > 0) {
-            yield* executeToolCallStep(
-              {
-                toolConfigRepo: this.services.toolConfigRepo,
-                sessionRepo: this.services.sessionRepo,
-                toolRegistry: this.services.toolRegistry,
-                actionHub: this.services.actionHub,
-                ops,
-                contextHandle,
-                toolActivationHandle,
-                t,
-                // M5 审计面：逐调用标注执行环境级别（direct / seatbelt）
-                resolveEnforcement: () => this.resolveEnforcementLevel(),
-              },
-              {
-                calls: restCalls,
-                runSignal,
-                workspace,
-                sessionId: session.id,
-                effectiveMode,
-                sessionPermissionAtStart: session.permission,
-                approvalTimeoutMs,
-                bashTimeoutCeilingMs,
-                getContentLength: () => accumulatedContent.length,
-                accumulatedCards,
-                messages,
-                telemetry,
-                // TASK-091：挂起窗口（可达 180s）前强制落盘缓冲进度
-                beforeSuspend: () => persistence.flushProgress(),
-                parallelTools,
-                maxToolResultChars: liveToolResultMaxChars,
-                turnDisabledNames: turnExtraDisabled,
-                // TASK-101 续跑重放表（豁免清单内工具的原值结果；非续跑轮为 undefined）
-                replayResults: resumeReplayResults,
-              }
+            yield* trackPlanEvents(
+              executeToolCallStep(
+                {
+                  toolConfigRepo: this.services.toolConfigRepo,
+                  sessionRepo: this.services.sessionRepo,
+                  toolRegistry: this.services.toolRegistry,
+                  actionHub: this.services.actionHub,
+                  ops,
+                  contextHandle,
+                  toolActivationHandle,
+                  t,
+                  // M5 审计面：逐调用标注执行环境级别（direct / seatbelt）
+                  resolveEnforcement: () => this.resolveEnforcementLevel(),
+                },
+                {
+                  calls: restCalls,
+                  runSignal,
+                  workspace,
+                  sessionId: session.id,
+                  effectiveMode,
+                  sessionPermissionAtStart: session.permission,
+                  approvalTimeoutMs,
+                  bashTimeoutCeilingMs,
+                  getContentLength: () => accumulatedContent.length,
+                  accumulatedCards,
+                  messages,
+                  telemetry,
+                  // TASK-091：挂起窗口（可达 180s）前强制落盘缓冲进度
+                  beforeSuspend: () => persistence.flushProgress(),
+                  parallelTools,
+                  maxToolResultChars: liveToolResultMaxChars,
+                  turnDisabledNames: turnExtraDisabled,
+                  // TASK-101 续跑重放表（豁免清单内工具的原值结果；非续跑轮为 undefined）
+                  replayResults: resumeReplayResults,
+                }
+              )
             );
           }
 
@@ -1466,40 +1511,42 @@ export class AgentLoop {
         }
 
         // 逐个执行工具调用（启停仲裁 → 工作区闸门 → 权限模式 → HITL 审批 → 执行 → 卡片收敛）
-        yield* executeToolCallStep(
-          {
-            toolConfigRepo: this.services.toolConfigRepo,
-            sessionRepo: this.services.sessionRepo,
-            toolRegistry: this.services.toolRegistry,
-            actionHub: this.services.actionHub,
-            ops,
-            contextHandle,
-            toolActivationHandle,
-            t,
-            // M5 审计面：逐调用标注执行环境级别（direct / seatbelt）
-            resolveEnforcement: () => this.resolveEnforcementLevel(),
-          },
-          {
-            calls: callsArray,
-            runSignal,
-            workspace,
-            sessionId: session.id,
-            effectiveMode,
-            sessionPermissionAtStart: session.permission,
-            approvalTimeoutMs,
-            bashTimeoutCeilingMs,
-            getContentLength: () => accumulatedContent.length,
-            accumulatedCards,
-            messages,
-            telemetry,
-            // TASK-091：挂起窗口（可达 180s）前强制落盘缓冲进度
-            beforeSuspend: () => persistence.flushProgress(),
-            parallelTools,
-            maxToolResultChars: liveToolResultMaxChars,
-            turnDisabledNames: turnExtraDisabled,
-            // TASK-101 续跑重放表（豁免清单内工具的原值结果；非续跑轮为 undefined）
-            replayResults: resumeReplayResults,
-          }
+        yield* trackPlanEvents(
+          executeToolCallStep(
+            {
+              toolConfigRepo: this.services.toolConfigRepo,
+              sessionRepo: this.services.sessionRepo,
+              toolRegistry: this.services.toolRegistry,
+              actionHub: this.services.actionHub,
+              ops,
+              contextHandle,
+              toolActivationHandle,
+              t,
+              // M5 审计面：逐调用标注执行环境级别（direct / seatbelt）
+              resolveEnforcement: () => this.resolveEnforcementLevel(),
+            },
+            {
+              calls: callsArray,
+              runSignal,
+              workspace,
+              sessionId: session.id,
+              effectiveMode,
+              sessionPermissionAtStart: session.permission,
+              approvalTimeoutMs,
+              bashTimeoutCeilingMs,
+              getContentLength: () => accumulatedContent.length,
+              accumulatedCards,
+              messages,
+              telemetry,
+              // TASK-091：挂起窗口（可达 180s）前强制落盘缓冲进度
+              beforeSuspend: () => persistence.flushProgress(),
+              parallelTools,
+              maxToolResultChars: liveToolResultMaxChars,
+              turnDisabledNames: turnExtraDisabled,
+              // TASK-101 续跑重放表（豁免清单内工具的原值结果；非续跑轮为 undefined）
+              replayResults: resumeReplayResults,
+            }
+          )
         );
 
         // 收敛半截工具调用：工具循环中被 abort 打断时，assistant.tool_calls 已入上下文
@@ -1529,6 +1576,20 @@ export class AgentLoop {
       }
 
       const totalDuration = Date.now() - startAt;
+
+      // 计划终态兜底：模型收尾步忘更状态时归一 running 步骤（正常完成置 done；
+      // 截断/中止置 error——truncated 是步数耗尽被迫收尾，running 步骤并未完成）。
+      // changed 时即时补发计划事件，实时前端的计划条同步到最终态，不再停在 running。
+      const planTerminal = abortedReasonForPersist || finishReason === "truncated" ? "error" : "done";
+      const finalizedPlan = finalizePlanForTerminal(planTerminal);
+      if (finalizedPlan?.changed) {
+        yield {
+          type: "ui_agent_plan",
+          title: finalizedPlan.plan.title,
+          steps: finalizedPlan.plan.steps,
+        } as HarnessStreamEvent;
+      }
+
       yield {
         type: "turn_end",
         stepCount: currentStep,
@@ -1548,6 +1609,7 @@ export class AgentLoop {
         checkpoints,
         durationMs: totalDuration,
         contextTokens: lastContextTokens,
+        ...(finalizedPlan ? { plan: finalizedPlan.plan } : {}),
         startAt,
       });
       persistence.recordCost(modelProfile.model);
@@ -1592,6 +1654,15 @@ export class AgentLoop {
         : err instanceof ClassifiedModelError
         ? opsCodeForErrorClass(err.errorClass)
         : "TURN_EXECUTION_FAILED";
+      // 计划终态兜底（异常路径）：running 步骤统一置 error——中断的步骤不虚报完成
+      const finalizedPlanOnError = finalizePlanForTerminal("error");
+      if (finalizedPlanOnError?.changed) {
+        yield {
+          type: "ui_agent_plan",
+          title: finalizedPlanOnError.plan.title,
+          steps: finalizedPlanOnError.plan.steps,
+        } as HarnessStreamEvent;
+      }
       yield {
         type: "error",
         message: msg,
@@ -1611,6 +1682,7 @@ export class AgentLoop {
           checkpoints,
           startAt,
           errorMessage: msg,
+          ...(finalizedPlanOnError ? { plan: finalizedPlanOnError.plan } : {}),
         },
         modelProfile.model
       );

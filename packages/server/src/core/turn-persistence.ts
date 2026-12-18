@@ -106,6 +106,20 @@ export interface TurnFinalState {
   /** done 实体 telemetry 用：整轮耗时与末步真实上下文占用 */
   durationMs?: number;
   contextTokens?: number;
+  /**
+   * 任务计划终态（ui_agent_plan 兜底归一化结果）：
+   * 模型收尾步忘更状态时由 agent-loop 归一（done→running 置 done；error/中止置 error）
+   * 后落库——历史恢复的计划条不再停在 running，也补齐了此前真实轮次不落 plan 的缺口。
+   */
+  plan?: {
+    title: string;
+    steps: Array<{
+      id: string;
+      title: string;
+      status: "pending" | "running" | "done" | "error";
+      duration?: number;
+    }>;
+  };
 }
 
 export class TurnPersistence {
@@ -277,6 +291,7 @@ export class TurnPersistence {
       // R8：优雅中止（loop-top break）以 done 落库但仍标记中止成因
       ...(state.abortedReason ? { abortedReason: state.abortedReason } : {}),
       ...(state.finishReason ? { finishReason: state.finishReason } : {}),
+      ...(state.plan ? { plan: state.plan } : {}),
       stepCount: state.stepCount,
       ...this.checkpointPayload(state, state.attachments),
       telemetry: {
@@ -315,6 +330,7 @@ export class TurnPersistence {
         errorMessage: state.errorMessage,
         // R8：异常中止（catch 路径）同样标记中止成因
         ...(state.abortedReason ? { abortedReason: state.abortedReason } : {}),
+        ...(state.plan ? { plan: state.plan } : {}),
         stepCount: state.stepCount,
         ...this.checkpointPayload(state, state.attachments),
         createdAt: state.startAt,
