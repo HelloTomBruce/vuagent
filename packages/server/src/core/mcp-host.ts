@@ -29,7 +29,8 @@ function clipError(msg: string, max = 500): string {
  *   **stdio 子进程卫生是本模块的头号风险**：transport 持有 ChildProcess 引用，
  *   shutdown 逐个 close；doctor 报告连接状态。
  *
- * v0.9 范围：只做 tools（resources/prompts 不做）；只做 stdio transport（HTTP 留 0.10）。
+ * v0.9 范围：只做 tools（resources/prompts 不做）。transport：stdio + http
+ * （Streamable HTTP，含静态鉴权头）；懒重连容错见 adaptTool execute。
  */
 
 export interface McpServerConfig {
