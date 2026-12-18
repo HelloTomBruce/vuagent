@@ -232,3 +232,83 @@ describe("任务计划终态兜底（ui_agent_plan finalize）", () => {
     expect(persisted!.steps[0]?.status).toBe("error");
   });
 });
+
+describe("length 截断诚实标记（finish_reason=length）", () => {
+  it("模型输出因 max_tokens 截断：finishReason=truncated + 正文追加截断说明（不静默标 natural）", async () => {
+    const driver = new MemoryStorageDriver();
+    const workspaceRepo = new WorkspaceRepository(driver);
+    const sessionRepo = new SessionRepository(driver);
+    const settingsRepo = new SettingsRepository(driver);
+    const ws = await workspaceRepo.create({ name: "ws", rootPath: "/tmp", permission: "read-write" });
+    const session = await sessionRepo.create({ workspaceId: ws.id, title: "s" });
+    await settingsRepo.createProfile({ id: "m", name: "M", provider: "openai", model: "m", isDefault: true });
+
+    // 模型输出两句后以 finish_reason=length 结束（max_tokens/思考预算耗尽的典型形态）
+    const lengthDriver = {
+      async *generateStream() {
+        yield { type: "text_delta" as const, text: "好的，我先看一下。" };
+        yield { type: "done" as const, finish: "length" };
+      },
+    };
+    const loop = new AgentLoop({
+      workspaceRepo,
+      sessionRepo,
+      settingsRepo,
+      toolConfigRepo: new ToolConfigRepository(driver),
+      toolRegistry: new ToolRegistry(),
+      actionHub: new ActionHub(),
+      modelDriver: lengthDriver as never,
+    });
+
+    const events: HarnessStreamEvent[] = [];
+    for await (const evt of loop.runTurn({ workspaceId: ws.id, sessionId: session.id, prompt: "执行长任务" })) {
+      events.push(evt);
+    }
+
+    // 正文追加截断说明（用户可见、可操作）
+    const detail = await sessionRepo.get(session.id);
+    const turn = detail!.turns.at(-1)!;
+    expect(turn.finishReason).toBe("truncated");
+    expect(turn.content).toContain("max_tokens");
+    // 轨迹含截断告警
+    const trajTitles = (turn.telemetry?.events ?? []).map((e: { title?: string }) => e.title ?? "");
+    expect(trajTitles.some((title) => title.includes("截断"))).toBe(true);
+    // finish 事件照常到达（前端正常收尾）
+    expect(events.some((e) => e.type === "turn_end")).toBe(true);
+  });
+
+  it("正常 stop 结束：finishReason 仍为 natural，无截断说明", async () => {
+    const driver = new MemoryStorageDriver();
+    const workspaceRepo = new WorkspaceRepository(driver);
+    const sessionRepo = new SessionRepository(driver);
+    const settingsRepo = new SettingsRepository(driver);
+    const ws = await workspaceRepo.create({ name: "ws", rootPath: "/tmp", permission: "read-write" });
+    const session = await sessionRepo.create({ workspaceId: ws.id, title: "s" });
+    await settingsRepo.createProfile({ id: "m", name: "M", provider: "openai", model: "m", isDefault: true });
+
+    const stopDriver = {
+      async *generateStream() {
+        yield { type: "text_delta" as const, text: "任务完成。" };
+        yield { type: "done" as const, finish: "stop" };
+      },
+    };
+    const loop = new AgentLoop({
+      workspaceRepo,
+      sessionRepo,
+      settingsRepo,
+      toolConfigRepo: new ToolConfigRepository(driver),
+      toolRegistry: new ToolRegistry(),
+      actionHub: new ActionHub(),
+      modelDriver: stopDriver as never,
+    });
+
+    for await (const _evt of loop.runTurn({ workspaceId: ws.id, sessionId: session.id, prompt: "hi" })) {
+      // drain
+    }
+
+    const detail = await sessionRepo.get(session.id);
+    const turn = detail!.turns.at(-1)!;
+    expect(turn.finishReason).toBe("natural");
+    expect(turn.content).not.toContain("max_tokens");
+  });
+});

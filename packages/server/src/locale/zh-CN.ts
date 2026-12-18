@@ -156,6 +156,8 @@ export const serverZhCN = {
   "s.agentLoop.modelFallbackTitle": "模型降级：{from} → {to}",
   "s.agentLoop.modelRetryTitle": "模型请求异常，{seconds}s 后重试（第 {attempt}/{max} 次）",
   "s.agentLoop.planTitleFallback": "任务执行计划",
+  "s.agentLoop.lengthTruncatedNote": "*(输出因达到模型 max_tokens 上限被截断——长上下文下推理模型可能耗尽大量思考预算。可在模型配置的参数中调大 maxTokens，或将推理档位调低后重试。)*",
+  "s.agentLoop.lengthTruncatedTitle": "输出被 max_tokens 截断",
   "s.agentLoop.modelThinkingTitle": "模型思考回复",
   "s.agentLoop.deliverableAssertionBlocked": "交付断言未通过（自然停机拦截）",
 

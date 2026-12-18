@@ -3,6 +3,10 @@ import type { ChatMessage } from "../core/context-compactor.js";
 export interface ModelStreamChunk {
   type: "text_delta" | "thought_delta" | "tool_call_delta" | "done" | "usage";
   text?: string;
+  /** 仅 done 携带：provider 的完成原因（OpenAI finish_reason / Anthropic stop_reason 归一：
+   *  stop | length | tool_calls）。length = 输出被 max_tokens/预算截断——调用方据此
+   *  区分「模型自然说完」与「被截断」（后者不该静默标 done/natural） */
+  finish?: string;
   toolCall?: {
     index: number;
     id?: string;

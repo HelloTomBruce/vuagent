@@ -164,3 +164,40 @@ describe("思考增量解析（跨 chunk <think> 与 reasoning_details）", () =
     }
   });
 });
+
+describe("finish_reason 透传（length 截断感知）", () => {
+  it("finish_reason=length → done 携带 finish=length（调用方不得静默标 natural）", async () => {
+    const driver = new OpenAICompatibleDriver("sk", "https://api.moonshot.cn/v1", {
+      resilience: false,
+      fetchImpl: (async () =>
+        sseResponse([
+          chunk({ content: "好的，我先看一下。" }),
+          'data: {"choices":[{"delta":{},"finish_reason":"length"}]}\n\n',
+          "data: [DONE]\n\n",
+        ])) as typeof fetch,
+    });
+    let finish: string | undefined;
+    for await (const c of driver.generateStream({ model: "kimi-k3", messages: [] })) {
+      if (c.type === "done") finish = c.finish;
+    }
+    expect(finish).toBe("length");
+  });
+
+  it("无 finish_reason（流无 [DONE] 直接断开）→ done 不带 finish 字段", async () => {
+    const driver = new OpenAICompatibleDriver("sk", "https://api.moonshot.cn/v1", {
+      resilience: false,
+      fetchImpl: (async () =>
+        sseResponse([chunk({ content: "部分输出" })])) as typeof fetch,
+    });
+    let finish: string | undefined = "";
+    let sawDone = false;
+    for await (const c of driver.generateStream({ model: "kimi-k3", messages: [] })) {
+      if (c.type === "done") {
+        sawDone = true;
+        finish = c.finish;
+      }
+    }
+    expect(sawDone).toBe(false);
+    expect(finish).toBe("");
+  });
+});

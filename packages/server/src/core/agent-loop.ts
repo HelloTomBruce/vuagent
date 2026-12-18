@@ -852,6 +852,8 @@ export class AgentLoop {
      * 既即时下发给实时前端，也持久化供历史恢复（此前真实轮次不落 plan，刷新后计划条消失）。
      */
     let latestPlan: TurnFinalState["plan"] | null = null;
+    /** provider 完成原因（本步流 done 携带）：length = 输出被 max_tokens 截断 */
+    let modelFinish: string | undefined;
     /** 工具执行流透传器：旁路记录最近一次 ui_agent_plan 的计划态（事件本身原样下发） */
     async function* trackPlanEvents(
       stream: AsyncIterable<HarnessStreamEvent>
@@ -1196,9 +1198,15 @@ export class AgentLoop {
           }
         }
 
+        // 每步流开始重置：finish 只描述本步（防上一步 length 残留误判本步）
+        modelFinish = undefined;
         while (!chunkResult.done) {
           const chunk = chunkResult.value;
           if (runSignal.aborted) break;
+
+          // provider 完成原因透传：length = 输出被 max_tokens/预算截断，
+          // 不得静默标 natural（见 step 尾部的截断处理）
+          if (chunk.type === "done" && chunk.finish) modelFinish = chunk.finish;
 
           if (chunk.type === "usage" && chunk.usage) {
             telemetry.addTokens(chunk.usage.promptTokens, chunk.usage.completionTokens, {
@@ -1368,8 +1376,24 @@ export class AgentLoop {
               continue;
             }
           }
-          // 自然停机（off 模式默认路径 / enforced 模式断言通过的兜底）
-          finishReason = "natural";
+          // 自然停机（off 模式默认路径 / enforced 模式断言通过的兜底）。
+          // finish_reason=length：输出被 max_tokens/推理预算截断——诚实标记 truncated，
+          // 正文追加截断说明（前端可见、可操作），不静默标 done/natural
+          if (modelFinish === "length") {
+            finishReason = "truncated";
+            const note = t("s.agentLoop.lengthTruncatedNote");
+            accumulatedContent += (accumulatedContent ? "\n\n" : "") + note;
+            const ev = telemetry.recordEvent({
+              at: Date.now(),
+              lane: "model",
+              role: "assistant",
+              title: t("s.agentLoop.lengthTruncatedTitle"),
+              detail: note,
+            });
+            yield { type: "traj", event: clipTrajectoryEvent(ev) };
+          } else {
+            finishReason = "natural";
+          }
           // 无工具调用，表示 Agent 任务已彻底完成。
           // 纯文本完成步同样落检查点（TASK-008 修复）：此前提前 break 跳过了末尾的
           // checkpoint 记录，纯对话轮次没有 messagesSnapshot——历史重建会丢失 assistant

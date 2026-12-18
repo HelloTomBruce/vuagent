@@ -87,7 +87,7 @@ describe("AnthropicDriver SSE 增量映射", () => {
       type: "usage",
       usage: { promptTokens: 12, completionTokens: 8, totalTokens: 20 },
     });
-    expect(chunks[chunks.length - 1]).toEqual({ type: "done" });
+    expect(chunks[chunks.length - 1]).toEqual({ type: "done", finish: "stop" });
   });
 
   it("tool_use 跨多个 input_json_delta：start 产 id/name 块，后续切片可累积还原入参", async () => {
@@ -127,7 +127,7 @@ describe("AnthropicDriver SSE 增量映射", () => {
       type: "usage",
       usage: { promptTokens: 100, completionTokens: 25, totalTokens: 125 },
     });
-    expect(chunks[chunks.length - 1]).toEqual({ type: "done" });
+    expect(chunks[chunks.length - 1]).toEqual({ type: "done", finish: "tool_calls" });
   });
 
   it("message_delta.usage 自带 input_tokens 时优先于 message_start 记忆", async () => {

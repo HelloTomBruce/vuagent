@@ -170,6 +170,8 @@ export const serverEnUS: Record<ServerCopyKey, string> = {
   "s.agentLoop.modelFallbackTitle": "Model fallback: {from} → {to}",
   "s.agentLoop.modelRetryTitle": "Model request failed; retrying in {seconds}s (attempt {attempt}/{max})",
   "s.agentLoop.planTitleFallback": "Task plan",
+  "s.agentLoop.lengthTruncatedNote": "*(Output was cut off at the model's max_tokens limit — with long context, reasoning models can burn a large thinking budget. Raise maxTokens in the model config parameters, or lower the reasoning effort, then retry.)*",
+  "s.agentLoop.lengthTruncatedTitle": "Output truncated by max_tokens",
   "s.agentLoop.modelThinkingTitle": "Model thinking reply",
   "s.agentLoop.deliverableAssertionBlocked": "Deliverable assertion failed (natural-stop intercepted)",
 

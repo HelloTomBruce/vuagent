@@ -178,6 +178,8 @@ export class OpenAICompatibleDriver implements IModelDriver {
     let buffer = "";
     let inThinkTag = false;
     let thinkCarry = "";
+    /** 最后一个 choice 的 finish_reason（stop/length/tool_calls）：done 透传给调用方 */
+    let finishReason: string | undefined;
 
     try {
       while (true) {
@@ -214,7 +216,7 @@ export class OpenAICompatibleDriver implements IModelDriver {
           const dataStr = trimmed.slice(6).trim();
 
           if (dataStr === "[DONE]") {
-            yield { type: "done" };
+            yield { type: "done", ...(finishReason ? { finish: finishReason } : {}) };
             continue;
           }
 
@@ -235,6 +237,9 @@ export class OpenAICompatibleDriver implements IModelDriver {
             }
 
             const choice = parsed.choices?.[0];
+            if (choice && typeof choice.finish_reason === "string") {
+              finishReason = choice.finish_reason;
+            }
 
             if (parsed.usage) {
               // 能力运行时 P1：分档计价数据源——缓存命中与推理 token 明细

@@ -251,6 +251,8 @@ interface StreamState {
   inputTokens?: number;
   /** message_start.usage.cache_read_input_tokens：缓存命中读取（计价分档数据源，能力运行时 P1） */
   cachedTokens?: number;
+  /** message_delta.delta.stop_reason 归一（length = max_tokens 截断）；message_stop 时透传 done */
+  stopReason?: string;
   /** message_start.usage.cache_creation_input_tokens：缓存写入（计价分档数据源，TASK-079） */
   cacheCreationTokens?: number;
 }
@@ -527,6 +529,12 @@ function toStreamChunk(parsed: Record<string, unknown>, state: StreamState): Mod
     }
 
     case "message_delta": {
+      // stop_reason 归一透传（done 携带）：max_tokens = 输出被截断（调用方不得静默标 natural）
+      const stopReason = (parsed as { delta?: { stop_reason?: unknown } }).delta?.stop_reason;
+      if (typeof stopReason === "string") {
+        state.stopReason =
+          stopReason === "max_tokens" ? "length" : stopReason === "tool_use" ? "tool_calls" : "stop";
+      }
       const usage = parsed.usage as {
         input_tokens?: unknown;
         output_tokens?: unknown;
@@ -566,7 +574,7 @@ function toStreamChunk(parsed: Record<string, unknown>, state: StreamState): Mod
     }
 
     case "message_stop":
-      return { type: "done" };
+      return { type: "done", ...(state.stopReason ? { finish: state.stopReason } : {}) };
 
     case "error": {
       const err = parsed.error as { type?: string; message?: string } | undefined;
