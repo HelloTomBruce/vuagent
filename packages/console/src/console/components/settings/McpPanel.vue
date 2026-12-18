@@ -70,6 +70,13 @@ const totalToolsCount = computed(() =>
   props.servers.reduce((acc, s) => acc + (s.tools?.length ?? 0), 0)
 );
 
+/** 列表可见 server：编辑态滤掉正在编辑的行——上方表单即其唯一呈现，
+ *  列表再渲染一份会让人分不清「改的是哪份」（用户反馈交互问题）。
+ *  其他 server 保持可见可操作（启停/重连/编辑/删除不与表单冲突）。 */
+const visibleServers = computed(() =>
+  mode.value === "edit" ? props.servers.filter((s) => s.name !== editingName.value) : props.servers
+);
+
 function resetForm() {
   form.name = "";
   form.command = "";
@@ -514,9 +521,9 @@ function toggleToolsExpand(name: string) {
           {{ t('console.mcpPanel.empty') }}
         </p>
 
-        <!-- Server 列表 -->
-        <div v-if="servers.length > 0" class="va-settings__toggle-list">
-          <div v-for="server in servers" :key="server.name" class="va-settings__mcp-row">
+        <!-- Server 列表（编辑态滤掉正在编辑的行） -->
+        <div v-if="visibleServers.length > 0" class="va-settings__toggle-list">
+          <div v-for="server in visibleServers" :key="server.name" class="va-settings__mcp-row">
             <div class="va-settings__mcp-row-top">
               <div class="va-settings__toggle-text" style="flex: 1">
                 <div class="va-settings__tool-headline">

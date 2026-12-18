@@ -142,4 +142,31 @@ describe("McpPanel MCP 服务管理面板", () => {
       },
     ]);
   });
+
+  it("编辑态从列表滤掉正在编辑的行（其他 server 保持可见），取消后恢复（用户反馈交互）", async () => {
+    const wrapper = mountPanel();
+    expect(wrapper.text()).toContain("filesystem");
+    expect(wrapper.text()).toContain("broken");
+
+    // 进入编辑 filesystem：列表只剩 broken，filesystem 不再重复出现
+    await wrapper.find('button[aria-label="编辑 filesystem"]').trigger("click");
+    expect(wrapper.find(".va-settings__mcp-form").exists()).toBe(true);
+    const rows = wrapper.findAll(".va-settings__mcp-row");
+    expect(rows).toHaveLength(1);
+    expect(rows[0].text()).toContain("broken");
+    expect(wrapper.text()).not.toContain("已连接 · 2 个工具"); // filesystem 行已隐藏
+
+    // 取消编辑：列表恢复完整
+    await wrapper.find(".va-settings__mcp-form-actions button").trigger("click");
+    expect(wrapper.findAll(".va-settings__mcp-row")).toHaveLength(2);
+    expect(wrapper.text()).toContain("已连接 · 2 个工具");
+  });
+
+  it("编辑态过滤后列表为空（单 server 编辑自身）时不渲染列表区", async () => {
+    const wrapper = mountPanel({ servers: [sampleServers[0]] });
+    await wrapper.find('button[aria-label="编辑 filesystem"]').trigger("click");
+    expect(wrapper.find(".va-settings__toggle-list").exists()).toBe(false);
+    // footer 统计仍为全量口径（服务清单整体）
+    expect(wrapper.text()).toContain("1");
+  });
 });
