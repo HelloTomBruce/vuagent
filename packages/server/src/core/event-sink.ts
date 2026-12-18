@@ -142,6 +142,9 @@ export type HarnessOpsEvent =
       message?: string;
       /** 轮次收尾形态：explicit（finish_task 显式宣告）/ natural（自然停机）/ truncated（步数耗尽）；中止时缺省 */
       finishReason?: "explicit" | "natural" | "truncated";
+      /** provider 完成原因（done chunk 透传）：stop | length | tool_calls | eof（静默断流）——
+       *  判定「模型真说完 vs 被截断/掐断」的一手证据 */
+      modelFinish?: string;
     }
   | {
       type: "step_finish";

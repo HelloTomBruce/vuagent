@@ -1660,6 +1660,9 @@ export class AgentLoop {
         totalTokens: telemetry.exportSummary().tokens.totalTokens,
         code: turnFinishCode,
         finishReason,
+        // provider 完成原因入日志：stop=模型真说完 / length=max_tokens 截断 /
+        // eof=静默断流——排查「任务提前终止」的一手证据，不再靠日志推断
+        ...(modelFinish ? { modelFinish } : {}),
       });
     } catch (err: unknown) {
       // R5 修复：catch 路径同样走集中映射（token 预算 > watchdog > 顶替 > user）
