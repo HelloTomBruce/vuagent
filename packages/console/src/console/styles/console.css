@@ -145,40 +145,29 @@
   overflow: hidden;
 }
 
-.va-console__top-bar {
+/* 主区 tab 行：会话标题居左为主标识（文档标题栏语义），视图切换靠右；
+ * 底部分隔线让标题行成为真正的页头（此前 tab 裸悬浮在内容上方——「不协调」的根因） */
+.va-console__main-tabbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 24px;
+  gap: var(--va-s3, 8px);
+  padding: var(--va-s3, 8px) var(--va-s5, 16px);
+  flex-shrink: 0;
   background: var(--va-card, #ffffff);
   border-bottom: 1px solid var(--va-edge, rgba(26, 25, 23, 0.12));
-  flex-shrink: 0;
 }
 
-.va-console__session-heading {
-  font-size: 15px;
-  font-weight: 700;
-  margin: 0 0 4px 0;
-}
-
-.va-console__meta-tags {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.va-console__tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 11px;
-  color: var(--va-muted, #6f6d66);
-  background: var(--va-bg-subtle, #efede7);
-  padding: 2px 8px;
-  border-radius: var(--va-radius-pill, 999px);
-}
-.va-console__tag--perm {
-  color: var(--va-info, #2563eb);
+.va-console__main-tabbar-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--va-fs-lg, 14px);
+  font-weight: var(--va-fw-semibold, 600);
+  color: var(--va-ink, #1a1917);
+  /* h2 UA 默认外边距归零（标题行高度由 padding 控制） */
+  margin: 0;
 }
 
 /* 消息瀑布流 */

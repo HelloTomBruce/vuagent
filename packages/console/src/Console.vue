@@ -59,6 +59,7 @@ import { useWorkspaces } from "./console/composables/useWorkspaces";
 import { useTheme, type ThemePreference } from "./console/composables/useTheme";
 import { useUsage } from "./console/composables/useUsage";
 import { useInteractionSettings } from "./console/composables/useInteractionSettings";
+import { sessionTitleOf } from "./console/utils/session-title";
 import { localizedPermissionModes } from "./console/types";
 import type { SessionItem } from "./console/types";
 
@@ -680,6 +681,9 @@ onMounted(async () => {
   }
 });
 
+/** 主区 tab 行的当前会话标题：活跃会话取其标题；新会话回落「新建会话」，空标题回落「未命名会话」 */
+const activeSessionTitle = computed(() => sessionTitleOf(sessions.value, activeSessionId.value, t));
+
 onUnmounted(() => {
   window.removeEventListener("keydown", onGlobalKeydown);
   window.removeEventListener("keydown", onMentionKeydown, true);
@@ -1106,16 +1110,20 @@ function quickFillPrompt(text: string) {
       <!-- 场景 B：聊天与执行流视图（聊天区 + 右侧栏） -->
       <div v-else class="va-console__chat-layout">
       <section class="va-console__chat-view">
-        <!-- 主区视图 tab：对话 / 轨迹 / 上下文（VaSegmentedControl 承载切换） -->
-        <VaSegmentedControl
-          v-model="mainViewTab"
-          :options="[
-            { value: 'chat', label: t('console.root.tabChat') },
-            { value: 'traj', label: t('console.root.tabTraj') },
-            { value: 'ctx', label: t('console.root.tabCtx') },
-          ]"
-          :aria-label="t('console.root.mainViewAria')"
-        />
+        <!-- 主区 tab 行：当前会话标题居左（主标识，长标题截断、悬浮见全名）+ 视图切换靠右 -->
+        <div class="va-console__main-tabbar">
+          <!-- 标题元素常驻：加载期内容为空串（sessionTitleOf 加载窗口语义），tab 不位移 -->
+          <h2 class="va-console__main-tabbar-title" :title="activeSessionTitle">{{ activeSessionTitle }}</h2>
+          <VaSegmentedControl
+            v-model="mainViewTab"
+            :options="[
+              { value: 'chat', label: t('console.root.tabChat') },
+              { value: 'traj', label: t('console.root.tabTraj') },
+              { value: 'ctx', label: t('console.root.tabCtx') },
+            ]"
+            :aria-label="t('console.root.mainViewAria')"
+          />
+        </div>
 
         <!-- 对话视图：消息瀑布流（B2+TASK-117 P1：滚动/锚点/折叠经 ConsoleChatView 承接） -->
         <div v-show="mainViewTab === 'chat'" class="va-console__stream-wrap">
