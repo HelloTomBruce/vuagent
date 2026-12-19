@@ -1,5 +1,20 @@
 # @vuagent/console
 
+## 0.20.0
+
+### Patch Changes
+
+- f146587: 消息下方操作行恢复「折叠过程」入口：渲染完成且过程处于展开态时，在复制/重发按钮前显示纯图标按钮（ChevronsDownUp，淡显口径与消息操作图标一致），点击收回到「已完成」摘要条；流式渲染中与已折叠状态不显示。图标色彩走双主题令牌（--va-muted/--va-ink-2），修复暗色下不可见的问题。
+- 782f3ee: 文件树新增文件内容查看（只读预览）：点击右栏文件树文件 → 弹窗按格式分发渲染（markdown 复用 VaMarkdown、图片 base64 data URL 预览、文本行号等宽、二进制不回内容），文本超 512KB 截断标记，二进制/图片/超大文件提供下载兜底（attachment 直链，20MB 封顶）。安全链复用 git-file-diff 三件套（越界/NUL/软链逃逸拒绝），并独立加固 dot 段与敏感目录（.ssh/.aws/.gnupg/.vuagent）拒绝——隐藏/敏感文件不可经此端点读取。已知差异：git-file-diff（GitPanel 变更 diff）沿用其自身范围（由 git 变更列表主导），与终端同级权限。
+- b216064: 主区新增会话标题栏：当前会话标题居左作为主标识（14px 半粗、底部分隔线构成页头），视图切换（对话/轨迹/上下文）靠右；长标题截断、悬浮见全名，新会话回落「新建会话」、空标题回落「未命名会话」，恢复中间区的会话上下文辨识度。
+- 9a045de: MCP 支持 http（Streamable HTTP）transport 与懒重连容错：
+  
+  - 配置新增 `type`（stdio 缺省 | http）、`url`、`headers`（静态鉴权头，如 Bearer token；明文存 mcp.json 与 env 同级）——存量配置零迁移；
+  - http 走 SDK StreamableHTTPClientTransport，SSE 断流自动重连内置（500ms 起步指数退避，maxRetries 3）；
+  - 懒重连容错（stdio/http 统一）：工具调用时若连接已死亡自动重连一次再执行，disabled 状态不复活，重连失败落工具错误通道；
+  - console MCP 面板：连接类型选择（本地进程 / 远程 HTTP）字段联动、编辑回显、导入 JSON 支持 http 形态、列表行展示服务地址；
+  - serverBriefs 握手全貌投影对 http server 自动生效（instructions 与 transport 无关）。
+
 ## 0.19.0
 
 ### Patch Changes

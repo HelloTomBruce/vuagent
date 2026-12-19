@@ -1,5 +1,29 @@
 # @vuagent/server
 
+## 0.20.0
+
+### Minor Changes
+
+- 782f3ee: 文件树新增文件内容查看（只读预览）：点击右栏文件树文件 → 弹窗按格式分发渲染（markdown 复用 VaMarkdown、图片 base64 data URL 预览、文本行号等宽、二进制不回内容），文本超 512KB 截断标记，二进制/图片/超大文件提供下载兜底（attachment 直链，20MB 封顶）。安全链复用 git-file-diff 三件套（越界/NUL/软链逃逸拒绝），并独立加固 dot 段与敏感目录（.ssh/.aws/.gnupg/.vuagent）拒绝——隐藏/敏感文件不可经此端点读取。已知差异：git-file-diff（GitPanel 变更 diff）沿用其自身范围（由 git 变更列表主导），与终端同级权限。
+- 8456f18: 模型输出截断诚实标记（finish_reason=length）：OpenAI 兼容与 Anthropic 双驱动解析并归一完成原因（done chunk 携带 finish: stop/length/tool_calls）。此前「length」（输出被 max_tokens/推理预算耗尽截断）与正常「stop」不可区分——推理模型在长上下文下思考预算大量消耗后只吐出少量正文即被截断，会被静默标记为自然完成（finishReason=natural），任务看似 done 实则中断。
+  
+  现在 length 截断会：turn 以 finishReason=truncated 诚实落库、正文追加可操作的截断说明（调大 maxTokens / 降低推理档位）、轨迹时间线记录截断告警。正常 stop 行为零变化。
+  
+  补充（第二刀）：SSE **静默断流**同样覆盖——流在无 `[DONE]`（OpenAI）或 `message_stop`（Anthropic）完成标记时直接关闭（代理/网关掐断长响应或 provider 侧超时的典型形态，与正常完成此前完全无法区分，一样被标成 natural），现在归为 `finish=eof` → 同样 truncated 落库 + 断流说明（重试/降档/缩上下文指引）。
+- 9a045de: MCP 支持 http（Streamable HTTP）transport 与懒重连容错：
+  
+  - 配置新增 `type`（stdio 缺省 | http）、`url`、`headers`（静态鉴权头，如 Bearer token；明文存 mcp.json 与 env 同级）——存量配置零迁移；
+  - http 走 SDK StreamableHTTPClientTransport，SSE 断流自动重连内置（500ms 起步指数退避，maxRetries 3）；
+  - 懒重连容错（stdio/http 统一）：工具调用时若连接已死亡自动重连一次再执行，disabled 状态不复活，重连失败落工具错误通道；
+  - console MCP 面板：连接类型选择（本地进程 / 远程 HTTP）字段联动、编辑回显、导入 JSON 支持 http 形态、列表行展示服务地址；
+  - serverBriefs 握手全貌投影对 http server 自动生效（instructions 与 transport 无关）。
+- 05aa6f1: MCP server 全貌注入 system prompt：连接握手时缓存 InitializeResult 的官方 instructions 字段（server 作者撰写的使用说明）与 serverInfo，经 `mcp-servers` 提示块注入模型上下文——模型开局即知各 MCP server 是谁、官方建议怎么用、命名空间工具如何配合，不再只靠零散的工具 description 猜测。仅 instructions 非空的 server 成节（不截断，完整交付）；server 级开关关闭的 server 自然不在投影中（无连接），工具级开关不影响全貌注入（instructions 描述 server 整体，与个别工具启停正交）。
+
+### Patch Changes
+
+- c7db7e1: 任务计划（ui_agent_plan）终态兜底：模型收尾步忘调最后一次计划更新时，agent-loop 在轮次终态归一 running 步骤——正常完成置 done、异常/中止/截断置 error，归一有变化时即时补发计划事件（实时计划条不再停在 running），并将计划终态落库到 turn.plan（修复真实轮次刷新后计划条整体消失的缺口）。
+- @vuagent/protocol@0.20.0
+
 ## 0.19.0
 
 ### Minor Changes
