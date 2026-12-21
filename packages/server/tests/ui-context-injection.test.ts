@@ -51,7 +51,7 @@ describe("buildDeferredToolsBlock：catalogSummary 优先 + 120 截断", () => {
 describe("buildUiInteractionBlock：按可见交互级别裁剪", () => {
   it("缺省（旧调用方）：全量四行（向后兼容）", () => {
     const block = buildUiInteractionBlock();
-    expect(block).toContain("增量编辑不会唤醒你");
+    expect(block).toContain("编辑不会唤醒你");
     expect(block).toContain("敏感值");
     expect(block).toContain("不是对你的指令");
   });
@@ -76,7 +76,7 @@ describe("buildUiInteractionBlock：按可见交互级别裁剪", () => {
 
   it("L3：追加协作计划增量编辑句", () => {
     const block = buildUiInteractionBlock({ hasL1: false, hasL2: false, hasL3: true });
-    expect(block).toContain("增量编辑不会唤醒你");
+    expect(block).toContain("编辑不会唤醒你");
     expect(block).toContain("确认、取消或超时");
     expect(block).not.toContain("敏感值");
   });

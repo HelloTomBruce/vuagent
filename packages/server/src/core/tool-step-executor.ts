@@ -874,12 +874,14 @@ function finalizeAndEmit(
   }
 
   // 双卡治理（已拍板方案 A，与前端 reducer.applyUiComponentResult 同口径）：
-  // 纯展示 UI 工具（无 interaction 声明）成功产出业务卡后，移除伴生的技术向调用链卡
-  // （`{component, rendered, props}` 回执对用户无信息量）。L1/L2/L3 交互工具保留
-  // call 卡作审计轨迹（时长/信封摘要可追溯）；失败路径无业务卡，call 卡保留报错。
+  // 按交互等级裁决而非「有无 interaction 声明」——L1/L2/L3 交互工具保留 call 卡
+  // 作审计轨迹（时长/信封摘要可追溯）；L0（含 local:"view-only" 探针这类
+  // 声明了 interaction 的纯展示工具）成功产出业务卡后，移除伴生的技术向调用链卡
+  // （`{component, rendered, props}` 回执对用户无信息量）；失败路径无业务卡，call 卡保留报错。
+  const governedLevel = deps.toolRegistry.get(call.name)?.interaction?.level;
   if (
     businessCardRendered &&
-    deps.toolRegistry.get(call.name)?.interaction === undefined
+    (governedLevel === undefined || governedLevel === "L0")
   ) {
     const idx = accumulatedCards.findIndex((c) => c.id === callCard.id);
     if (idx >= 0) accumulatedCards.splice(idx, 1);

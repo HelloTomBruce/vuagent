@@ -2,6 +2,7 @@ import { Value } from "@sinclair/typebox/value";
 import { Kind } from "@sinclair/typebox";
 import type { TSchema } from "@sinclair/typebox";
 import type { HarnessTool, ToolExecutionContext } from "./types.js";
+import { assertValidInteraction } from "@vuagent/protocol";
 import { defaultServerCopy, type ServerCopyFn } from "../locale/index.js";
 
 export interface ToolExecutionResult {
@@ -93,6 +94,13 @@ export class ToolRegistry {
    * allowOverride=false（默认）遇到同名已注册工具时告警（MCP 增量刷新可传 true）
    */
   register(tool: HarnessTool, options?: { allowOverride?: boolean }): this {
+    // 定义期交互声明校验（与 UIComponentRegistry.register 同口径）：声明了
+    // interaction 的工具（含宿主经 customTools 传入者）必须自洽——非法组合
+    // （如 L3 + local:"view-only"）在注册期报错，而非静默注册后被 patch 闸
+    // 的裸字符串比较漏掉。
+    if (tool.interaction) {
+      assertValidInteraction(tool.name, tool.interaction);
+    }
     if (this.tools.has(tool.name) && !options?.allowOverride) {
       console.warn(`[ToolRegistry] Overwriting existing tool registration: ${tool.name}`);
     }

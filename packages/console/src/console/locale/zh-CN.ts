@@ -615,4 +615,13 @@ export const consoleZhCN = {
   "console.fileViewer.size": "大小：{size}",
   "console.fileViewer.truncated": "文件过大，仅显示前 512KB",
   "console.fileViewer.loadFailed": "文件内容加载失败",
+
+  // view-only 探针家族镜像（wb.previewProbe.* → console.previewProbe.*，wbConsoleCopy 桥 parity；探针组件现用 wb 内置目录，镜像先行收口 parity）
+  "console.previewProbe.sliderCost": "{replicas} 副本 × {currency}{unitPrice}/月 ≈ {currency}{cost}/月（本地即时计算，无服务端往返）",
+  "console.previewProbe.segmentCurrent": "当前视图「{label}」：{detail}",
+  "console.previewProbe.segmentEmpty": "（无视图数据）",
+  "console.previewProbe.toggleFeatureDefault": "紧凑模式",
+  "console.previewProbe.toggleOn": "{feature}：已启用（本地预览生效）",
+  "console.previewProbe.toggleOff": "{feature}：已关闭",
+  "console.previewProbe.sortLocalNote": "本地重排（对照：计划卡同形态但会全量回传）",
 } as const;

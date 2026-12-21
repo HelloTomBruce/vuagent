@@ -47,4 +47,13 @@ export const wbEnUS = {
 "wb.usagePanel.unitHours": "{n} h",
 "wb.usagePanel.unitMinutes": "{n} min",
 "wb.usagePanel.windowAria": "Usage window",
+
+// view-only probe cards (PreviewProbes.ts; local-first interaction samples, local-first-interactions.md §6)
+"wb.previewProbe.sliderCost": "{replicas} replicas × {currency}{unitPrice}/mo ≈ {currency}{cost}/mo (computed locally, no server round trip)",
+"wb.previewProbe.segmentCurrent": "Current view \"{label}\": {detail}",
+"wb.previewProbe.segmentEmpty": "(no view data)",
+"wb.previewProbe.toggleFeatureDefault": "Compact mode",
+"wb.previewProbe.toggleOn": "{feature}: enabled (local preview active)",
+"wb.previewProbe.toggleOff": "{feature}: off",
+"wb.previewProbe.sortLocalNote": "Local reorder (contrast: plan card has the same shape but sends the full value back)",
 };

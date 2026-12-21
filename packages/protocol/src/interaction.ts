@@ -3,9 +3,10 @@
  * UI 注册组件 ↔ LLM 交互契约（TASK-088）
  *
  * 设计文档：docs/design/ui-llm-interaction-contract.md（§2 分级 / §3 信封 / §4 双层结果）
+ * 本地优先交互：docs/design/local-first-interactions.md（§3 本地性声明 / §3.1 组合规则）
  * 本模块是「UI → LLM」方向回传载荷的单一事实来源：
  * - 信封形状（UIActionEnvelope）：submit / cancel / patch 判别联合；
- * - 组件交互能力声明（UIComponentInteraction）：分级 + resultSchema + 超时语义；
+ * - 组件交互能力声明（UIComponentInteraction）：分级 + 本地性声明 + resultSchema + 超时语义；
  * - 规范化解析器（parseUIActionPayload）：信封直通 + 旧审批形态兼容映射。
  *
  * 消费方约定：
@@ -95,6 +96,20 @@ export type UIActionPatchEnvelope = Extract<UIActionEnvelope, { kind: "patch" }>
 export type UIInteractionLevel = "L0" | "L1" | "L2" | "L3";
 
 /**
+ * 本地交互模式（local-first interactions，docs/design/local-first-interactions.md §3）：
+ * 与 level 正交的「交互裁决地点」声明——声明交互是否需要离开客户端。
+ * - view-only：交互只改客户端视图态（滑块预览 / tab 切换 / 折叠 / 排序），
+ *   永不出口——零信封、零网络、零 token。仅合法于 L0。
+ * - edits-until-submit：编辑增量先本地累积，submit 终态一次全量回传
+ *   （patch 通道对该组件关闭，server 侧 422 PATCH_LOCAL_MODE）。仅合法于 L3。
+ *
+ * 缺省 undefined = 行为完全同现状（L3 走 patch 暂存，其余无本地语义）。
+ * 该声明不进模型上下文、不进工具 schema——契约词汇 + 定义期校验之用，
+ * 「本地 vs 回传」决策表见 local-first-interactions.md §3.2。
+ */
+export type UILocalInteractionMode = "view-only" | "edits-until-submit";
+
+/**
  * 组件交互声明（挂在 UIComponentDefinition.interaction）。
  *
  * 刻意用 TS interface 而非 TypeBox Schema：resultSchema 本身是 TSchema
@@ -104,6 +119,14 @@ export type UIInteractionLevel = "L0" | "L1" | "L2" | "L3";
  */
 export interface UIComponentInteraction {
   level: UIInteractionLevel;
+  /**
+   * 本地交互模式（与 level 正交，缺省 undefined = 现状行为）：
+   * - "view-only"：交互只改客户端视图态、永不出口（仅合法于 L0）；
+   * - "edits-until-submit"：L3 编辑增量先本地累积、submit 终态一次全量回传，
+   *   patch 通道关闭（仅合法于 L3）。
+   * 合法组合由 assertValidInteraction() 定义期把关。
+   */
+  local?: UILocalInteractionMode;
   /**
    * UI → LLM 方向的回传值 Schema（L2/L3 必填，或与 deriveResultSchema 二选一）：
    * 一身三任——服务端边界校验规则 / 模型词汇表（字段 description）/ 摘要生成模板。
@@ -150,6 +173,33 @@ export function assertValidInteraction(
   ) {
     throw new UIComponentInteractionError(
       `组件 ${componentName} 的 interaction.level 非法：${String(interaction.level)}`
+    );
+  }
+  // 本地性声明组合规则（local-first-interactions.md §3.1）：
+  // view-only ⟺ L0（声明了回传通道又声明永不出口是自相矛盾）；
+  // edits-until-submit ⟺ L3（L0 无通道、L1 是枚举决策无「编辑」、L2 天然本地态）。
+  if (
+    interaction.local !== undefined &&
+    interaction.local !== "view-only" &&
+    interaction.local !== "edits-until-submit"
+  ) {
+    throw new UIComponentInteractionError(
+      `组件 ${componentName} 的 interaction.local 非法：${String(
+        interaction.local
+      )}（仅允许 "view-only" | "edits-until-submit"）`
+    );
+  }
+  if (interaction.local === "view-only" && interaction.level !== "L0") {
+    throw new UIComponentInteractionError(
+      `组件 ${componentName} 声明 local: "view-only" 但 level 为 ${interaction.level}——` +
+        `view-only 表示交互永不出口，与回传通道（L1/L2/L3）自相矛盾；` +
+        `仅允许 L0 + view-only（local-first-interactions.md §3.1）`
+    );
+  }
+  if (interaction.local === "edits-until-submit" && interaction.level !== "L3") {
+    throw new UIComponentInteractionError(
+      `组件 ${componentName} 声明 local: "edits-until-submit" 但 level 为 ${interaction.level}——` +
+        `edits-until-submit 仅合法于 L3（L0 无通道；L1 无编辑语义；L2 表单值本就是本地态，无需声明）`
     );
   }
   if (

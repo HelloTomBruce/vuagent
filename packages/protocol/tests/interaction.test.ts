@@ -154,9 +154,85 @@ describe("@vuagent/protocol - UI 交互契约（TASK-088）", () => {
       ).not.toThrow();
     });
 
+    // ==========================================
+    // 本地性声明组合规则（local-first-interactions.md §3.1）
+    // ==========================================
+    it("local: view-only 仅合法于 L0（L1/L2/L3 与『永不出口』自相矛盾）", () => {
+      expect(() => assertValidInteraction("ui_slider", { level: "L0", local: "view-only" })).not
+        .toThrow();
+      expect(() =>
+        assertValidInteraction("ui_bad_l1", { level: "L1", local: "view-only" })
+      ).toThrow(/view-only.*自相矛盾|仅允许 L0/s);
+      expect(() =>
+        assertValidInteraction("ui_bad_l2", {
+          level: "L2",
+          resultSchema: Type.Object({}),
+          local: "view-only",
+        })
+      ).toThrow(UIComponentInteractionError);
+      expect(() =>
+        assertValidInteraction("ui_bad_l3", {
+          level: "L3",
+          resultSchema: Type.Object({}),
+          local: "view-only",
+        })
+      ).toThrow(UIComponentInteractionError);
+    });
+
+    it("local: edits-until-submit 仅合法于 L3（L0 无通道 / L1 无编辑 / L2 天然本地态）", () => {
+      expect(() =>
+        assertValidInteraction("ui_plan", {
+          level: "L3",
+          resultSchema: Type.Object({ steps: Type.Array(Type.Unknown()) }),
+          local: "edits-until-submit",
+        })
+      ).not.toThrow();
+      expect(() =>
+        assertValidInteraction("ui_bad_l0", { level: "L0", local: "edits-until-submit" })
+      ).toThrow(/edits-until-submit 仅合法于 L3/s);
+      expect(() =>
+        assertValidInteraction("ui_bad_l1", { level: "L1", local: "edits-until-submit" })
+      ).toThrow(UIComponentInteractionError);
+      expect(() =>
+        assertValidInteraction("ui_bad_l2", {
+          level: "L2",
+          resultSchema: Type.Object({}),
+          local: "edits-until-submit",
+        })
+      ).toThrow(/L2 表单值本就是本地态/s);
+    });
+
+    it("local 非法取值定义期报错（拼写防护）", () => {
+      const bad = {
+        level: "L0",
+        local: "view_only", // 下划线拼写错误
+      } as unknown as UIComponentInteraction;
+      expect(() => assertValidInteraction("ui_typo", bad)).toThrow(
+        /仅允许 "view-only" \| "edits-until-submit"/s
+      );
+    });
+
+    it("未声明 local 时所有等级行为同现状（缺省兼容）", () => {
+      expect(() => assertValidInteraction("ui_chart", { level: "L0" })).not.toThrow();
+      expect(() => assertValidInteraction("ui_approval_card", { level: "L1" })).not.toThrow();
+      expect(() =>
+        assertValidInteraction("ui_plan", {
+          level: "L3",
+          resultSchema: Type.Object({}),
+        })
+      ).not.toThrow();
+    });
+
     it("parseUIActionPayload 携带非法 interaction 时在解析前即抛出", () => {
       expect(() =>
         parseUIActionPayload({ kind: "cancel" }, { level: "L2" })
+      ).toThrow(UIComponentInteractionError);
+      // 本地性声明非法同样在解析前拦截（assertValidInteraction 先于信封解析）
+      expect(() =>
+        parseUIActionPayload(
+          { kind: "patch", values: {} },
+          { level: "L1", local: "edits-until-submit" }
+        )
       ).toThrow(UIComponentInteractionError);
     });
   });

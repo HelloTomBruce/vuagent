@@ -292,12 +292,14 @@ export function setupDefaultAgentRegistry(): void {
     },
   });
 
-  // 5. 任务计划（Phase 3：L3 协作回传落地，设计文档 §2/§3）
+  // 5. 任务计划（L3 协作回传 + 本地优先编辑，设计文档 §2/§3 与
+  // docs/design/local-first-interactions.md §4.1）
   // 步骤同样视为不可信输入：逐项类型守卫收敛后才渲染/回传（脏项丢弃，
-  // 同 ui_form sanitizeFormFields 先例）。协作模式下四条回传通道：
-  // - update:steps → patch 信封（values.steps 为规范化后的完整步骤数组，增量不终结挂起）
-  // - retry        → submit 信封（values.retryStepId，终态：唤醒模型执行该步骤重试）
-  // - confirm      → submit 信封（values:{}，终态：server 合并此前 patch 暂存的 steps 落账）
+  // 同 ui_form sanitizeFormFields 先例）。协作模式下四条回传通道
+  // （interaction.local = "edits-until-submit"：编辑增量零信封、终态一次全量）：
+  // - update:steps → 只写本地镜像（propAdapter 读取镜像驱动回显），零网络来回
+  // - retry        → submit 信封（编辑过时 values 携带 {steps, retryStepId} 全量，终态）
+  // - confirm      → submit 信封（编辑过时 values {steps}；未编辑 {} 同现状，终态）
   // - cancel       → cancel 信封（终态：用户放弃计划，一等公民而非错误）
   const PLAN_STEP_STATUSES: ReadonlySet<string> = new Set(["pending", "running", "done", "error"]);
   const sanitizePlanStep = (item: unknown): PlanStep | null => {
@@ -331,22 +333,27 @@ export function setupDefaultAgentRegistry(): void {
     interaction: {
       level: "L3",
       timeoutMeaning: "cancel",
-      // L3 结果形状是静态的（patch=steps / submit=retryStepId 或空确认），
+      // 本地优先编辑（local-first-interactions.md §4.1）：编辑增量只在客户端
+      // 镜像累积，submit 终态一次全量回传——patch 通道对本组件关闭
+      // （server 侧 422 PATCH_LOCAL_MODE，接线错误挡在边界上）。
+      local: "edits-until-submit",
+      // L3 结果形状是静态的（submit=steps 全量 / retryStepId 或空确认），
       // 与 server 侧 PlanCollabResultSchema 语义一致——静态字面量供本地预校验
       // （interaction-validation）与摘要词汇表使用；权威校验仍在 server 边界（§8）。
       resultSchema: {
         type: "object",
         properties: {
-          steps: { type: "array", description: "用户编辑后的完整计划步骤数组（patch 增量回传）" }, // va-i18n-allow: resultSchema description 属校验元数据，不随界面语言切换
+          steps: { type: "array", description: "用户编辑后的完整计划步骤数组（submit 终态全量回传）" }, // va-i18n-allow: resultSchema description 属校验元数据，不随界面语言切换
           retryStepId: { type: "string", description: "用户要求重试的失败步骤 id（submit 终态）" }, // va-i18n-allow: 同上
         },
       },
     },
     propAdapter: (rawArgs, ctx) => {
       const args = asRecord(rawArgs);
-      // 协作编辑累积（评审 R1 修复）：渲染输入优先取「最近一次已发送的 steps」
-      // 镜像——否则纯 props 驱动的组件每次编辑都从原始 args 计算，前一次 patch
-      // 的增量被静默覆盖（连续编辑丢失数据 + UI 回弹旧值）。终态发射时清理镜像。
+      // 本地草稿（local-first-interactions.md §4.1）：渲染输入优先取「本地累积的
+      // steps」镜像——纯 props 驱动的组件每次渲染都从原始 args 计算，用户编辑
+      // 会被静默覆盖（连续编辑丢失数据 + UI 回弹旧值）。镜像存在即 dirty 信号：
+      // submit 终态据此决定是否全量携带 steps 与上报 editedFields。
       const base = {
         title: asString(args.title) ?? (ctx.t ?? tDefault)("runtime.planTitle"),
         steps: sanitizePlanSteps(getPlanStepsMirror(ctx.toolCallId) ?? args.steps),
@@ -363,21 +370,23 @@ export function setupDefaultAgentRegistry(): void {
         ...base,
         collaborative: true,
         disabled: ctx.status !== "executing",
-        // L3 patch/submit 被 server 422 拒绝的 fieldErrors 就地回显
+        // submit 被 server 422 拒绝的 fieldErrors 就地回显
         // （§4.2 重填闭环，复用 form-errors 响应式通道；propAdapter 在
         // activeProps computed 内执行，读取即注册响应依赖）
         fieldErrors: formFieldErrors.get(ctx.toolCallId),
         "onUpdate:steps": (steps: unknown) => {
-          if (ctx.status !== "executing" || !ctx.onSubmitAction) return;
+          // 本地优先：编辑增量只写本地镜像，零信封发射、零网络来回——
+          // 模型只在 submit 终态看到一次全量（patch 通道对本组件已关闭）。
+          // dirty 精确化：改回原始值（sanitize 后深等）视为未编辑，清镜像——
+          // editedFields 不谎报「改过」。
+          if (ctx.status !== "executing") return;
           const clean = sanitizePlanSteps(steps);
-          // 先更新镜像再发射：propAdapter 读取镜像驱动回显，用户编辑不回弹
-          setPlanStepsMirror(ctx.toolCallId, clean);
-          void ctx.onSubmitAction({
-            kind: "patch",
-            // 增量不终结挂起：回传完整步骤数组（逐项收敛，脏数据丢弃）
-            values: { steps: clean },
-            meta: { editedFields: ["steps"] },
-          });
+          const original = sanitizePlanSteps(asRecord(rawArgs).steps);
+          if (JSON.stringify(clean) === JSON.stringify(original)) {
+            clearPlanStepsMirror(ctx.toolCallId);
+          } else {
+            setPlanStepsMirror(ctx.toolCallId, clean);
+          }
         },
         onRetry: (step: unknown) => {
           if (ctx.status !== "executing" || !ctx.onSubmitAction) return;
@@ -386,19 +395,52 @@ export function setupDefaultAgentRegistry(): void {
               ? asString((step as Record<string, unknown>).id)
               : undefined;
           if (!retryStepId) return; // 脏步骤（无合法 id）不发射
-          clearPlanStepsMirror(ctx.toolCallId); // 终态：合并基准以落账为准
-          // 终态：唤醒模型执行重试
-          void ctx.onSubmitAction({
-            kind: "submit",
-            values: { retryStepId },
-            meta: { editedFields: ["retryStepId"] },
-          });
+          // 终态全量回传：编辑过的步骤随 retry 一次带走（未编辑同现状只带
+          // retryStepId——终态落账值与 patch 暂存时代逐场景等价）；editedFields
+          // 如实上报（修复 patch 时代「编辑过却按默认值透传生成摘要」的信号丢失）。
+          const editedSteps = getPlanStepsMirror(ctx.toolCallId);
+          const values = editedSteps
+            ? { steps: editedSteps, retryStepId }
+            : { retryStepId };
+          const editedFields = editedSteps ? ["steps", "retryStepId"] : ["retryStepId"];
+          // 镜像生命周期随提交结果裁决（而非发射前清空）：失败（throw，或宿主
+          // 422 后写入 fieldErrors 通道且不抛错）时原样回写草稿——§4.2 重填闭环
+          // 下用户编辑不丢、重提交仍是全量 edited 口径；成功/放弃路径清镜像。
+          // patch 时代编辑实时进 server PatchStash 天然可恢复，本地优先后镜像
+          // 是唯一草稿，发射前清空会把「失败可恢复」退化为「失败即丢失」。
+          void Promise.resolve(ctx.onSubmitAction({ kind: "submit", values, meta: { editedFields } })).then(
+            () => {
+              if (formFieldErrors.get(ctx.toolCallId)) {
+                if (editedSteps) setPlanStepsMirror(ctx.toolCallId, editedSteps);
+              } else {
+                clearPlanStepsMirror(ctx.toolCallId);
+              }
+            },
+            () => {
+              if (editedSteps) setPlanStepsMirror(ctx.toolCallId, editedSteps);
+            }
+          );
         },
         onConfirm: () => {
           if (ctx.status !== "executing" || !ctx.onSubmitAction) return;
-          clearPlanStepsMirror(ctx.toolCallId); // 终态：合并基准以落账为准
-          // 终态空 values：server 会把此前 patch 暂存的 steps 合并进落账
-          void ctx.onSubmitAction({ kind: "submit", values: {}, meta: { editedFields: [] } });
+          // 终态全量回传：编辑过则 values {steps}（server 合并空 stash 恒等）；
+          // 未编辑发 {} 同现状。editedFields 由镜像 dirty 位如实上报。
+          const editedSteps = getPlanStepsMirror(ctx.toolCallId);
+          const values = editedSteps ? { steps: editedSteps } : {};
+          const editedFields = editedSteps ? ["steps"] : [];
+          // 镜像生命周期随提交结果裁决（同 onRetry 的失败可恢复语义）
+          void Promise.resolve(ctx.onSubmitAction({ kind: "submit", values, meta: { editedFields } })).then(
+            () => {
+              if (formFieldErrors.get(ctx.toolCallId)) {
+                if (editedSteps) setPlanStepsMirror(ctx.toolCallId, editedSteps);
+              } else {
+                clearPlanStepsMirror(ctx.toolCallId);
+              }
+            },
+            () => {
+              if (editedSteps) setPlanStepsMirror(ctx.toolCallId, editedSteps);
+            }
+          );
         },
         onCancel: () => {
           if (ctx.status !== "executing" || !ctx.onSubmitAction) return;

@@ -37,11 +37,18 @@ export interface UIComponentDefinition {
   schema: TSchema;                 // LLM → UI：渲染参数（既有）
   interaction?: {
     level: "L0" | "L1" | "L2" | "L3";   // 缺省 L0
+    local?: "view-only" | "edits-until-submit";  // 本地性声明（正交扩展，见下）
     resultSchema?: TSchema;              // UI → LLM：L2/L3 必填
     timeoutMeaning?: "cancel" | "deny";  // 超时的语义归属，缺省 deny（L1）/ cancel（L2）
   };
 }
 ```
+
+**本地性声明（正交扩展，[local-first-interactions.md](./local-first-interactions.md) §3）**：`interaction.local` 声明「交互裁决地点」，与 level 正交、不进模型上下文（0 token）——
+- `view-only`（仅合法 L0）：纯展示交互的正名（滑块预览/tab/折叠/排序），永不出口——零信封、零网络；
+- `edits-until-submit`（仅合法 L3）：编辑增量在客户端本地累积，submit 终态一次全量回传；patch 通道对该组件关闭（收到 patch 返回 422 `PATCH_LOCAL_MODE`）；
+- 未声明时行为完全同现状（L3 缺省走 patch 暂存，§3 patch 语义不变）。合法组合由 `assertValidInteraction` 定义期把关（view-only⟺L0、edits-until-submit⟺L3、互斥）。
+- ui_agent_plan 已声明 `edits-until-submit`（编辑零来回 + editedFields 保真，修复 patch 时代「编辑过却按默认值透传生成摘要」的信号丢失）。
 
 ## 3. 回传信封（Action Envelope）
 
@@ -235,3 +242,5 @@ Phase 1 / Phase 2 已全部落地（工作区任务 TASK-088~092 结单，收尾
 | TASK-F 收尾 | TASK-093 | `pnpm llms` 重建；docs：VaForm 组件章节（agent-ops.md）+「自定义交互组件」指南 + protocol/actions.md 信封契约与错误码表；本文档与实施方案状态更新；changeset（protocol/server/ui 各 minor，显式列出模型可见文本变更） | - |
 
 **Phase 3（L3 patch 运行时）已落地**：`kind: "patch"` 对「声明 L3 且挂起仍存活」的组件生效——增量值经 resultSchema 校验后写入服务端 PatchStash（不唤醒协程、不落账决策、不触发幂等哈希），submit 终态时合并 `{...patchBase, ...submit.values}` 后校验/摘要/落账；patchBase 随决策持久化以保证同体重放幂等重算。挂起已终结或多副本归属不符时 patch 分别返回 422 `PATCH_UNSUPPORTED` / 409。ui_agent_plan 声明 `collaborative: true` 即进入协作态（缺省纯展示不变）；task_board 接入留待评估。
+
+**本地优先交互已落地（0.20.x 后续，[local-first-interactions.md](./local-first-interactions.md)）**：协议增 `interaction.local` 正交声明（§3 组合规则 + 定义期校验）；ui_agent_plan 切 `edits-until-submit`（编辑增量零信封、confirm/retry 终态按镜像 dirty 位全量携带 steps 并如实上报 editedFields）；server 对声明组件的 patch 返回 422 `PATCH_LOCAL_MODE`（声明层优先于状态诊断）；未声明 local 的 L3 patch 暂存语义不变（测试夹具 `ui_test_collab_board` 承载回归）；runtime 增 `actionTransport` 注入缝（无后端宿主/演示的提交通道接管，本地预校验/在途去重/乐观更新照常）。playground hooks 演示页新增 view-only 预览卡与协作计划场景（信封日志面板即网络请求台账）。

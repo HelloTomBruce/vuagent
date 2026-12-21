@@ -93,6 +93,64 @@ describe("useProcessCollapse（P2 workbench-ui 随迁）", () => {
     expect(state.finishDurationSec.value).toBeNull();
     wrapper.unmount();
   });
+
+  // ---- 渲染边界补测（验证期）----
+
+  it("边界：isStreaming 抖动（true→false→true→false）不双叠——每次完成都触发，耗时刷新", async () => {
+    const turn = reactive(makeTurn({ thought: "思考", isStreaming: true }));
+    const { state, wrapper } = mountProbe(turn);
+
+    turn.isStreaming = false; // 第一轮完成
+    await nextTick();
+    await nextTick();
+    const firstDuration = state.finishDurationSec.value;
+    expect(state.processCollapsed.value).toBe(true);
+
+    turn.isStreaming = true; // 续跑（用户追问）
+    await nextTick();
+    turn.isStreaming = false; // 第二轮完成
+    await nextTick();
+    await nextTick();
+
+    // watch 触发即收敛：状态仍为折叠（布尔不叠加），耗时刷新为第二轮值（可能相等——同 ms 内）
+    expect(state.processCollapsed.value).toBe(true);
+    expect(state.finishDurationSec.value).not.toBeNull();
+    expect(typeof firstDuration).toBe("number");
+    wrapper.unmount();
+  });
+
+  it("边界：分段思考块（cards 含 thought 块、无 toolcall）也计入可收起过程", async () => {
+    const turn = reactive(
+      makeTurn({
+        isStreaming: true,
+        blocks: [{ id: "b1", kind: "thought" } as never],
+      } as Partial<TurnView>)
+    );
+    const { state, wrapper } = mountProbe(turn);
+    expect(state.hasHideableProcess.value).toBe(true); // 评审 Optional 回归口径：分段思考计入
+    turn.isStreaming = false;
+    await nextTick();
+    await nextTick();
+    expect(state.processCollapsed.value).toBe(true);
+    wrapper.unmount();
+  });
+
+  it("边界：settings 响应式中途翻转——流式期间关掉过程折叠，完成后过程不折、思考照折", async () => {
+    const turn = reactive(makeTurn({ thought: "思考", isStreaming: true }));
+    const { state, settingsRef, wrapper } = mountProbe(turn, {
+      ...DEFAULT_WB_INTERACTION_SETTINGS,
+    });
+    // 流式进行中宿主翻转设置（用户改偏好）
+    settingsRef.value = { ...settingsRef.value, autoCollapseToolCards: false };
+    turn.isStreaming = false;
+    await nextTick();
+    await nextTick();
+
+    // 过程折叠跟随新设置（不折），思考折叠开关独立生效
+    expect(state.processCollapsed.value).toBe(false);
+    expect(turn.thoughtExpanded).toBe(false);
+    wrapper.unmount();
+  });
 });
 
 describe("abortReasonLabelOf（P2 随迁）", () => {

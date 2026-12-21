@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 /**
- * ui_agent_plan 协作回传 dom 测试（Phase 3，L3 patch/submit 信封发射）：
+ * ui_agent_plan 协作回传 dom 测试（本地优先编辑，local-first-interactions.md §4.1）：
  * 协作 footer 渲染开关 / 四条回传通道经 VaAgentRenderer 全链路（渲染层守卫 →
- * propAdapter → onSubmitAction）/ 非 executing 终态零可交互 / fieldErrors 回显。
+ * propAdapter → onSubmitAction）/ 编辑零信封零网络 / submit 终态全量携带 /
+ * 非 executing 终态零可交互 / fieldErrors 回显。
  */
 import { describe, it, expect, beforeAll, afterEach } from "vitest";
 import { mount } from "@vue/test-utils";
@@ -86,7 +87,7 @@ describe("ui_agent_plan 协作 footer 渲染开关", () => {
 });
 
 describe("ui_agent_plan 四条回传通道（经 VaAgentRenderer 全链路）", () => {
-  it("editable 编辑步骤 → patch 信封（完整 steps 数组 + editedFields，不终结挂起）", async () => {
+  it("editable 编辑步骤 → 零信封发射，编辑进本地镜像（渲染回显，零网络来回）", async () => {
     const { w, actions } = mountPlan(COLLAB_EDITABLE_ARGS);
     await w.find(".va-plan__rename").trigger("click");
     const input = w.find(".va-plan__edit-row .va-plan__input");
@@ -94,20 +95,35 @@ describe("ui_agent_plan 四条回传通道（经 VaAgentRenderer 全链路）", 
     await input.setValue("构建镜像 v2");
     await input.trigger("keydown.enter");
 
-    expect(actions.length).toBe(1);
-    expect(actions[0]).toEqual({
-      kind: "patch",
-      values: {
-        steps: [
-          { id: "s1", title: "构建镜像 v2", status: "done" },
-          { id: "s2", title: "推送仓库", status: "pending" },
-        ],
-      },
-      meta: { editedFields: ["steps"] },
-    });
+    // 本地优先：编辑不产生任何网络请求（patch 通道对本组件已关闭）
+    expect(actions).toEqual([]);
+    // 渲染回显来自镜像（用户编辑不回弹）：rename 按钮文本即步骤标题
+    expect(w.find(".va-plan__rename").text()).toBe("构建镜像 v2");
   });
 
-  it("运行态失败步骤重试 → submit 信封（values.retryStepId，终态）", async () => {
+  it("编辑后确认计划 → submit {steps} 全量 + editedFields [steps]（终态一次带回）", async () => {
+    const { w, actions } = mountPlan(COLLAB_EDITABLE_ARGS);
+    await w.find(".va-plan__rename").trigger("click");
+    const input = w.find(".va-plan__edit-row .va-plan__input");
+    await input.setValue("构建镜像 v2");
+    await input.trigger("keydown.enter");
+    await buttonByText(w, "确认计划")!.trigger("click");
+
+    expect(actions).toEqual([
+      {
+        kind: "submit",
+        values: {
+          steps: [
+            { id: "s1", title: "构建镜像 v2", status: "done" },
+            { id: "s2", title: "推送仓库", status: "pending" },
+          ],
+        },
+        meta: { editedFields: ["steps"] },
+      },
+    ]);
+  });
+
+  it("运行态失败步骤重试（未编辑）→ submit {retryStepId}（终态，同现状）", async () => {
     const { w, actions } = mountPlan(COLLAB_RUN_ARGS);
     const retry = w.find(".va-plan__retry");
     expect(retry.exists()).toBe(true);
@@ -122,7 +138,7 @@ describe("ui_agent_plan 四条回传通道（经 VaAgentRenderer 全链路）", 
     ]);
   });
 
-  it("确认计划 → submit 空 values 信封（终态，server 合并此前 patch steps）", async () => {
+  it("确认计划（未编辑）→ submit 空 values 信封（终态，同现状）", async () => {
     const { w, actions } = mountPlan(COLLAB_EDITABLE_ARGS);
     await buttonByText(w, "确认计划")!.trigger("click");
     expect(actions).toEqual([{ kind: "submit", values: {}, meta: { editedFields: [] } }]);

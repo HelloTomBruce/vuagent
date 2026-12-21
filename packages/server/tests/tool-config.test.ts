@@ -159,9 +159,18 @@ describe("工具配置 HTTP 路由", () => {
     expect(names).toContain("bash_run");
     expect(names).toContain("fs_edit");
     expect(names).toContain("web_fetch");
+    // 场景组件派生的 ui_* 工具 source = ui_component（含 view-only 探针家族）；
+    // 其余（核心工具 + protocol-tools 内建 UI 卡）= builtin
+    const sceneDerived = new Set([
+      "ui_deploy_status",
+      "ui_preview_slider",
+      "ui_preview_segment",
+      "ui_preview_toggle",
+      "ui_preview_sort",
+    ]);
     for (const t of tools) {
       expect(t.enabled).toBe(true);
-      if (t.name === "ui_deploy_status") {
+      if (sceneDerived.has(t.name)) {
         expect(t.source).toBe("ui_component");
       } else {
         expect(t.source).toBe("builtin");

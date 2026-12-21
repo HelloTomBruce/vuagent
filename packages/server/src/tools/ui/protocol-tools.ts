@@ -147,7 +147,7 @@ export const UIAgentPlanTool: HarnessTool = {
     "- 每完成一个步骤立即重新调用本工具更新状态（该步骤置 done，下一个步骤置 running）——不要等全部完成才一次性更新；",
     "- 同一时间只有一个步骤处于 running；单个步骤实际未成功时置 error 并继续后续步骤；",
     "- 重新调用时 steps 必须携带完整清单（含已完成步骤的最终状态），而非只传变化的步骤；",
-    "- collaborative:true（协作模式）下避免频繁全量重发——会覆盖用户正在进行的计划编辑。",
+    "- collaborative:true（协作模式）下你在挂起等待用户在卡片上编辑/确认计划，不要轮询或重复调用本工具；",
   ].join("\n"),
   parameters: AgentPlanToolSchema,
   riskLevel: "low",
@@ -156,15 +156,17 @@ export const UIAgentPlanTool: HarnessTool = {
   category: "ui",
   deferrable: false,
   /**
-   * Phase 3（L3 patch 运行时，设计文档 §2/§8）：collaborative 协作声明——
-   * interaction 恒为 L3，但挂起由模型入参 collaborative 驱动（执行器识别
-   * `parsedArgs.collaborative === true` 才 waitForAction；缺省 false 保持
-   * 纯展示逐字节不变）。patch 增量不唤醒协程、不进模型上下文（服务端
-   * PatchStash 暂存，§8 patch 风暴防线），终态由显式 submit/cancel/超时触发。
-   * 回传值按 PlanCollabResultSchema 边界校验（patch/submit 同口径）。
+   * L3 协作 + 本地优先编辑（local-first-interactions.md §5）：collaborative
+   * 协作声明——interaction 恒为 L3，但挂起由模型入参 collaborative 驱动（执行器
+   * 识别 `parsedArgs.collaborative === true` 才 waitForAction；缺省 false 保持
+   * 纯展示逐字节不变）。local: "edits-until-submit"：用户编辑增量在客户端镜像
+   * 本地累积（零 patch、零网络来回），submit 终态一次全量回传；本组件的 patch
+   * 通道关闭（patch 路由 422 PATCH_LOCAL_MODE）。终态由显式 submit/cancel/超时
+   * 触发，回传值按 PlanCollabResultSchema 边界校验（与 patch 时代 submit 同口径）。
    */
   interaction: {
     level: "L3",
+    local: "edits-until-submit",
     timeoutMeaning: "cancel",
     resultSchema: PlanCollabResultSchema,
   },

@@ -182,8 +182,8 @@ describe("CardRenderer 交互挂起卡（L2/L3 信封分流）", () => {
     expect(picker.props("fieldErrors")).toEqual([{ path: "/selected", message: "至少选择一项" }]);
   });
 
-  it("L3 协作卡渲染 agent_plan 协作出口；patch 成功保持 pending", async () => {
-    submitMock.mockResolvedValueOnce({ ok: true, status: 200 } as never);
+  it("L3 协作卡渲染 agent_plan 协作出口；编辑零信封（本地优先）、确认全量保持 pending", async () => {
+    submitMock.mockResolvedValue({ ok: true, status: 200 } as never);
     const card = formCard("ui_agent_plan", {
       collaborative: true,
       steps: [{ id: "s1", title: "静态检查", status: "pending" }],
@@ -196,13 +196,24 @@ describe("CardRenderer 交互挂起卡（L2/L3 信封分流）", () => {
     const plan = wrapper.findComponent(".va-plan") as unknown as VueWrapper<any>;
     plan.vm.$emit("update:steps", [{ id: "s1", title: "用户改过的步骤", status: "done" }]);
     await flushPromises();
-    expect(submitMock).toHaveBeenCalledWith(
-      "act-ui-1",
-      expect.objectContaining({ kind: "patch" })
-    );
-    // patch 不终结挂起：卡片保持 pending，协作出口不锁死
+    // 本地优先（local-first-interactions.md §4.1）：编辑增量零信封发射，
+    // 不产生任何网络请求
+    expect(submitMock).not.toHaveBeenCalled();
+    // 编辑不终结挂起：卡片保持 pending，协作出口不锁死
     expect(card.data.status).toBe("pending");
     expect(wrapper.find(".va-plan__confirm").exists()).toBe(true);
+
+    // 编辑后确认 → submit {steps} 全量（终态一次带回）
+    plan.vm.$emit("confirm");
+    await flushPromises();
+    expect(submitMock).toHaveBeenCalledWith(
+      "act-ui-1",
+      expect.objectContaining({
+        kind: "submit",
+        values: { steps: [{ id: "s1", title: "用户改过的步骤", status: "done" }] },
+        meta: { editedFields: ["steps"] },
+      })
+    );
   });
 
   it("cancel 信封成功后收敛 cancelled（放弃 ≠ 已提交）", async () => {

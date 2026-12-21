@@ -26,3 +26,12 @@ export type { ProcessCollapseOptions } from "./useProcessCollapse.js";
 export { useWbCopy, wbDefaultCopy } from "./locale/index.js";
 export { wbZhCN } from "./locale/zh-CN.js";
 export { wbEnUS } from "./locale/en-US.js";
+
+// view-only 探针卡（本地优先交互样板，验证纯展示组件的注册使用）
+export {
+  PreviewSliderCard,
+  PreviewSegmentCard,
+  PreviewToggleCard,
+  PreviewSortCard,
+  previewProbeCards,
+} from "./PreviewProbes.js";

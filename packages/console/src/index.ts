@@ -19,6 +19,7 @@ import { createApp, computed, type App as VueApp } from "vue";
 import { registerCardComponent, VA_LOCALE_KEY, zhCN as uiZhCN, enUS as uiEnUS } from "@vuagent/ui";
 import ConsoleRoot from "./Console.vue";
 import DeployStatusCard from "./console/custom-components/DeployStatusCard.vue";
+import { previewProbeCards } from "@vuagent/workbench-ui";
 import { consoleZhCN, consoleEnUS } from "./console/locale";
 import { initLocalePreference, useLocaleStore } from "./console/composables/useLocale";
 import { setClientCopy, setAcceptLanguageProvider } from "@vuagent/stream-domain";
@@ -36,6 +37,11 @@ export type { ThemePreference } from "./console/composables/useTheme";
  */
 export function registerBuiltinCardComponents(): void {
   registerCardComponent("ui_deploy_status", DeployStatusCard);
+  // view-only 探针家族视觉（本地优先交互样板，workbench-ui PreviewProbes）：
+  // 模型词汇表由 server 场景卡契约驱动，未调用即不渲染——注册是惰性、无副作用
+  for (const [name, component] of Object.entries(previewProbeCards)) {
+    registerCardComponent(name, component);
+  }
 }
 
 export interface MountConsoleOptions {

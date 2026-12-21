@@ -98,6 +98,19 @@ export interface UseAgentChatOptions {
   onError?: (err: any) => void;
   /** usage 事件（步级 token 计量）回调；同时计入 lastUsage */
   onUsage?: (event: Extract<HarnessStreamEvent, { type: "usage" }>) => void;
+  /**
+   * 交互提交传输通道（可选宿主接管；local-first 演示与无后端宿主的注入缝）。
+   * 缺省 undefined = fetch `${apiBaseUrl}/api/action/${toolCallId}`（既有行为）。
+   * 注入后提交通路整体替换（信封已是最终出参；本地预校验/在途去重/乐观更新
+   * 照常执行），与 console CardRenderer 的 onSubmitAction prop 注入同一条设计
+   * 硬边界——组件零 fetch。抛错走通用失败语义（乐观更新不发生）；**422
+   * fieldErrors 的就地回显由宿主负责**——用导出的 setFormFieldErrors(toolCallId,
+   * errors) 写入通道后抛出/返回均可；返回值原样透传给调用方。
+   */
+  actionTransport?: (
+    toolCallId: string,
+    envelope: UIActionEnvelope
+  ) => Promise<unknown>;
 }
 
 export interface SendMessageOptions {
@@ -780,27 +793,36 @@ export function useAgentChat(options: UseAgentChatOptions = {}) {
       }
 
       clearFormFieldErrors(toolCallId);
-      const res = await fetch(`${baseUrl}/api/action/${toolCallId}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(outgoing),
-      });
+      // 提交通道二选一：宿主注入的 actionTransport（零 fetch，无后端宿主/演示）
+      // 或缺省 HTTP POST。两者共享同一前置（本地预校验/在途去重）与后置
+      // （乐观更新/挂起面终态推进）——传输层是唯一分叉点。
+      let payload: unknown;
+      if (options.actionTransport) {
+        payload = await options.actionTransport(toolCallId, outgoing);
+      } else {
+        const res = await fetch(`${baseUrl}/api/action/${toolCallId}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(outgoing),
+        });
 
-      if (!res.ok) {
-        // TASK-092（§4.2 重填闭环）：server 边界校验失败 422 携带 fieldErrors——
-        // 同样就地回显在表单卡片（组件保持 executing 态，用户修正后重提交），
-        // 不做乐观更新。其余非 2xx（含同键异体 422）维持通用失败语义。
-        if (res.status === 422) {
-          const body = (await res.json().catch(() => null)) as {
-            fieldErrors?: unknown;
-          } | null;
-          const record = toFieldErrorRecord(body?.fieldErrors);
-          if (Object.keys(record).length > 0) {
-            setFormFieldErrors(toolCallId, record);
-            throw new UIActionLocalValidationError(record, t);
+        if (!res.ok) {
+          // TASK-092（§4.2 重填闭环）：server 边界校验失败 422 携带 fieldErrors——
+          // 同样就地回显在表单卡片（组件保持 executing 态，用户修正后重提交），
+          // 不做乐观更新。其余非 2xx（含同键异体 422）维持通用失败语义。
+          if (res.status === 422) {
+            const body = (await res.json().catch(() => null)) as {
+              fieldErrors?: unknown;
+            } | null;
+            const record = toFieldErrorRecord(body?.fieldErrors);
+            if (Object.keys(record).length > 0) {
+              setFormFieldErrors(toolCallId, record);
+              throw new UIActionLocalValidationError(record, t);
+            }
           }
+          throw new Error(`Failed to submit action: status ${res.status}`);
         }
-        throw new Error(`Failed to submit action: status ${res.status}`);
+        payload = await res.json();
       }
 
       // 乐观更新对应组件状态：仅限**终态信封**（submit / cancel）。patch 是增量
@@ -818,7 +840,7 @@ export function useAgentChat(options: UseAgentChatOptions = {}) {
         const entry = findSuspension(toolCallId);
         if (entry) entry.status = envelope.kind === "cancel" ? "cancelled" : "submitted";
       }
-      return await res.json();
+      return payload;
     } finally {
       inFlightActions.delete(toolCallId);
     }

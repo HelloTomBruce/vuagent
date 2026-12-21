@@ -217,7 +217,7 @@ import {
   type SecretStore,
 } from "./core/secret-store.js";
 import { PatchStash } from "./core/patch-stash.js";
-import { resolveServerCopy } from "./locale/index.js";
+import { pickServerLocale, resolveServerCopy, toolDescriptionEn } from "./locale/index.js";
 
 /**
  * 4 把核心原子系统工具（对齐 Pi coding agent 极简内核）
@@ -352,6 +352,72 @@ export const defaultSceneComponents: UIComponentDefinition[] = [
         })
       ),
     }),
+  },
+  // ==========================================
+  // view-only 探针家族（本地优先交互样板，docs/design/local-first-interactions.md §6）：
+  // 验证纯展示组件的注册使用——四种交互类型的 L0 + local:"view-only" 场景卡。
+  // 视觉组件由宿主经 card registry 注册（workbench-ui PreviewProbes / playground
+  // 演示页）；未注册宿主走 fallback。交互只在客户端本地裁决，零回传。
+  // ==========================================
+  {
+    name: "ui_preview_slider",
+    title: "容量费用预估滑块",
+    description: "渲染可拖动的副本数滑块并本地即时估算月度费用（纯展示，交互不出客户端）",
+    catalogSummary: "滑块调参本地即时预览费用（纯展示交互样板）",
+    schema: Type.Object({
+      title: Type.Optional(Type.String({ description: "卡片标题" })),
+      unitPrice: Type.Number({ description: "单副本月度单价" }),
+      currency: Type.Optional(Type.String({ description: "货币符号，缺省 ¥" })),
+      maxReplicas: Type.Optional(Type.Number({ description: "滑块上限副本数，缺省 12" })),
+      defaultReplicas: Type.Optional(Type.Number({ description: "初始副本数，缺省 2" })),
+    }),
+    interaction: { level: "L0", local: "view-only" },
+  },
+  {
+    name: "ui_preview_segment",
+    title: "指标视图切换",
+    description: "渲染分段单选控件并本地切换数据视图（纯展示，交互不出客户端）",
+    catalogSummary: "分段切换本地预览不同指标视图（纯展示交互样板）",
+    schema: Type.Object({
+      title: Type.Optional(Type.String({ description: "卡片标题" })),
+      variants: Type.Array(
+        Type.Object({
+          label: Type.String({ description: "视图名（分段按钮文案）" }),
+          detail: Type.String({ description: "该视图的预览说明" }),
+        }),
+        { description: "可选视图列表（2-4 个）", minItems: 1 }
+      ),
+    }),
+    interaction: { level: "L0", local: "view-only" },
+  },
+  {
+    name: "ui_preview_toggle",
+    title: "效果预览开关",
+    description: "渲染开关控件并本地预览启用/关闭的效果说明（纯展示，交互不出客户端）",
+    catalogSummary: "开关本地预览启用效果（纯展示交互样板）",
+    schema: Type.Object({
+      title: Type.Optional(Type.String({ description: "卡片标题" })),
+      feature: Type.Optional(Type.String({ description: "特性名称，例如 紧凑模式" })),
+      defaultOn: Type.Optional(Type.Boolean({ description: "初始是否开启，缺省 true" })),
+    }),
+    interaction: { level: "L0", local: "view-only" },
+  },
+  {
+    name: "ui_preview_sort",
+    title: "本地排序预览",
+    description: "渲染可上下移动的列表并本地重排（纯展示，重排不出客户端）",
+    catalogSummary: "列表本地重排预览（纯展示交互样板）",
+    schema: Type.Object({
+      title: Type.Optional(Type.String({ description: "卡片标题" })),
+      items: Type.Array(
+        Type.Object({
+          id: Type.String({ description: "条目唯一标识" }),
+          label: Type.String({ description: "条目显示文案" }),
+        }),
+        { description: "可重排条目列表" }
+      ),
+    }),
+    interaction: { level: "L0", local: "view-only" },
   },
 ];
 
@@ -987,6 +1053,12 @@ export function createHarnessServer(options: ServerOptions = {}) {
   app.get("/api/tools", async (c) => {
     const configs = await toolConfigRepo.list();
     const cfgByName = new Map(configs.map((cfg) => [cfg.name, cfg]));
+    // 工具描述展示层本地化（i18n 补齐）：Accept-Language 裁决经共享 pickServerLocale
+    //（与错误文案 copy 同一策略），命中 en-US 且目录已迁移该工具时返回 EN 描述，
+    // 否则原文（zh，同时是模型词汇表单一事实来源）。MCP/自定义等外部工具未迁移
+    // 自然回退原文。模型词汇表不经此层——HarnessTool.description 原样。
+    c.header("Vary", "Accept-Language"); // 内容协商资源：防反代/CDN 缓存串语言
+    const wantsEn = pickServerLocale(c.req.header("accept-language")) === "en-US";
     const tools = toolRegistry
       .list()
       .map((t) => {
@@ -1004,7 +1076,7 @@ export function createHarnessServer(options: ServerOptions = {}) {
           : "builtin";
         return {
           name: t.name,
-          description: t.description,
+          description: wantsEn ? (toolDescriptionEn(t.name) ?? t.description) : t.description,
           riskLevel: t.riskLevel ?? "medium",
           writesWorkspace: t.writesWorkspace === true,
           requiresApproval: derivedApproval || cfg?.requiresApproval === true,
@@ -1760,6 +1832,21 @@ export function createHarnessServer(options: ServerOptions = {}) {
     // 其余情况（L2 表单 / L1 审批 / L0 / 非交互组件 / 挂起已终结）维持
     // 422 PATCH_UNSUPPORTED，避免客户端误以为增量值已生效。
     if (envelope.kind === "patch") {
+      // 本地优先契约（local-first-interactions.md §5）：声明 edits-until-submit
+      // 的组件，patch 通道在声明层面关闭——编辑增量由客户端本地镜像累积、
+      // submit 终态一次全量回传。收到 patch 即接线错误，专用错误码把它挡在
+      // 边界上（区别于 PATCH_UNSUPPORTED：后者是等级/挂起态不符，此处是
+      // 契约声明拒绝——无论挂起是否存活，通道都不可用）。
+      if (interaction?.local === "edits-until-submit") {
+        return c.json(
+          {
+            success: false,
+            error: t("s.server.patchLocalMode"),
+            code: "PATCH_LOCAL_MODE",
+          },
+          422
+        );
+      }
       const pendingAlive = pendingLive || externalPendingFound;
       if (interaction?.level !== "L3" || !pendingAlive) {
         return c.json(

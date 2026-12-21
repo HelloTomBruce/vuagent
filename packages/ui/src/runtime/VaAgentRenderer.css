@@ -6,6 +6,7 @@
 .va-agent-renderer {
   position: relative;
   margin: 12px 0;
+  padding: 14px 16px; /* 卡内容与状态边框的呼吸间距（自绘框组件如审批卡得到外圈空气，依赖外框的组件如计划卡内容不再贴边） */
   border-radius: 10px;
   background: var(--va-card, #ffffff);
   border: 1px solid var(--va-edge, rgba(26, 25, 23, 0.12));
@@ -71,8 +72,10 @@
   color: #991b1b;
 }
 
-/* 兜底未知组件渲染视图 */
+/* 兜底未知组件渲染视图（负 margin 抵消根 padding 恢复满出血：背景贴边、
+   内容仍受根 padding 约束——根 padding 引入前的原视觉） */
 .va-agent-fallback {
+  margin: -14px -16px;
   padding: 14px 16px;
   background: var(--va-bg-subtle, #efede7);
 }

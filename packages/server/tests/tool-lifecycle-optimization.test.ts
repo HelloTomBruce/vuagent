@@ -431,7 +431,7 @@ describe("WP3 & 决策项：延迟加载、场景 Profile、只读隐藏与轮�
     expect(sysPrompt).toContain("## UI 交互结果说明");
     expect(sysPrompt).toContain("合法的用户意图");
     expect(sysPrompt).not.toContain("敏感值");
-    expect(sysPrompt).not.toContain("增量编辑不会唤醒你");
+    expect(sysPrompt).not.toContain("编辑不会唤醒你");
 
     const res = events.find((e) => e.type === "tool_call_result") as
       | Extract<HarnessStreamEvent, { type: "tool_call_result" }>
@@ -577,7 +577,7 @@ describe("Phase 3.3：UI 交互说明块按可见级别裁剪（agent-loop 端�
     expect(sysPrompt).toContain("## UI 交互结果说明");
     expect(sysPrompt).toContain("敏感值");
     expect(sysPrompt).toContain("合法的用户意图");
-    expect(sysPrompt).not.toContain("增量编辑不会唤醒你");
+    expect(sysPrompt).not.toContain("编辑不会唤醒你");
   });
 
   it("禁用全部交互工具（L0-only）：整块不注入", async () => {
@@ -602,7 +602,7 @@ describe("Phase 3.3：UI 交互说明块按可见级别裁剪（agent-loop 端�
     expect(sysPrompt).toContain("## UI 交互结果说明");
     expect(sysPrompt).toContain("合法的用户意图");
     expect(sysPrompt).not.toContain("敏感值");
-    expect(sysPrompt).not.toContain("增量编辑不会唤醒你");
+    expect(sysPrompt).not.toContain("编辑不会唤醒你");
   });
 
   it("可见 L3 协作工具：追加协作句（无 L2 时无 secret 句）", async () => {
@@ -625,7 +625,7 @@ describe("Phase 3.3：UI 交互说明块按可见级别裁剪（agent-loop 端�
       disabledTools: ["ui_form"],
     })) { /* consume */ }
     const sysPrompt = String(mockDriver.requests[0]?.messages?.[0]?.content ?? "");
-    expect(sysPrompt).toContain("增量编辑不会唤醒你");
+    expect(sysPrompt).toContain("编辑不会唤醒你");
     expect(sysPrompt).not.toContain("敏感值");
   });
 });

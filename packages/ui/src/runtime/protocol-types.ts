@@ -313,6 +313,20 @@ export type UIActionKind = UIActionEnvelope["kind"];
 export type UIInteractionLevel = "L0" | "L1" | "L2" | "L3";
 
 /**
+ * 本地交互模式（local-first interactions，docs/design/local-first-interactions.md §3）：
+ * 与 level 正交的「交互裁决地点」声明——声明交互是否需要离开客户端。
+ * - view-only：交互只改客户端视图态（滑块预览 / tab 切换 / 折叠 / 排序），
+ *   永不出口——零信封、零网络、零 token。仅合法于 L0。
+ * - edits-until-submit：编辑增量先本地累积，submit 终态一次全量回传
+ *   （patch 通道对该组件关闭，server 侧 422 PATCH_LOCAL_MODE）。仅合法于 L3。
+ *
+ * 缺省 undefined = 行为完全同现状（L3 走 patch 暂存，其余无本地语义）。
+ * 该声明不进模型上下文、不进工具 schema——契约词汇 + 定义期校验之用，
+ * 「本地 vs 回传」决策表见 local-first-interactions.md §3.2。
+ */
+export type UILocalInteractionMode = "view-only" | "edits-until-submit";
+
+/**
  * 组件交互声明（挂在 RegisteredComponentEntry.interaction）。
  *
  * 刻意用 TS interface 而非 TypeBox Schema：resultSchema 本身是 TSchema
@@ -321,6 +335,14 @@ export type UIInteractionLevel = "L0" | "L1" | "L2" | "L3";
  */
 export interface UIComponentInteraction {
   level: UIInteractionLevel;
+  /**
+   * 本地交互模式（与 level 正交，缺省 undefined = 现状行为）：
+   * - "view-only"：交互只改客户端视图态、永不出口（仅合法于 L0）；
+   * - "edits-until-submit"：L3 编辑增量先本地累积、submit 终态一次全量回传，
+   *   patch 通道关闭（仅合法于 L3）。
+   * 合法组合由 server 侧 assertValidInteraction() 定义期把关。
+   */
+  local?: UILocalInteractionMode;
   /**
    * UI → LLM 方向的回传值 Schema（L2/L3 必填，或与 deriveResultSchema 二选一）：
    * 一身三任——服务端边界校验规则 / 模型词汇表（字段 description）/ 摘要生成模板。

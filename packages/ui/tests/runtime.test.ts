@@ -771,6 +771,58 @@ describe("Agent Runtime - submitAction 信封通道（TASK-090）", () => {
     expect(block.result).toEqual(envelope);
   });
 
+  // ==========================================
+  // actionTransport 注入（local-first 演示与无后端宿主的传输缝）
+  // ==========================================
+  it("actionTransport 注入：零 fetch，信封原样透传，乐观更新照常执行", async () => {
+    const transport = vi.fn().mockResolvedValue({ delivered: true });
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const chat = useAgentChat({ actionTransport: transport });
+    driveToExecuting(chat, "call-transport-1", "ui_approval_card");
+
+    const envelope: UIActionEnvelope = {
+      kind: "submit",
+      values: { approved: true },
+    };
+    await expect(chat.submitAction("call-transport-1", envelope)).resolves.toEqual({
+      delivered: true,
+    });
+    // 传输层整体替换 fetch：信封已是最终出参，不再有序列化 HTTP 载荷
+    expect(transport).toHaveBeenCalledWith("call-transport-1", envelope);
+    expect(fetchMock).not.toHaveBeenCalled();
+    // 乐观更新与 fetch 路径共享同一后置
+    const block = blockOf(chat, "call-transport-1");
+    expect(block.status).toBe("done");
+    expect(block.result).toEqual(envelope);
+  });
+
+  it("actionTransport 抛错：不乐观更新（组件保持 executing），错误透传", async () => {
+    const transport = vi.fn().mockRejectedValue(new Error("transport down"));
+    const chat = useAgentChat({ actionTransport: transport });
+    driveToExecuting(chat, "call-transport-2", "ui_approval_card");
+
+    await expect(
+      chat.submitAction("call-transport-2", { kind: "cancel" })
+    ).rejects.toThrow("transport down");
+    const block = blockOf(chat, "call-transport-2");
+    expect(block.status).toBe("executing");
+  });
+
+  it("actionTransport 前置照旧：本地预校验失败时传输不被调用", async () => {
+    const transport = vi.fn();
+    const chat = useAgentChat({ actionTransport: transport });
+    driveToExecuting(chat, "call-transport-3", "test_l2_probe");
+
+    // test_l2_probe 的 resultSchema 要求 replicas（number）：缺失 → 本地校验失败
+    await expect(
+      chat.submitAction("call-transport-3", { kind: "submit", values: { replicas: "abc" } })
+    ).rejects.toThrow();
+    expect(transport).not.toHaveBeenCalled();
+    const block = blockOf(chat, "call-transport-3");
+    expect(block.status).toBe("executing");
+  });
+
   it("本地校验失败：不发请求、不做乐观更新、抛 UIActionLocalValidationError（带 fieldErrors）", async () => {
     const fetchMock = okFetch();
     const chat = useAgentChat();

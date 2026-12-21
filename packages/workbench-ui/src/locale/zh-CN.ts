@@ -52,4 +52,13 @@ export const wbZhCN = {
 "wb.usagePanel.unitHours": "{n} 小时",
 "wb.usagePanel.unitMinutes": "{n} 分钟",
 "wb.usagePanel.windowAria": "统计窗口",
+
+// view-only 探针卡（PreviewProbes.ts；本地优先交互样板，local-first-interactions.md §6）
+"wb.previewProbe.sliderCost": "{replicas} 副本 × {currency}{unitPrice}/月 ≈ {currency}{cost}/月（本地即时计算，无服务端往返）",
+"wb.previewProbe.segmentCurrent": "当前视图「{label}」：{detail}",
+"wb.previewProbe.segmentEmpty": "（无视图数据）",
+"wb.previewProbe.toggleFeatureDefault": "紧凑模式",
+"wb.previewProbe.toggleOn": "{feature}：已启用（本地预览生效）",
+"wb.previewProbe.toggleOff": "{feature}：已关闭",
+"wb.previewProbe.sortLocalNote": "本地重排（对照：计划卡同形态但会全量回传）",
 };

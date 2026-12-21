@@ -60,7 +60,9 @@ function authHeaders(): Record<string, string> {
 }
 
 async function httpGet<T>(url: string, extraHeaders?: Record<string, string>): Promise<T | null> {
-  const res = await fetch(url, { headers: { ...authHeaders(), ...extraHeaders } });
+  // Accept-Language 默认挂载：本地化面（config schema / /api/tools 描述）随界面语言；
+  // 未装配 Provider 时为空对象，零行为变化。extraHeaders 仍可覆盖。
+  const res = await fetch(url, { headers: { ...authHeaders(), ...acceptLanguageHeader(), ...extraHeaders } });
   if (!res.ok) return null;
   return (await res.json()) as T;
 }
@@ -72,7 +74,7 @@ async function httpSend<T>(
 ): Promise<T | null> {
   const res = await fetch(url, {
     method,
-    headers: { ...authHeaders(), ...(body === undefined ? {} : JSON_HEADERS) },
+    headers: { ...authHeaders(), ...acceptLanguageHeader(), ...(body === undefined ? {} : JSON_HEADERS) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!res.ok) {

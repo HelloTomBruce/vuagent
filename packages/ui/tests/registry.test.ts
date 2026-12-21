@@ -10,6 +10,7 @@ import {
   setupDefaultAgentRegistry,
 } from "../src/runtime/registry";
 import { formFieldErrors } from "../src/runtime/form-errors";
+import { clearPlanStepsMirror, getPlanStepsMirror } from "../src/runtime/plan-steps-mirror";
 
 describe("Agent Registry - 无顶层副作用", () => {
   it("仅导入模块时默认注册表为空", () => {
@@ -271,6 +272,8 @@ describe("Agent Registry - ui_agent_plan L3 协作回传（Phase 3，设计文�
     status: "streaming" | "executing" | "done" | "error" = "executing",
   ) => {
     const payloads: unknown[] = [];
+    // 镜像是模块级共享态：本地模式下它决定 submit 是否携带 steps——逐用例清零
+    clearPlanStepsMirror("call-plan-1");
     const entry = getAgentComponent("ui_agent_plan")!;
     const ctx = {
       toolCallId: "call-plan-1",
@@ -283,10 +286,11 @@ describe("Agent Registry - ui_agent_plan L3 协作回传（Phase 3，设计文�
     return { props, payloads, ctx };
   };
 
-  it("interaction 声明：L3 + timeoutMeaning cancel + 静态 resultSchema（steps/retryStepId）", () => {
+  it("interaction 声明：L3 + local edits-until-submit + timeoutMeaning cancel + 静态 resultSchema（steps/retryStepId）", () => {
     setupDefaultAgentRegistry();
     const interaction = getAgentComponent("ui_agent_plan")!.interaction!;
     expect(interaction.level).toBe("L3");
+    expect(interaction.local).toBe("edits-until-submit");
     expect(interaction.timeoutMeaning).toBe("cancel");
     const schema = interaction.resultSchema as Record<string, unknown>;
     expect(schema.type).toBe("object");
@@ -297,7 +301,7 @@ describe("Agent Registry - ui_agent_plan L3 协作回传（Phase 3，设计文�
     expect(interaction.deriveResultSchema).toBeUndefined();
   });
 
-  it("collaborative=true + executing：update:steps → patch 信封（values.steps 逐项收敛、脏数据丢弃）", () => {
+  it("本地优先：update:steps → 零信封发射，编辑只写本地镜像（脏步骤丢弃）", () => {
     const { props, payloads } = collectProps(PLAN_ARGS);
     (props as Record<string, any>)["onUpdate:steps"]([
       { id: "s1", title: "构建镜像（改名）", status: "done", bogus: "extra" },
@@ -307,22 +311,17 @@ describe("Agent Registry - ui_agent_plan L3 协作回传（Phase 3，设计文�
       "str",
       { id: "s3", title: "新增步骤" },
     ]);
-    expect(payloads).toEqual([
-      {
-        kind: "patch",
-        values: {
-          steps: [
-            { id: "s1", title: "构建镜像（改名）", status: "done" },
-            { id: "s2", title: "推送仓库", status: "error" },
-            { id: "s3", title: "新增步骤" },
-          ],
-        },
-        meta: { editedFields: ["steps"] },
-      },
+    // 编辑零网络来回：不发射任何信封
+    expect(payloads).toEqual([]);
+    // 编辑进镜像（逐项收敛、脏数据丢弃），驱动 propAdapter 回显
+    expect(getPlanStepsMirror("call-plan-1")).toEqual([
+      { id: "s1", title: "构建镜像（改名）", status: "done" },
+      { id: "s2", title: "推送仓库", status: "error" },
+      { id: "s3", title: "新增步骤" },
     ]);
   });
 
-  it("collaborative=true + executing：retry → submit 信封（values.retryStepId，终态唤醒重试）", () => {
+  it("collaborative=true + executing：retry（未编辑）→ submit {retryStepId}（终态唤醒重试，同现状）", async () => {
     const { props, payloads } = collectProps(PLAN_ARGS);
     (props as Record<string, any>).onRetry({ id: "s2", title: "推送仓库", status: "error" });
     expect(payloads).toEqual([
@@ -335,6 +334,30 @@ describe("Agent Registry - ui_agent_plan L3 协作回传（Phase 3，设计文�
     // 信封形状快照：判别联合三要素，无旧形态顶属 key
     const envelope = payloads[0] as Record<string, any>;
     expect(Object.keys(envelope).sort()).toEqual(["kind", "meta", "values"]);
+    // 终态镜像清理（随提交结果异步裁决，flush 微任务）
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(getPlanStepsMirror("call-plan-1")).toBeUndefined();
+  });
+
+  it("本地优先：编辑后 retry → submit {steps, retryStepId} 全量（editedFields 保真）", async () => {
+    const { props, payloads } = collectProps(PLAN_ARGS);
+    const p = props as Record<string, any>;
+    p["onUpdate:steps"]([{ id: "s1", title: "构建镜像（改名）", status: "done" }]);
+    p.onRetry({ id: "s2", title: "推送仓库", status: "error" });
+    expect(payloads).toEqual([
+      {
+        kind: "submit",
+        values: {
+          steps: [{ id: "s1", title: "构建镜像（改名）", status: "done" }],
+          retryStepId: "s2",
+        },
+        meta: { editedFields: ["steps", "retryStepId"] },
+      },
+    ]);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(getPlanStepsMirror("call-plan-1")).toBeUndefined();
   });
 
   it("retry 脏步骤（id 非法/缺失）不发射", () => {
@@ -347,9 +370,105 @@ describe("Agent Registry - ui_agent_plan L3 协作回传（Phase 3，设计文�
     expect(payloads).toEqual([]);
   });
 
-  it("confirm → submit 空 values 信封（终态，server 合并此前 patch steps 落账）", () => {
+  it("confirm（未编辑）→ submit 空 values（终态，同现状）", async () => {
     const { props, payloads } = collectProps(PLAN_ARGS);
     (props as Record<string, any>).onConfirm();
+    expect(payloads).toEqual([{ kind: "submit", values: {}, meta: { editedFields: [] } }]);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(getPlanStepsMirror("call-plan-1")).toBeUndefined();
+  });
+
+  it("本地优先：编辑后 confirm → submit {steps} 全量 + editedFields [steps]（修复 patch 时代信号丢失）", async () => {
+    const { props, payloads } = collectProps(PLAN_ARGS);
+    const p = props as Record<string, any>;
+    p["onUpdate:steps"]([
+      { id: "s1", title: "构建镜像（改名）", status: "done" },
+      { id: "s2", title: "推送仓库", status: "error" },
+    ]);
+    p.onConfirm();
+    expect(payloads).toEqual([
+      {
+        kind: "submit",
+        values: {
+          steps: [
+            { id: "s1", title: "构建镜像（改名）", status: "done" },
+            { id: "s2", title: "推送仓库", status: "error" },
+          ],
+        },
+        meta: { editedFields: ["steps"] },
+      },
+    ]);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(getPlanStepsMirror("call-plan-1")).toBeUndefined();
+  });
+
+  // ---- 失败可恢复语义（评审 Required 修复回归）：镜像生命周期随提交结果裁决 ----
+
+  it("失败可恢复：confirm 提交 reject → 草稿原样回写镜像（不丢用户编辑），重提交仍全量 edited 口径", async () => {
+    const payloads: unknown[] = [];
+    clearPlanStepsMirror("call-plan-1");
+    const entry = getAgentComponent("ui_agent_plan")!;
+    let calls = 0;
+    const ctx = {
+      toolCallId: "call-plan-1",
+      status: "executing" as const,
+      onSubmitAction: async (p: unknown) => {
+        calls += 1;
+        payloads.push(p);
+        if (calls === 1) throw new Error("network down"); // 第一次提交失败
+      },
+    };
+    const props = entry.propAdapter!(PLAN_ARGS, ctx) as Record<string, any>;
+    props["onUpdate:steps"]([{ id: "s1", title: "改名后的步骤", status: "done" }]);
+    props.onConfirm();
+    await Promise.resolve();
+    await Promise.resolve();
+    // 失败：镜像原样回写——propAdapter 回显用户编辑、草稿不丢
+    expect(getPlanStepsMirror("call-plan-1")).toEqual([{ id: "s1", title: "改名后的步骤", status: "done" }]);
+    // 重提交：仍是全量 edited 口径（不退化为 {} 未编辑）
+    props.onConfirm();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(payloads[1]).toEqual({
+      kind: "submit",
+      values: { steps: [{ id: "s1", title: "改名后的步骤", status: "done" }] },
+      meta: { editedFields: ["steps"] },
+    });
+  });
+
+  it("失败可恢复：宿主 422 不抛错形态（写入 fieldErrors 通道）→ 镜像保留待重填", async () => {
+    clearPlanStepsMirror("call-plan-1");
+    formFieldErrors.set("call-plan-1", { steps: "步骤校验失败" });
+    const entry = getAgentComponent("ui_agent_plan")!;
+    const ctx = {
+      toolCallId: "call-plan-1",
+      status: "executing" as const,
+      // 宿主（CardRenderer 形态）：422 不抛错，写 fieldErrors 通道后 resolve
+      onSubmitAction: async () => {
+        formFieldErrors.set("call-plan-1", { steps: "步骤校验失败" });
+      },
+    };
+    const props = entry.propAdapter!(PLAN_ARGS, ctx) as Record<string, any>;
+    props["onUpdate:steps"]([{ id: "s1", title: "用户编辑", status: "pending" }]);
+    props.onConfirm();
+    await Promise.resolve();
+    await Promise.resolve();
+    // fieldErrors 通道有内容 = 失败信号 → 镜像保留，用户编辑不回弹
+    expect(getPlanStepsMirror("call-plan-1")).toEqual([{ id: "s1", title: "用户编辑", status: "pending" }]);
+    formFieldErrors.delete("call-plan-1");
+  });
+
+  it("dirty 精确化：改回原值 → 镜像清零（editedFields 不谎报）", async () => {
+    const { props, payloads } = collectProps(PLAN_ARGS);
+    const p = props as Record<string, any>;
+    p["onUpdate:steps"]([{ id: "s1", title: "改名", status: "done" }]);
+    expect(getPlanStepsMirror("call-plan-1")).toBeDefined();
+    p["onUpdate:steps"](PLAN_ARGS.steps); // 改回原始值
+    expect(getPlanStepsMirror("call-plan-1")).toBeUndefined();
+    p.onConfirm();
+    // 未编辑口径：空 values + 空 editedFields
     expect(payloads).toEqual([{ kind: "submit", values: {}, meta: { editedFields: [] } }]);
   });
 
