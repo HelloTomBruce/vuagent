@@ -1,5 +1,40 @@
 # @vuagent/server
 
+## 0.21.0
+
+### Minor Changes
+
+- d65ba97: Git tab 新增「历史提交」折叠区（用户反馈：Git 面板看不到历史提交记录）：
+  
+  - **server**：`GET /api/workspaces/:id/git-log`（只读 `git log`，最近 100 条 + truncated 标记；固定 argv / 5s 超时 / 优雅降级，与 git-status 同款安全纪律）。空仓库（init 后 0 提交）返回 `supported:true + commits:[]`——git log 的 exit 128 按空数据而非「非仓库」处理。
+  - **console**：Git tab 底部「历史提交」折叠条——惰性拉取（首次展开才请求）、短哈希 + subject + author + 本地化时间、截断提示、双语键。顶部刷新按钮联动：历史区展开中并发重取（提交代码后历史不陈旧）；切换 workspace 时历史区状态重置不残留。
+  - **布局**：Git tab 转弹性列——改动区 `flex:1` 独立滚动，历史区展开给固定 240px 默认高度独立滚动，两区高度互不影响（外层 rtab-body 经 `:has(.va-gittab)` 切不滚动，复用终端 tab 先例）。
+  - **配套**：stream-domain 增 `fetchWorkspaceGitLog` 公开 API（导出快照已评审入列）；新增 `parseGitLog`/`readGitLog` 守卫测试 7 例（分隔符碰撞坏行丢弃 / 空仓库 / 非仓库降级 / 恰 100 条不误报截断）。
+  
+  已知边界：MCP 外部数据与用户数据（会话标题等）不随界面语言；工具描述 reason 文案沿用同文件 zh 硬编码既有模式。
+- b757462: 本地优先交互（local-first interactions）——纯展示交互与编辑增量留在客户端，终态一次回传（设计：docs/design/local-first-interactions.md；用户反馈：拖滑块看效果这类纯展示交互不该一个来回）：
+  
+  - **protocol**：`UIComponentInteraction` 增 `local?: "view-only" | "edits-until-submit"` 正交声明（不进模型上下文，0 token）——view-only 仅合法于 L0（纯展示交互正名，永不出口）；edits-until-submit 仅合法于 L3（编辑增量本地累积、submit 一次全量）；`assertValidInteraction` 定义期把关组合（view-only⟺L0 / edits-until-submit⟺L3 / 互斥 / 拼写防护）。
+  - **server**：`ui_agent_plan` 声明 flip 为 `edits-until-submit`——该组件 patch 通道关闭，收到 patch 返回 422 `PATCH_LOCAL_MODE`（声明层拒绝，优先于挂起态诊断；落账后经 prior 恢复 toolName 同样命中）。未声明 local 的 L3 组件 patch 暂存语义（PatchStash/合并/幂等重放/多副本 409）不变。**模型可见文本变更**：① ui_agent_plan 工具描述协作纪律句由「避免频繁全量重发（patch 时代口径）」改为「挂起等待用户编辑/确认，不要轮询或重复调用」；② 「UI 交互结果说明」L3 句由「返回值是合并用户增量编辑后的输入数据」改为「返回值是用户编辑后的输入数据」——editedFields 保真后，编辑过步骤的计划摘要将如实含「步骤为用户亲自修改」口径（修复 patch 时代编辑信号丢失）。
+  - **ui**：agent_plan 注册层四通道改造——`update:steps` 只写本地镜像（零信封零网络来回）；confirm/retry 终态按镜像 dirty 位全量携带 steps 并如实上报 `meta.editedFields`（未编辑时与现状逐字节一致）；cancel 不变。runtime 增 `actionTransport` 注入缝（宿主接管提交通道，零 fetch；本地预校验/在途去重/乐观更新照常）——无后端宿主与 playground 演示的注入点，与 console CardRenderer 的 onSubmitAction prop 注入同一条设计硬边界。**样式修正**：`VaAgentRenderer.css` 根节点补 `padding: 14px 16px`——此前卡片内容（标题/步骤行/按钮）直接贴着状态边框渲染，自绘框组件（审批卡）也缺外圈空气；经 VaAgentRenderer 渲染的所有 agent 卡（playground/VaAgentChat 宿主/registry 分发）视觉更新。playground hooks 演示页新增 ui_preview_slider（L0 + view-only 拖滑块本地即时估算，零回传样板）与协作计划场景（actionTransport 信封日志面板即网络请求台账）。
+- b757462: 新增 4 个 view-only 探针场景卡进内置 `defaultSceneComponents`（本地优先交互样板，docs/design/local-first-interactions.md §6；验证纯展示组件的注册使用）：
+  
+  - `ui_preview_slider`（滑块本地估算费用）/ `ui_preview_segment`（分段切换数据视图）/ `ui_preview_toggle`（开关效果预览）/ `ui_preview_sort`（列表本地重排）。
+  - 全部声明 `interaction: { level: "L0", local: "view-only" }`——纯展示交互样板：交互只在客户端本地裁决、零回传；`deferrable` 语义随 interaction 声明为 false（L0 无挂起路径，行为不受影响）。
+  - **模型可见文本变更**：默认部署的工具词汇表新增上述 4 个工具的 name/description/schema（约 300-400 token 常驻）——不需要该词汇面的部署可用 `builtInTools` 裁剪（场景卡派生工具可裁）。
+  - 视觉组件由宿主注册（workbench-ui `previewProbeCards` / playground 演示页）；未注册视觉的宿主走既有 fallback 卡。
+- b757462: 工具描述展示层 i18n（设置弹窗 → Tools tab 缺口补齐）：
+  
+  - `/api/tools` 按 `Accept-Language` 返回工具描述：命中 en 且目录已迁移时返回英文，否则原文（zh 原文同时是模型词汇表单一事实来源，**模型侧零变化**）。未迁移工具（MCP/自定义等外部描述）两态都回原文。
+  - 内置 32 个第一方工具描述全量双语化：zh 镜像入 `s.tools.<name>.description` 目录（与定义处逐字一致，漂移由新增守卫测试 `tool-descriptions.test.ts` 钉住）+ EN 译文入 en-US 目录。
+  - 配套：`@vuagent/stream-domain` client 的 `httpGet`/`httpSend` 默认挂载 `Accept-Language` 头（此前仅 config 拉取显式传——listTools 等未传导致 EN 界面下工具描述恒中文；未装配 Provider 时为空头零行为变化。stream-domain 为 private 包不随发）。
+  - 已知边界：MCP 外部工具描述与用户数据（会话标题等）不随界面语言；EN 覆盖面 = 32 个第一方工具。
+
+### Patch Changes
+
+- Updated dependencies [b757462]
+  - @vuagent/protocol@0.21.0
+
 ## 0.20.0
 
 ### Minor Changes
