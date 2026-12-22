@@ -224,7 +224,7 @@ async function refresh() {
         </div>
         <template v-else-if="gitLog">
           <div v-if="!gitLog.supported" class="va-console__rtab-empty"><p>{{ gitLog.reason ?? t('console.gitPanel.logFailed') }}</p></div>
-          <p v-else-if="!gitLog.commits?.length" class="va-console__rtab-empty"><p>{{ t('console.gitPanel.logEmpty') }}</p></p>
+          <div v-else-if="!gitLog.commits?.length" class="va-console__rtab-empty"><p>{{ t('console.gitPanel.logEmpty') }}</p></div>
           <ol v-else class="va-gittab__log-list">
             <li v-for="c in gitLog.commits" :key="c.hash" class="va-gittab__log-item">
               <code class="va-gittab__log-hash" :title="c.hash">{{ shortHash(c.hash) }}</code>
