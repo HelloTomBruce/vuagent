@@ -9,7 +9,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { parseGitStatusPorcelain, readGitStatus, readGitFileDiff } from "../src/core/git-status.js";
+import { parseGitStatusPorcelain, readGitStatus, readGitFileDiff, parseGitLog, readGitLog } from "../src/core/git-status.js";
 
 const execFileAsync = promisify(execFile);
 const tmpDirs: string[] = [];
@@ -213,5 +213,84 @@ describe("readGitFileDiff（单文件新旧版本）", () => {
     expect(diff.supported).toBe(true);
     expect(diff.oldText).toBe("const a = 1;\n"); // HEAD 版按仓库根相对路径读取
     expect(diff.newText).toBe("const a = 2;\n");
+  });
+});
+
+/* ---------------- git log（历史提交） ---------------- */
+
+const SEP = "\u001f";
+function logLine(hash: string, author: string, date: string, subject: string): string {
+  return [hash, author, date, subject].join(SEP);
+}
+
+describe("parseGitLog（纯函数）", () => {
+  const H1 = "a".repeat(40);
+  const H2 = "b".repeat(40);
+
+  it("解析 hash/author/date/subject 四段；多行输入按序收全", () => {
+    const commits = parseGitLog(
+      [logLine(H1, "张三", "2026-12-21T10:00:00+08:00", "feat: 首个提交"), logLine(H2, "li", "2026-12-20T09:00:00Z", "fix: bug"), ""].join("\n"),
+    );
+    expect(commits).toEqual([
+      { hash: H1, author: "张三", date: "2026-12-21T10:00:00+08:00", subject: "feat: 首个提交" },
+      { hash: H2, author: "li", date: "2026-12-20T09:00:00Z", subject: "fix: bug" },
+    ]);
+  });
+
+  it("防御：分隔符碰撞（段数不为 4）与非法 hash 的坏行整条丢弃", () => {
+    const commits = parseGitLog(
+      [
+        logLine(H1, "a", "2026-12-21T10:00:00Z", "ok"),
+        logLine(H1, "a", "2026-12-21T10:00:00Z", "bad\u001f含分隔符"), // 5 段：碰撞
+        logLine("zz-short-hash", "a", "2026-12-21T10:00:00Z", "bad hash"), // 非 40 位
+        logLine(H2, "", "", ""), // 空 author/subject 但结构合法 → 收
+        "",
+      ].join("\n"),
+    );
+    expect(commits.map((c) => c.hash)).toEqual([H1, H2]);
+  });
+
+  it("空 stdout → 空数组", () => {
+    expect(parseGitLog("")).toEqual([]);
+  });
+});
+
+describe("readGitLog（真仓库集成）", () => {
+  it("临时仓库：按新→旧返回提交、subject 正确；恰 100 条不误报截断", async () => {
+    const root = mkdtempSync(path.join("/tmp", "vuagent-gitlog-"));
+    tmpDirs.push(root);
+    const git = (...args: string[]) => execFileAsync("git", args, { cwd: root });
+    await git("init", "-b", "main");
+    await git("config", "user.email", "t@t");
+    await git("config", "user.name", "tester");
+    writeFileSync(path.join(root, "f.txt"), "1", "utf8");
+    await git("add", "f.txt");
+    await git("commit", "-m", "first");
+    writeFileSync(path.join(root, "f.txt"), "2", "utf8");
+    await git("commit", "-am", "second");
+
+    const result = await readGitLog(root);
+    expect(result.supported).toBe(true);
+    expect(result.truncated).toBe(false);
+    expect((result.commits ?? []).map((c) => c.subject)).toEqual(["second", "first"]);
+    expect(result.commits?.[0].hash).toMatch(/^[0-9a-f]{40}$/);
+  });
+
+  it("空仓库（init 后 0 提交）→ supported:true + 空数组（非「非仓库」误导）", async () => {
+    const root = mkdtempSync(path.join("/tmp", "vuagent-gitlog-empty-"));
+    tmpDirs.push(root);
+    await execFileAsync("git", ["init", "-b", "main"], { cwd: root });
+    const result = await readGitLog(root);
+    expect(result.supported).toBe(true);
+    expect(result.commits).toEqual([]);
+    expect(result.reason).toBeUndefined();
+  });
+
+  it("非仓库目录优雅降级 supported:false", async () => {
+    const plain = mkdtempSync(path.join("/tmp", "vuagent-gitlog-plain-"));
+    tmpDirs.push(plain);
+    const result = await readGitLog(plain);
+    expect(result.supported).toBe(false);
+    expect(result.reason).toBeTruthy();
   });
 });

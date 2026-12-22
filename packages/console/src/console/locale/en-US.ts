@@ -623,4 +623,11 @@ export const consoleEnUS: Record<keyof typeof consoleZhCN, string> = {
   "console.previewProbe.toggleOn": "{feature}: enabled (local preview active)",
   "console.previewProbe.toggleOff": "{feature}: off",
   "console.previewProbe.sortLocalNote": "Local reorder (contrast: plan card has the same shape but sends the full value back)",
+
+  // Git tab commit history fold section
+  "console.gitPanel.logTitle": "Commit history",
+  "console.gitPanel.logLoadingAria": "Loading commit history",
+  "console.gitPanel.logFailed": "Failed to load commit history",
+  "console.gitPanel.logEmpty": "No commits yet",
+  "console.gitPanel.logTruncated": "Showing the latest 100 commits only",
 };

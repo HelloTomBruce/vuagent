@@ -206,6 +206,34 @@ export function fetchWorkspaceGitStatus(id: string): Promise<WorkspaceGitStatus 
   return httpGet<WorkspaceGitStatus>(`/api/workspaces/${id}/git-status`);
 }
 
+/* ---------------- 提交历史（Git tab「历史提交」区） ---------------- */
+
+export interface GitCommitEntry {
+  /** 完整 40 位哈希（列表 key；展示取短哈希） */
+  hash: string;
+  /** 单行 subject */
+  subject: string;
+  /** author name */
+  author: string;
+  /** 提交时间（ISO 8601） */
+  date: string;
+}
+
+export interface WorkspaceGitLog {
+  root: string;
+  supported: boolean;
+  reason?: string;
+  /** 最近提交（新→旧，服务端上限 100 条） */
+  commits?: GitCommitEntry[];
+  /** 达服务端上限被截断 */
+  truncated?: boolean;
+}
+
+/** 提交历史（只读 git log；非仓库 / git 缺失时 supported=false） */
+export function fetchWorkspaceGitLog(id: string): Promise<WorkspaceGitLog | null> {
+  return httpGet<WorkspaceGitLog>(`/api/workspaces/${id}/git-log`);
+}
+
 export interface GitFileDiff {
   root: string;
   path: string;

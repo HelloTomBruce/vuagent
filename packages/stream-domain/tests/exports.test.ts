@@ -38,6 +38,7 @@ describe("stream-domain 导出面", () => {
   "fetchGitFileDiff",
   "fetchWorkspaceFileContent",
   "fetchWorkspaceFiles",
+  "fetchWorkspaceGitLog",
   "fetchWorkspaceGitStatus",
   "getConfig",
   "getSessionContext",

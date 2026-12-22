@@ -1359,6 +1359,19 @@
   min-height: 0;
 }
 
+/* Git tab：改动区弹性伸缩 + 历史提交固定高度，两区各自滚动（外层不滚动） */
+.va-console__rtab-body:has(.va-gittab) {
+  overflow-y: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.va-console__rtab-body .va-gittab {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .va-console__rtab-empty {
   height: 100%;
   display: flex;

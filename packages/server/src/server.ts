@@ -22,7 +22,7 @@ import { createOtlpSink } from "./core/otlp-sink.js";
 import { createOtlpTraceSink } from "./core/otlp-trace-sink.js";
 import { createAdmissionPipeline } from "./core/admission.js";
 import { buildFileTree, readWorkspaceFile, resolveWorkspaceFileDownload } from "./core/workspace-files.js";
-import { readGitStatus, readGitFileDiff } from "./core/git-status.js";
+import { readGitLog, readGitStatus, readGitFileDiff } from "./core/git-status.js";
 import { TerminalHub, type TerminalHubLike, TerminalLimitError } from "./core/terminal-hub.js";
 import type { ModelProfileEntity, SessionEntity } from "./storage/interfaces.js";
 import { isProviderKind, toCheckpointMeta } from "./storage/interfaces.js";
@@ -2256,6 +2256,14 @@ export function createHarnessServer(options: ServerOptions = {}) {
     const ws = await workspaceRepo.get(c.req.param("id"));
     if (!ws) return c.json({ error: "workspace not found" }, 404);
     const result = await readGitStatus(ws.rootPath);
+    return c.json({ root: ws.rootPath, ...result });
+  });
+
+  // 提交历史（只读 git log，最近 100 条；非仓库/git 缺失优雅降级 supported:false）
+  app.get("/api/workspaces/:id/git-log", async (c) => {
+    const ws = await workspaceRepo.get(c.req.param("id"));
+    if (!ws) return c.json({ error: "workspace not found" }, 404);
+    const result = await readGitLog(ws.rootPath);
     return c.json({ root: ws.rootPath, ...result });
   });
 

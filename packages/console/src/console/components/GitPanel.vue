@@ -30,6 +30,9 @@ const loading = ref(false);
 
 async function load(id: string) {
   status.value = null;
+  // workspace 切换：历史区状态一并重置（不残留上一个仓库的提交数据）
+  gitLog.value = null;
+  logOpen.value = false;
   if (!id) return;
   loading.value = true;
   status.value = await fetchWorkspaceGitStatus(id);
@@ -98,6 +101,66 @@ async function openFileDiff(node: { path: string; status?: string }) {
   diff.value = result;
   diffLoading.value = false;
 }
+
+/* ---------------- 历史提交（惰性拉取：展开折叠区时才请求；折叠态与刷新解耦） ---------------- */
+
+import {
+  fetchWorkspaceGitLog,
+  type WorkspaceGitLog,
+} from "../api/client";
+
+const logOpen = ref(false);
+const logLoading = ref(false);
+const gitLog = ref<WorkspaceGitLog | null>(null);
+
+function shortHash(hash: string): string {
+  return hash.slice(0, 7);
+}
+
+/** 提交时间本地化短格式（跟随界面语言：Intl 由 locale 决定） */
+function formatCommitDate(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString(undefined, {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+async function toggleLog() {
+  logOpen.value = !logOpen.value;
+  // 首次展开惰性拉取；再次点击 = 收起（不重拉，重取走顶部刷新按钮）
+  if (!logOpen.value || gitLog.value) return;
+  logLoading.value = true;
+  try {
+    const result = await fetchWorkspaceGitLog(props.workspaceId);
+    // 非 2xx httpGet 返回 null：显式转失败态渲染提示（不留 240px 空白盒）
+    gitLog.value = result ?? { root: "", supported: false };
+  } catch {
+    gitLog.value = { root: "", supported: false };
+  } finally {
+    logLoading.value = false;
+  }
+}
+
+/** 头部刷新：改动区必刷；历史区展开中则并发重取（提交代码后历史不陈旧） */
+async function refresh() {
+  await load(props.workspaceId);
+  if (logOpen.value) {
+    logLoading.value = true;
+    try {
+      const result = await fetchWorkspaceGitLog(props.workspaceId);
+      gitLog.value = result ?? { root: "", supported: false };
+    } catch {
+      gitLog.value = { root: "", supported: false };
+    } finally {
+      logLoading.value = false;
+    }
+  }
+}
 </script>
 
 <template>
@@ -118,24 +181,61 @@ async function openFileDiff(node: { path: string; status?: string }) {
         <span class="va-gittab__spacer" />
         <span v-if="changeCount > 0" class="va-gittab__count">{{ changeCount }}</span>
         <VaTooltip :content="t('console.gitPanel.refresh')" placement="left">
-          <button class="va-gittab__refresh" type="button" :aria-label="t('console.gitPanel.refreshAria')" @click="load(props.workspaceId)">
+          <button class="va-gittab__refresh" type="button" :aria-label="t('console.gitPanel.refreshAria')" @click="refresh">
             <RefreshCw :size="13" />
           </button>
         </VaTooltip>
       </header>
 
-      <VaFileTree
-        v-if="status?.supported && changedTree.length"
-        :tree="changedTree"
-        :default-expand-depth="2"
-        :aria-label="t('console.gitPanel.changesAria')"
-        @open="openFileDiff"
-      />
-      <div v-else-if="status?.supported" class="va-console__rtab-empty">
-        <p>{{ t('console.gitPanel.noChanges') }}</p>
+      <div v-if="status?.supported" class="va-gittab__changes">
+        <VaFileTree
+          v-if="changedTree.length"
+          :tree="changedTree"
+          :default-expand-depth="2"
+          :aria-label="t('console.gitPanel.changesAria')"
+          @open="openFileDiff"
+        />
+        <div v-else class="va-console__rtab-empty">
+          <p>{{ t('console.gitPanel.noChanges') }}</p>
+        </div>
       </div>
-      <div v-else class="va-console__rtab-empty">
-        <p>{{ status?.reason ?? t('console.gitPanel.statusFailed') }}</p>
+      <div v-else class="va-gittab__changes">
+        <div class="va-console__rtab-empty">
+          <p>{{ status?.reason ?? t('console.gitPanel.statusFailed') }}</p>
+        </div>
+      </div>
+
+      <!-- 历史提交（折叠区：支持的仓库才显示；展开惰性拉取最近 100 条） -->
+      <button
+        v-if="status?.supported"
+        class="va-gittab__log-toggle"
+        type="button"
+        :aria-expanded="logOpen"
+        @click="toggleLog"
+      >
+        <span>{{ t('console.gitPanel.logTitle') }}</span>
+        <span class="va-gittab__log-chevron" :class="{ 'is-open': logOpen }">▾</span>
+      </button>
+      <div v-if="logOpen && status?.supported" class="va-gittab__log">
+        <div v-if="logLoading" class="va-rsb__skeleton" :aria-label="t('console.gitPanel.logLoadingAria')">
+          <VaSkeleton :height="14" radius="4px" />
+          <VaSkeleton :height="14" radius="4px" width="86%" />
+          <VaSkeleton :height="14" radius="4px" width="72%" />
+        </div>
+        <template v-else-if="gitLog">
+          <div v-if="!gitLog.supported" class="va-console__rtab-empty"><p>{{ gitLog.reason ?? t('console.gitPanel.logFailed') }}</p></div>
+          <p v-else-if="!gitLog.commits?.length" class="va-console__rtab-empty"><p>{{ t('console.gitPanel.logEmpty') }}</p></p>
+          <ol v-else class="va-gittab__log-list">
+            <li v-for="c in gitLog.commits" :key="c.hash" class="va-gittab__log-item">
+              <code class="va-gittab__log-hash" :title="c.hash">{{ shortHash(c.hash) }}</code>
+              <div class="va-gittab__log-main">
+                <p class="va-gittab__log-subject" :title="c.subject">{{ c.subject }}</p>
+                <p class="va-gittab__log-meta">{{ c.author }} · {{ formatCommitDate(c.date) }}</p>
+              </div>
+            </li>
+          </ol>
+          <p v-if="gitLog.truncated" class="va-gittab__log-truncated">{{ t('console.gitPanel.logTruncated') }}</p>
+        </template>
       </div>
     </template>
 
@@ -227,4 +327,39 @@ async function openFileDiff(node: { path: string; status?: string }) {
   font-size: var(--va-fs-sm, 12px);
   color: var(--va-muted, #6f6d66);
 }
+
+/* 历史提交折叠区（flex 布局：toggle 固定底部；展开区固定默认高度独立滚动，
+   改动区 flex:1 弹性让出空间——两区各自滚动互不挤压） */
+.va-gittab { display: flex; flex-direction: column; min-height: 0; }
+.va-gittab__changes { flex: 1 1 0; min-height: 0; overflow-y: auto; }
+.va-gittab__log-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: var(--va-s3h, 6px) var(--va-s4, 12px);
+  border: none;
+  border-top: 1px solid var(--va-edge, rgba(26, 25, 23, 0.12));
+  background: transparent;
+  cursor: pointer;
+  font-size: var(--va-fs-sm, 12px);
+  color: var(--va-ink-2, #43413c);
+  text-align: left;
+}
+.va-gittab__log-toggle:hover { background: var(--va-bg-subtle, #efede7); }
+.va-gittab__log-chevron { transition: transform var(--va-dur-2, 200ms) ease; }
+.va-gittab__log-chevron.is-open { transform: rotate(180deg); }
+.va-gittab__log {
+  flex: none;
+  height: 240px; /* 展开默认高度；改动区由 flex 自动让出空间 */
+  border-top: 1px solid var(--va-edge, rgba(26, 25, 23, 0.12));
+  overflow-y: auto;
+}
+.va-gittab__log-list { list-style: none; margin: 0; padding: var(--va-s2, 4px) 0; }
+.va-gittab__log-item { display: flex; gap: var(--va-s3h, 6px); padding: var(--va-s2, 4px) var(--va-s4, 12px); }
+.va-gittab__log-hash { flex: none; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: var(--va-muted, #6f6d66); padding-top: 2px; }
+.va-gittab__log-main { min-width: 0; }
+.va-gittab__log-subject { margin: 0; font-size: var(--va-fs-sm, 12px); color: var(--va-ink, #1a1917); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.va-gittab__log-meta { margin: 0; font-size: 11px; color: var(--va-muted, #6f6d66); }
+.va-gittab__log-truncated { margin: 0; padding: var(--va-s2, 4px) var(--va-s4, 12px); font-size: 11px; color: var(--va-muted, #6f6d66); }
 </style>

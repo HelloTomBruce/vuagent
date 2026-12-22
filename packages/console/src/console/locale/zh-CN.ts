@@ -624,4 +624,11 @@ export const consoleZhCN = {
   "console.previewProbe.toggleOn": "{feature}：已启用（本地预览生效）",
   "console.previewProbe.toggleOff": "{feature}：已关闭",
   "console.previewProbe.sortLocalNote": "本地重排（对照：计划卡同形态但会全量回传）",
+
+  // Git tab 历史提交折叠区
+  "console.gitPanel.logTitle": "历史提交",
+  "console.gitPanel.logLoadingAria": "正在加载提交历史",
+  "console.gitPanel.logFailed": "无法读取提交历史",
+  "console.gitPanel.logEmpty": "暂无提交记录",
+  "console.gitPanel.logTruncated": "仅显示最近 100 条提交",
 } as const;

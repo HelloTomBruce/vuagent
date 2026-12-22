@@ -261,3 +261,75 @@ export async function readGitFileDiff(rootPath: string, relPath: string): Promis
   if (binary) return { ...empty, binary: true };
   return { supported: true, oldText, newText };
 }
+
+/* ---------------- 提交历史（只读：`git log` 解析） ---------------- */
+
+export interface GitCommitEntry {
+  /** 完整 40 位哈希（前端 key 与跳转锚用，展示取短哈希） */
+  hash: string;
+  /** 单行 subject（`git log` %s；多行 body 不取） */
+  subject: string;
+  /** author name（%an） */
+  author: string;
+  /** 提交时间（ISO 8601，前端按界面语言本地化格式化） */
+  date: string;
+}
+
+/** 提交条目上限（与 MAX_ENTRIES 同量级：面板滚动列表防无界） */
+export const MAX_COMMITS = 100;
+
+/**
+ * 解析 `git log --pretty=format:%H%x1f%an%x1f%aI%x1f%s` 输出。
+ * 分隔符用 Unit Separator（\x1f）——正常提交信息不含该控制字符；按「恰好 4 段」
+ * 收行是分隔符碰撞防御（subject 被塞入 \x1f 的恶意/异常提交、或输出截断产生
+ * 的坏行整条丢弃，绝不把碎片段当字段拼进 UI）。
+ */
+export function parseGitLog(stdout: string): GitCommitEntry[] {
+  const commits: GitCommitEntry[] = [];
+  for (const line of stdout.split("\n")) {
+    if (!line.trim()) continue;
+    const parts = line.split("\x1f");
+    if (parts.length !== 4) continue; // 防御：分隔符碰撞/截断的坏行整条丢弃
+    const [hash, author, date, subject] = parts;
+    if (!/^[0-9a-f]{40}$/.test(hash)) continue;
+    commits.push({ hash, author: author.trim(), date: date.trim(), subject });
+  }
+  return commits;
+}
+
+/** 只读拉取工作区提交历史；任何失败都降级为 supported:false，不抛出 */
+export async function readGitLog(rootPath: string): Promise<{ supported: boolean; reason?: string; commits?: GitCommitEntry[]; truncated?: boolean }> {
+  try {
+    const { stdout } = await execFileAsync(
+      "git",
+      ["-c", "core.quotepath=false", "log", `--max-count=${MAX_COMMITS + 1}`, "--pretty=format:%H%x1f%an%x1f%aI%x1f%s"],
+      { cwd: rootPath, timeout: TIMEOUT_MS, maxBuffer: MAX_OUTPUT_BYTES, windowsHide: true },
+    );
+    // 多取 1 条裁决截断（git 无「还有更多」信号）：>MAX 才是真截断，
+    // 恰好 MAX 条提交的仓库不误报
+    const raw = parseGitLog(stdout);
+    const truncated = raw.length > MAX_COMMITS;
+    return { supported: true, commits: raw.slice(0, MAX_COMMITS), truncated };
+  } catch (e) {
+    const err = e as { code?: unknown; killed?: boolean; stderr?: string };
+    const code = err.code;
+    // 空仓库（git init 后 0 提交）git log 也 exit 128，但这是「暂无提交」而非
+    // 「非仓库」——按正常空数据返回，前端走 logEmpty 分支
+    if (
+      code === 128 &&
+      typeof err.stderr === "string" &&
+      err.stderr.includes("does not have any commits yet")
+    ) {
+      return { supported: true, commits: [] };
+    }
+    const reason =
+      code === "ENOENT"
+        ? "git 未安装或不在 PATH 中"
+        : err.killed
+          ? "git log 超时（仓库过大？）"
+          : code === 128
+            ? "当前目录不是 git 仓库"
+            : "git log 执行失败";
+    return { supported: false, reason };
+  }
+}
