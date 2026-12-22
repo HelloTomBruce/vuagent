@@ -117,12 +117,15 @@ function askRemoveWorkspace(id: string) {
 }
 
 /* 平铺分区：工作区只是分组标题（无折叠无缩进），会话一列排开；搜索时过滤 */
-const groups = computed(() =>
-  props.workspaces.map((w) => ({
+const groups = computed(() => {
+  const all = props.workspaces.map((w) => ({
     workspace: w,
     sessions: props.sessions.filter((s) => (s.workspaceId ?? "") === w.id && matched(s)),
-  })),
-);
+  }));
+  // 搜索态隐藏无匹配会话的工作区分组（组头不再展示「组内无匹配」占位）；
+  // 非搜索态保留全部组——组头承载建会话/删工作区等入口
+  return searching.value ? all.filter((g) => g.sessions.length > 0) : all;
+});
 
 const orphans = computed(() => props.sessions.filter((s) => !knownWorkspace(s) && matched(s)));
 function knownWorkspace(s: TreeSession): boolean {
@@ -274,7 +277,7 @@ function onCreate(wId: string) {
             ><span v-if="confirmId === s.id" class="va-stree__confirm">{{ t("sessionTree.confirmPrompt") }}</span><Trash2 v-else :size="13" /></button>
           </template>
         </div>
-        <p v-if="g.sessions.length === 0" class="va-stree__empty va-fade-in">{{ searching ? t("sessionTree.noMatchInGroup") : t("sessionTree.emptyGroup") }}</p>
+        <p v-if="g.sessions.length === 0" class="va-stree__empty va-fade-in">{{ t("sessionTree.emptyGroup") }}</p>
           </div>
         </div>
       </Transition>

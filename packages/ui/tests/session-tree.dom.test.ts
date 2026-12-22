@@ -117,3 +117,52 @@ describe("VaSessionTree confirmMode", () => {
     expect(ops.length).toBe(4);
   });
 });
+
+describe("VaSessionTree 搜索过滤（无匹配的工作区组不展示）", () => {
+  const MULTI_WS: TreeWorkspace[] = [
+    { id: "ws1", name: "有匹配的工作区" },
+    { id: "ws2", name: "无匹配的工作区" },
+  ];
+  const MULTI_SESS: TreeSession[] = [
+    { id: "s1", title: "会话甲", createdAt: 1, updatedAt: 2, archived: false, workspaceId: "ws1" },
+    { id: "s2", title: "会话乙", createdAt: 3, updatedAt: 4, archived: false, workspaceId: "ws2" },
+  ];
+
+  async function mountWithKeyword(keyword: string): Promise<VueWrapper> {
+    const w = mount(VaSessionTree, {
+      props: {
+        workspaces: MULTI_WS,
+        sessions: MULTI_SESS,
+        archived: [],
+        currentWorkspaceId: "",
+        currentSessionId: "",
+        searchable: true,
+        newSession: true,
+      },
+    });
+    mounted.push(w);
+    const input = w.find(".va-stree__search input");
+    (input.element as HTMLInputElement).value = keyword;
+    await input.trigger("input");
+    await settle();
+    return w;
+  }
+
+  it("搜索命中 ws1 → ws2 组（含组头）整体不渲染", async () => {
+    const w = await mountWithKeyword("会话甲");
+    expect(w.text()).toContain("有匹配的工作区");
+    expect(w.text()).not.toContain("无匹配的工作区");
+  });
+
+  it("清空关键词 → 全部组恢复展示（非搜索态组头承载入口）", async () => {
+    const w = await mountWithKeyword("");
+    expect(w.text()).toContain("有匹配的工作区");
+    expect(w.text()).toContain("无匹配的工作区");
+  });
+
+  it("全无命中 → 搜索空态文案（逐组隐藏后自然到达）", async () => {
+    const w = await mountWithKeyword("不存在的关键词xyz");
+    expect(w.text()).toContain("没有匹配「不存在的关键词xyz」的会话");
+    expect(w.text()).not.toContain("无匹配的工作区");
+  });
+});

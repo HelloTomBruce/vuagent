@@ -82,7 +82,6 @@ export const enUS: VaMessages = {
   "sessionTree.archive": "Archive",
   "sessionTree.confirmDelete": "Confirm deletion",
   "sessionTree.delete": "Delete",
-  "sessionTree.noMatchInGroup": "No matching sessions",
   "sessionTree.emptyGroup": "No sessions yet",
   "sessionTree.searchEmpty": "No sessions matching \"{keyword}\"",
   "sessionTree.ungrouped": "Ungrouped",

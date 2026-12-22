@@ -91,7 +91,6 @@ export const zhCN = {
   "sessionTree.archive": "归档",
   "sessionTree.confirmDelete": "确认删除",
   "sessionTree.delete": "删除",
-  "sessionTree.noMatchInGroup": "无匹配会话",
   "sessionTree.emptyGroup": "暂无会话",
   "sessionTree.searchEmpty": "没有匹配「{keyword}」的会话",
   "sessionTree.ungrouped": "未分组",
