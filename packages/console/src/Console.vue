@@ -11,7 +11,8 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, useTemplateRef, watch } from "vue";
 import { useConsoleCopy, wbConsoleCopy } from "./console/locale";
 import { ArrowRight, ChevronDown, History, PanelRight, Route } from "@lucide/vue";
-import { formatTokens, VaCommandMenu, VaComposer, VaConfirmHost, VaContextWindow, VaEmptyHero, VaPopover, VaQueueDock, VaSegmentedControl, VaSkeleton, VaSkillsPanel, VaToaster, VaTooltip, VaTrajectory, vaToaster } from "@vuagent/ui";
+import { formatTokens, VaCommandMenu, VaComposer, VaConfirmHost, VaContextWindow, VaEmptyHero, VaPopover, VaQueueDock, VaSegmentedControl, VaSkeleton, VaSkillsPanel, VaToaster, VaTooltip, VaTrajectory, vaConfirm, vaToaster } from "@vuagent/ui";
+import { askText } from "./console/composables/useTextPrompt";
 import type { CommandItem, NotificationItem } from "@vuagent/ui";
 import type { ContextPart } from "@vuagent/ui";
 import type { Decision } from "@vuagent/ui";
@@ -144,6 +145,12 @@ function scrollToBottom(options?: { force?: boolean }) {
 const ws = useWorkspaces({
   refreshSessions: () => sessionsApi.fetchSessions(),
   onWorkspaceActivated: () => startNewChat(),
+  // 交互注入补齐（评审发现漏接）：toaster/confirm/inputText 此前为 undefined——
+  // useWorkspaces 内全部 options.toaster?.add / options.confirm 调用静默 no-op
+  // （重复目录选中提示、选择框忙提示、创建失败提示、删除工作区二次确认全部失效）
+  toaster: { add: (n) => vaToaster.add(n) },
+  confirm: (o) => vaConfirm(o),
+  inputText: (o) => askText(o),
 });
 
 // 先声明后使用：useModelProfiles 的档位 watch（immediate）构造期即调
@@ -992,7 +999,6 @@ function quickFillPrompt(text: string) {
             :title="t('console.root.heroTitle')"
             :description="t('console.root.heroDescription')"
             @create-session="onHeroCreateSession"
-            @create-workspace="pickAndCreateWorkspace"
           />
 
           <!-- 上移至中间偏上的输入框容器 -->

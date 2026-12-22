@@ -26,12 +26,12 @@
   user-select: none;
 }
 
-/* VaSessionTree 宿主（TASK-045）：树撑满侧栏并自滚动，footer 插槽 sticky 沉底 */
+/* VaSessionTree 宿主（TASK-045）：树吃满侧栏；滚动权下放内部（列表区自滚动、
+   工具条/归档 toggle 固定），外层不再整体滚动 */
 .va-console__sidebar .va-stree {
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
+  overflow: hidden;
   padding: 10px 8px 0;
 }
 

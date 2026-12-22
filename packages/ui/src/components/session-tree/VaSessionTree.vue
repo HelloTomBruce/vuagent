@@ -193,6 +193,9 @@ function onCreate(wId: string) {
       <input v-model="keyword" type="text" :placeholder="t('sessionTree.search')" :aria-label="t('sessionTree.search')" />
     </label>
 
+    <!-- 列表滚动区（flex:1）：工具条（新建会话/新建工作区/搜索）固定不动，
+         内容过多时仅此区域上下滚动 -->
+    <div class="va-stree__scroll">
     <section
       v-for="g in groups"
       :key="g.workspace.id"
@@ -334,6 +337,7 @@ function onCreate(wId: string) {
         </div>
       </div>
     </section>
+    </div>
 
     <div v-if="props.archived.length && !searching" class="va-stree__archived">
       <button class="va-stree__archived-toggle" type="button" @click="archivedOpen = !archivedOpen">

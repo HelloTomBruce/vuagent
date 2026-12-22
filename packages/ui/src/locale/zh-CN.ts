@@ -469,8 +469,6 @@ export const zhCN = {
   "stepperForm.submitting": "提交中…",
   "emptyHero.title": "开始一个任务",
   "emptyHero.description": "选择一个工作区开启会话；agent 的文件读写都限定在其目录内。",
-  "emptyHero.newWorkspace": "新建工作区",
-  "emptyHero.newWorkspaceHint": "弹出系统文件夹选择框",
   "promptLibrary.placeholder": "搜索提示词…",
   "promptLibrary.searchLabel": "搜索提示词",
   "promptLibrary.categoriesLabel": "分类",

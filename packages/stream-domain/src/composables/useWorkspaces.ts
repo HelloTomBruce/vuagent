@@ -89,6 +89,18 @@ export function useWorkspaces(options: WorkspacesOptions = {}, copy: VaCopyFn = 
     if (outcome.kind === "picked") {
       await fetchWorkspaces();
       if (outcome.workspace.id) activateWorkspace(outcome.workspace.id);
+      // 目录去重命中（服务端返回既有工作区）：提示「已为你选中」而非静默切换
+      if (outcome.existed) {
+        const name =
+          workspaces.value.find((w) => w.id === outcome.workspace.id)?.name ??
+          outcome.workspace.name ??
+          t("console.workspaces.untitledWorkspace");
+        options.toaster?.add({
+          title: t("console.workspaces.duplicateSelectedTitle"),
+          description: t("console.workspaces.duplicateSelectedDesc", { name }),
+          kind: "info",
+        });
+      }
       return;
     }
 
@@ -111,6 +123,24 @@ export function useWorkspaces(options: WorkspacesOptions = {}, copy: VaCopyFn = 
       }
     );
     if (!manualPath?.trim()) return;
+
+    // 目录去重（客户端预检）：同一路径已注册过工作区时直接选中既有项，不重复建卡
+    // （服务端 pick-directory 与 POST /api/workspaces 亦有规范化去重兜底）
+    // 预检只做「字符串明显相同」快路径（大小写敏感，防 Linux 上误杀仅大小写
+    // 不同的真实目录）；语义判定交服务端 path.resolve 去重兜底
+    const normalize = (p: string) => p.trim().replace(/\/+$/, "");
+    const duplicate = workspaces.value.find(
+      (w) => normalize(w.rootPath) === normalize(manualPath.trim()),
+    );
+    if (duplicate) {
+      activateWorkspace(duplicate.id);
+      options.toaster?.add({
+        title: t("console.workspaces.duplicateSelectedTitle"),
+        description: t("console.workspaces.duplicateSelectedDesc", { name: duplicate.name }),
+        kind: "info",
+      });
+      return;
+    }
 
     try {
       const newWs = await createWorkspace({

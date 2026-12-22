@@ -2196,6 +2196,13 @@ export function createHarnessServer(options: ServerOptions = {}) {
     if (!guard.ok) return c.json({ error: guard.error }, 400);
     // 实体 permission 为必填而 API 层保持可选（存量语义：未传由仓储落 undefined），
     // 校验器已枚举把关，此处受控断言
+    // 目录去重：同一路径（path.resolve 规范化后相等）已注册过工作区时返回既有实体
+    //（200），不重复建卡——幂等创建，前端按返回 id 选中
+    const duplicateRootPath = path.resolve(guard.value.rootPath);
+    const duplicate = (await workspaceRepo.list()).find(
+      (w) => path.resolve(w.rootPath) === duplicateRootPath,
+    );
+    if (duplicate) return c.json(duplicate, 200);
     const ws = await workspaceRepo.create(guard.value as Parameters<typeof workspaceRepo.create>[0]);
     return c.json(ws, 201);
   });
@@ -2424,6 +2431,15 @@ export function createHarnessServer(options: ServerOptions = {}) {
       }
 
       const name = path.basename(outcome.path) || "workspace";
+      // 目录去重：同一路径（path.resolve 规范化后相等）已注册过工作区时不再重复
+      // 建卡——返回既有实体（200），前端按返回 id 选中即可。
+      // 已知局限：resolve 不解析符号链接、不折叠大小写（macOS 大小写不敏感 fs 下
+      // /a/Proj 与 /a/proj 视为不同目录）——以「字符串规范化路径」为身份语义
+      const rootPath = path.resolve(outcome.path);
+      const existing = (await workspaceRepo.list()).find(
+        (w) => path.resolve(w.rootPath) === rootPath,
+      );
+      if (existing) return c.json(existing, 200);
       const ws = await workspaceRepo.create({
         name,
         rootPath: outcome.path,

@@ -460,8 +460,6 @@ export const enUS: VaMessages = {
   "stepperForm.submitting": "Submitting…",
   "emptyHero.title": "Start a task",
   "emptyHero.description": "Pick a workspace to start a session; the agent's file reads and writes are scoped to its directory.",
-  "emptyHero.newWorkspace": "New workspace",
-  "emptyHero.newWorkspaceHint": "Opens the system folder picker",
   "promptLibrary.placeholder": "Search prompts…",
   "promptLibrary.searchLabel": "Search prompts",
   "promptLibrary.categoriesLabel": "Categories",

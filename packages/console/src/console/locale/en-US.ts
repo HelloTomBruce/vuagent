@@ -596,6 +596,8 @@ export const consoleEnUS: Record<keyof typeof consoleZhCN, string> = {
   "console.userBubble.attachmentTitle": "{name} · {size} B",
   "console.userBubble.imageChip": "[Image] {name}",
   "console.userBubble.imageTitle": "{name} (click to open the full image in a new tab)",
+  "console.workspaces.duplicateSelectedTitle": "Workspace already exists",
+  "console.workspaces.duplicateSelectedDesc": "This directory is already registered as workspace \"{name}\" — selected it for you",
   "console.workspaces.createFailedTitle": "Failed to create workspace",
   "console.workspaces.deleteConfirmDesc": "\"{name}\" and all sessions under it will be removed. This cannot be undone.",
   "console.workspaces.deleteConfirmTitle": "Delete this workspace?",

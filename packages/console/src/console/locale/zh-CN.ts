@@ -598,6 +598,8 @@ export const consoleZhCN = {
   "console.userBubble.imageChip": "[图] {name}",
   "console.userBubble.imageTitle": "{name}（点击新窗口查看原图）",
   "console.workspaces.createFailedTitle": "创建工作区失败",
+  "console.workspaces.duplicateSelectedTitle": "工作区已存在",
+  "console.workspaces.duplicateSelectedDesc": "该目录已注册为工作区「{name}」，已为你选中",
   "console.workspaces.deleteConfirmDesc": "「{name}」及其下的全部会话将被删除，此操作不可撤销。",
   "console.workspaces.deleteConfirmTitle": "删除这个工作区？",
   "console.workspaces.manualPathDesc": "{error}{hint}\\n也可以直接输入本地项目文件夹的绝对路径。",

@@ -121,7 +121,12 @@ export interface PickDirectoryResult extends Partial<WorkspaceItem> {
 
 /** 原生选择器调用的三态结果（0.7.2：取消不再伪装成失败） */
 export type PickDirectoryOutcome =
-  | { kind: "picked"; workspace: PickDirectoryResult }
+  | {
+      kind: "picked";
+      workspace: PickDirectoryResult;
+      /** 目录去重命中：服务端返回了既有工作区（200）而非新建（201）——前端据此提示「已为你选中」 */
+      existed?: boolean;
+    }
   | { kind: "cancelled" }
   | { kind: "busy"; error: string }
   | { kind: "unavailable"; error: string; hint?: string };
@@ -370,7 +375,8 @@ export async function pickDirectory(t: VaCopyFn = moduleCopy): Promise<PickDirec
 
   if (res.ok) {
     if (body?.cancelled) return { kind: "cancelled" };
-    return { kind: "picked", workspace: body ?? {} };
+    // 200 = 目录去重命中（返回既有工作区）；201 = 新建
+    return { kind: "picked", workspace: body ?? {}, existed: res.status === 200 };
   }
   if (res.status === 409) {
     return { kind: "busy", error: body?.error ?? t("console.api.pickBusy") };

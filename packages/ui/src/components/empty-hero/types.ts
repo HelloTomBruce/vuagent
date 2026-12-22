@@ -16,8 +16,6 @@ export interface EmptyHeroProps {
 }
 
 export interface EmptyHeroEvents {
-  /** 点击虚线「新建工作区」卡（宿主弹原生选择框） */
-  createWorkspace: [];
   /** 点击某工作区卡 → 在其下创建新会话 */
   createSession: [workspaceId: string];
 }

@@ -7,6 +7,16 @@
   font-size: var(--va-fs-md, 13px);
 }
 
+.va-stree__scroll {
+  /* 列表滚动区：toolbar/归档 toggle 固定，内容过多时仅此区域滚动。
+     basis=auto：有界宿主（console 侧栏 flex:1+min-height:0）grow 填满滚动，
+     无界宿主（如 playground demo）按内容高度取基不塌缩 */
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding-bottom: var(--va-s2, 4px);
+}
+
 .va-stree__new {
   display: flex;
   align-items: center;
@@ -166,6 +176,12 @@
 
 /* 会话平铺列表（与标题同层级，无缩进线）
    折叠动画容器：grid-rows 0fr↔1fr 高度过渡，内层 clip 负责裁剪（min-height:0） */
+/* 归档展开列表自滚动：toggle 固定在布局底部，长归档列表不撑爆面板 */
+.va-stree__archived .va-stree__list {
+  max-height: 200px;
+  overflow-y: auto;
+}
+
 .va-stree__list {
   display: grid;
   grid-template-rows: 1fr;

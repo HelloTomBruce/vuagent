@@ -46,7 +46,7 @@ describe("VaConversationHeader SSR", () => {
 });
 
 describe("VaEmptyHero SSR", () => {
-  it("工作区卡 + 新建工作区虚线卡", async () => {
+  it("工作区卡列表（新建入口已移除：创建走侧栏/引导条，卡行不再带虚线卡）", async () => {
     const warn: string[] = [];
     const app = createSSRApp({
       render: () =>
@@ -63,14 +63,22 @@ describe("VaEmptyHero SSR", () => {
     expect(html).toContain("开始一个任务");
     expect(html).toContain("myproj");
     expect(html).toContain("~/code/myproj");
-    expect(html).toContain("新建工作区");
+    // 新建工作区卡已移除：不再出现虚线卡与入口文案
+    expect(html).not.toContain("va-hero__card--new");
+    expect(html).not.toContain("新建工作区");
   });
 
-  it("creating 禁用所有卡片", async () => {
+  it("creating 禁用所有工作区卡", async () => {
     const html = await renderToString(
       createSSRApp({
         render: () =>
-          h(VaEmptyHero, { workspaces: [{ id: "w", name: "w" }], creating: true }),
+          h(VaEmptyHero, {
+            workspaces: [
+              { id: "w1", name: "w1" },
+              { id: "w2", name: "w2" },
+            ],
+            creating: true,
+          }),
       }),
     );
     expect((html.match(/disabled/g) ?? []).length).toBeGreaterThanOrEqual(2);

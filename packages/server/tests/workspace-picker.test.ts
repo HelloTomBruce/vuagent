@@ -72,4 +72,58 @@ describe("POST /api/workspaces/pick-directory", () => {
       expect(body.code).toBe("PICK_DIRECTORY_FAILED");
     }
   });
+
+  it("目录去重：同一路径选两次 → 第一次 201 建卡，第二次 200 返回既有实体（不重复建卡）", async () => {
+    const app = appWith(async () => ({ status: "picked", path: "/tmp/dup-project" }));
+    const first = await app.request("/api/workspaces/pick-directory", { method: "POST" });
+    expect(first.status).toBe(201);
+    const firstBody = (await first.json()) as { id: string; rootPath: string };
+
+    const second = await app.request("/api/workspaces/pick-directory", { method: "POST" });
+    expect(second.status).toBe(200);
+    const secondBody = (await second.json()) as { id: string; rootPath: string };
+    expect(secondBody.id).toBe(firstBody.id);
+
+    // 列表确认只建了一张卡
+    const list = (await (await app.request("/api/workspaces")).json()) as Array<{ id: string }>;
+    expect(list.filter((w) => w.id === firstBody.id)).toHaveLength(1);
+  });
+
+  it("目录去重按规范化路径匹配（尾部斜杠差异不产生重复卡）", async () => {
+    let pickedPath = "/tmp/slash-project";
+    const app = appWith(async () => ({ status: "picked", path: pickedPath }));
+    const first = await app.request("/api/workspaces/pick-directory", { method: "POST" });
+    expect(first.status).toBe(201);
+    const firstBody = (await first.json()) as { id: string };
+
+    // 二次选择同目录但带尾部斜杠：path.resolve 规范化后应命中既有卡
+    pickedPath = "/tmp/slash-project/";
+    const second = await app.request("/api/workspaces/pick-directory", { method: "POST" });
+    expect(second.status).toBe(200);
+    const secondBody = (await second.json()) as { id: string };
+    expect(secondBody.id).toBe(firstBody.id);
+  });
+
+  it("POST /api/workspaces 手动创建同路径 → 200 返回既有实体（幂等）", async () => {
+    const app = appWith(async () => ({ status: "cancelled" }));
+    const body = { name: "proj", rootPath: "/tmp/manual-dup", permission: "read-write" };
+    const first = await app.request("/api/workspaces", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    expect(first.status).toBe(201);
+    const firstBody = (await first.json()) as { id: string };
+
+    const second = await app.request("/api/workspaces", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...body, name: "renamed" }),
+    });
+    expect(second.status).toBe(200);
+    const secondBody = (await second.json()) as { id: string; name: string };
+    expect(secondBody.id).toBe(firstBody.id);
+    // 既有实体原样返回（不拿新 name 覆盖）
+    expect(secondBody.name).toBe("proj");
+  });
 });

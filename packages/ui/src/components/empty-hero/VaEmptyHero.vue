@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { FolderClosed, Plus, Sparkles } from "@lucide/vue";
+import { FolderClosed, Sparkles } from "@lucide/vue";
 import type { EmptyHeroEvents, EmptyHeroProps } from "./types";
 import { useVaCopy } from "../../locale";
 
@@ -26,7 +26,7 @@ const emit = defineEmits<EmptyHeroEvents>();
     </div>
     <h3 class="va-hero__title">{{ props.title ?? t('emptyHero.title') }}</h3>
     <p class="va-hero__desc">{{ props.description ?? t('emptyHero.description') }}</p>
-    <div class="va-hero__cards">
+    <div v-if="props.workspaces.length" class="va-hero__cards">
       <button
         v-for="w in props.workspaces"
         :key="w.id"
@@ -39,11 +39,6 @@ const emit = defineEmits<EmptyHeroEvents>();
         <FolderClosed :size="18" aria-hidden="true" />
         <span class="va-hero__card-name">{{ w.name }}</span>
         <span v-if="w.path" class="va-hero__card-path">{{ w.path }}</span>
-      </button>
-      <button class="va-hero__card va-hero__card--new" type="button" :disabled="props.creating" @click="emit('createWorkspace')">
-        <Plus :size="18" aria-hidden="true" />
-        <span class="va-hero__card-name">{{ t('emptyHero.newWorkspace') }}</span>
-        <span class="va-hero__card-path">{{ t('emptyHero.newWorkspaceHint') }}</span>
       </button>
     </div>
   </div>

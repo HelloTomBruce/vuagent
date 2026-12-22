@@ -58,11 +58,14 @@
   color: var(--va-muted, #6f6d66);
 }
 
+/* 工作区卡单行横排（用户反馈：多卡时换行网格挤压 hero 纵向空间）——
+   一行铺开 + 横向滚动；卡片固定基宽不收缩 */
 .va-hero__cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  display: flex;
   gap: var(--va-s4h, 10px);
   margin-top: 22px;
+  overflow-x: auto;
+  padding-bottom: var(--va-s2, 4px); /* 横向滚动条不贴卡片底边 */
 }
 
 .va-hero__card {
@@ -70,6 +73,7 @@
   flex-direction: column;
   align-items: center;
   gap: 5px;
+  flex: 0 0 160px; /* 单行横排：固定基宽，不随容器收缩换行 */
   background: var(--va-card, #ffffff);
   border: 1px solid var(--va-edge, rgba(26, 25, 23, 0.12));
   border-radius: var(--va-radius-m, 10px);
