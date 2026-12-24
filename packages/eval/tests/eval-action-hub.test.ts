@@ -4,7 +4,7 @@ import { EvalAutoApproveHub } from "../src/eval-action-hub.js";
 
 /**
  * EvalAutoApproveHub（TASK-101，agent-evals-p0-design.md §4）：
- * - waitForAction 立即自动批准（approved + note "eval-auto-approve" 留痕）；
+ * - waitForAction 立即自动批准（approved + note "policy:auto:eval-auto-all" 留痕（策略审计派生））；
  * - 挂起生命周期与生产一致：决策后 pending 清空、重复决策返回 false；
  * - autoApprovals 计数；
  * - 注入 createHarnessServer 被原样采用（引用位）——经生产守卫链的挂起→自动批准
@@ -19,7 +19,7 @@ describe("EvalAutoApproveHub（TASK-101）", () => {
       timeoutMs: 180_000,
     });
     expect(response.approved).toBe(true);
-    expect(response.note).toBe("eval-auto-approve");
+    expect(response.note).toBe("policy:auto:eval-auto-all");
     expect(hub.autoApprovals).toBe(1);
     // 决策已落：pending 已清（生命周期与生产一致）；重复决策拒绝
     expect(hub.hasPending("a1")).toBe(false);

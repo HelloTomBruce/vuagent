@@ -173,6 +173,7 @@ describe("CardRenderer 渲染边界（验证期补测）", () => {
             autoCollapseThought: true,
             autoCollapseToolCards: autoCollapse,
             showApprovals: true,
+            showEnvoys: true,
             showFileTree: true,
             showUsage: true,
             showGit: true,

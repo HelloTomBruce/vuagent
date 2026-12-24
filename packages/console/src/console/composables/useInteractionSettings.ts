@@ -36,6 +36,7 @@ export function defaultInteractionSettings(): InteractionSettings {
     autoCollapseThought: true,
     autoCollapseToolCards: true,
     showApprovals: true,
+    showEnvoys: true,
     showFileTree: true,
     showUsage: true,
     showGit: true,

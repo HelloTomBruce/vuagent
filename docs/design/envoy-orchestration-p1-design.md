@@ -1,0 +1,93 @@
+# Envoy 编排与观测面 P1 设计（console + agent 统筹）
+
+> 状态：**已实施**（TASK-157~162，2026-12-24）
+> 前置：envoy-design.md（P0 已实施）；本篇覆盖 P1 的**递归编排**（§9 P2 提前）与**console 观测/操作面**。
+> 核心：父会话 agent 派发特使、统筹监控、主动答复询问；人在 console 观测全程并可暂停/取消/删除。
+>
+> **P1 落地注记：**
+> - 七件套编排工具注册进 tool-registry（`dispatch/wait/get/answer/pause/resume/cancel_mission`，requiresApproval=false，`tools:["*"]` 通配为 eval/CI 全自动批准的合法表达）；
+> - MissionSupervisor 落 server（spawn 池/事件缓冲/wait 四出口/裁决回写/SIGSTOP 暂停/级联删除/并发硬闸），`ServerOptions.missionSupervisor` 注入位 + `close()` 时 SIGTERM 收割；
+> - 观测/操作 API 六条 + **完整回放**（复用会话装配链换 missionsDb 数据源）；
+> - console 特使面板：主区第四页签条件出现 + 动态角标 + 主从六态 + 详情五区块（询问卡纯展示无代批）+ showEnvoys 交互设置；
+> - 设置中心 `envoy` 命名空间（maxConcurrentMissions，PATCH 即时热更新）；
+> - 端到端：server 测试内全链自动化（真实轮次 dispatch(await) → 特使挂起 → 父审批卡 → 裁决 note 透传 → 子终态 → 父显式收尾），真实模型手工验收清单见 tasks/todo.md。
+
+---
+
+## 0. 拍板记录（2026-12-24）
+
+1. **特使默认策略**：`default deny`（只读类工具 requiresApproval=false 天然不进审批门，无需规则）；
+   预算补充（2026-12-24）：`budget.maxRunTokens` 未传 = 走设置链 execution.maxRunTokens（0=不限），不再填充 150k 模型侧默认；
+2. **子 workspace 缺省继承父会话工作区**；
+3. **并发上限进配置中心**：新增 `envoy` 命名空间（`maxConcurrentMissions`，默认 4）；
+4. **answer_mission 可放宽子任务权限**（父对子有主权=委托语义），每条答复落审计。
+
+## 1. 编排工具组（父会话系统工具，注册进 tool-registry）
+
+| 工具 | 契约 | 说明 |
+|---|---|---|
+| `dispatch_mission` | `{ prompt, title?, workspace?, budget?, policy?, mcp?, skills?, await? }` → `{ missionId, sessionId }` | **async 语义立即返回**（主路径）；`await:true` = 简化模式，子 escalate 时复用父会话 ActionHub 挂起卡（人兜底）；envelope 由执行器代编译（模型只给意图），workspace 缺省继承，lineage 自动挂 `parentSessionId` |
+| `wait_mission` | `{ missionId, timeoutMs? }` → `completed{report}` \| `failed{error}` \| `suspended{actionId, tool, args}` \| `paused` \| `timeout` | **统筹主循环**；suspended 出口 = 特使询问作为工具结果进入父上下文 → 父 agent 思考后答复（"主动答复"的实现机制） |
+| `get_missions` | `{ parentSessionId? }` → 列表（状态/标题/耗时） | 父视角的特使台账 |
+| `answer_mission` | `{ missionId, actionId, decision, note? }` | note 顺 stdio 管道写进子任务上下文（**答复可携带指导语**）；放宽权限合法但落审计 |
+| `pause_mission` / `resume_mission` | `{ missionId }` | SIGSTOP/SIGCONT（POSIX；Windows 禁用），预算看门狗一并冻结 |
+| `cancel_mission` | `{ missionId }` | abort 信号 → 优雅收尾 → cancelled（exit 130 链路复用） |
+
+**无删除工具**：mission 记录是审计事实源，删除仅 console 人。
+
+## 2. MissionSupervisor（server 侧，`core/mission-supervisor.ts`）
+
+- **spawn 池**：子进程 = `envoy run`（P0 形态复用）；入口解析链 `VUAGENT_ENVOY_ENTRY` env → monorepo 兄弟包 `cli/dist/main.js` → 报错；`spawnFn` 可注入（测试替身）。spec 落临时文件。
+- **事件缓冲**：stdout NDJSON 逐行解析 → 事件缓冲 + 等待器队列；suspended 事件 → 未决 escalate 表；**stderr 捕获**。
+- **回写**：`answer()` 向子进程 stdin 写 approval-response 行（P0 管道复用）。
+- **状态机**：`running ⇄ paused → completed/failed/budget_exhausted/approval_denied/cancelled`；paused 为 supervisor 侧状态（子进程被 OS 冻结不自知），落 missions.db mission 记录（同属 envoy 平面库，非主库）。
+- **级联删除**：仅终态；missions.db 内 mission 记录 + sessions + session_turns（前缀）+ session_checkpoints（前缀）全链删除。
+- **并发上限**：`envoy.maxConcurrentMissions`（进程级硬闸，超限 dispatch 报错）。
+- **数据面纪律**：父不写 server 主库；对 missions.db 仅 supervisor 的 paused 标记与终态级联删除。
+
+## 3. 观测/操作 API（server 路由，跨库只读 missions.db）
+
+```
+GET    /api/envoy/missions?parentSessionId=     列表（状态徽标/标题/工作区/耗时/角标计数）
+GET    /api/envoy/missions/:id                  详情（envelope 摘要 + report + policyDecisions + turns 摘要）
+GET    /api/envoy/missions/:id/replay           完整回放（复用 server 会话装配/回放链路，数据源换 missionsDb——
+                                                mission 会话由同款仓储落库，数据一件不少）
+POST   /api/envoy/missions/:id/pause|resume|cancel
+DELETE /api/envoy/missions/:id                  级联清理（仅终态）
+```
+
+刷新策略：tab 激活时 3s 轮询；SSE 转推后置。
+
+## 4. 界面设计（定稿）
+
+**入口**：主区 tab 条「对话 | 轨迹 | 上下文 | ✦特使」第四位——**条件出现**（当前会话派发过特使才显示），动态角标 = 运行中数量（询问中时琥珀脉冲）；交互设置加 `showEnvoys`（TASK-047 模式）。不做常驻空态。
+
+**tab 内容**：主从布局（与轨迹同款交互）。
+
+- **列表行六态徽标**（排序：询问中 > 运行中 > 最近终态）：
+
+| 状态 | 徽标 |
+|---|---|
+| 运行中 | 蓝 spinner |
+| 询问中 | 琥珀脉冲「待答复」（展示 tool+args，标注"已转交派发 agent 裁决"——console 无代批按钮，纯展示） |
+| 已完成 | 绿 ✓ |
+| 失败 | 红 ✗（error 悬浮） |
+| 预算耗尽 | 琥珀沙漏 |
+| 已取消 / 已暂停 | 灰 ⊘ / 蓝灰「已暂停」 |
+
+- **详情区块**（自上而下）：头部（徽标 + title + workspace + 源自本会话链接 + **操作按钮**：运行行 ⏸/⊘、暂停行 ▶/⊘、终态行 🗑，删除二次确认）→ 任务（prompt 折叠 + 预算徽标行）→ 询问卡（询问中）→ 结果（summary/交付物/metrics/error）→ **轨迹（完整回放，复用主区轨迹视图体验）** → 策略审计表（policyDecisions 含父答复 note）。
+
+**数据域**：envoy API client 放 stream-domain（数据域下沉路径），组件放 console。
+
+## 5. 设置项
+
+配置中心新增 `envoy` 命名空间：`maxConcurrentMissions`（默认 4，0=不限）。console 交互设置加 `showEnvoys`（localStorage，TASK-047 同款）。
+
+## 6. 任务映射（TASK-001~006）
+
+1. MissionSupervisor 核心（spawn 池/事件/wait/answer/pause-resume-cancel/级联删除/上限）
+2. 观测/操作 API（列表/详情/replay/pause/resume/cancel/delete）
+3. 编排工具组注册 + tighten-only 默认策略
+4. 设置中心 envoy 命名空间 + supervisor 接线
+5. console 特使面板（tab/角标/主从/六态/详情/完整回放/操作 + showEnvoys）
+6. 端到端集成验证 + 文档收尾

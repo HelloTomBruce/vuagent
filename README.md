@@ -17,6 +17,18 @@ vuagent                      # harness 服务 + web console，同端口 6880
 
 细节见文档：[CLI 一条命令跑起来](https://hellotombruce.github.io/vuagent/guide/cli) ｜ [部署与生产运维](https://hellotombruce.github.io/vuagent/server/deployment)。
 
+## Envoy：agent 派发任务的执行器（P0，`@vuagent/envoy`）
+
+console 之外的第二张脸——**面向 agent 的 headless harness**：编排器 / CI / 父会话以子进程派发任务，不经过用户界面。同一内核（ReAct 循环 / 工具沙箱 / 配置中心），控制平面从"人"换成"策略引擎"：**agent 在环内执行，人在 console 环外观测**（mission 轨迹落 `missions.db`，不进工作区会话列表）。
+
+```bash
+cat mission.json | vuagent envoy run        # exit code 即 mission 语义：0/1/2/3/4/130
+```
+
+envelope（启动契约）声明的每项预算**必填**（无预算不启动）；审批走策略 DSL（默认 deny，`escalate` 经双向 stdio 回写派发方裁决）；LLM 配置三级来源（信封 BYO > 数据目录档案引用 > env 兜底），console 配置的模型档案与安全地板全部继承且 mission 只能收紧。设计契约详见 [docs/design/envoy-design.md](./docs/design/envoy-design.md)。
+
+**编排（P1）**：console 会话内的 agent 也持有七件套编排工具（`dispatch_mission` / `wait_mission` / `answer_mission` / `pause·resume·cancel_mission`…）——任务拆解后可并行派发多个特使、监控状态、对特使询问**主动答复**（指导语顺管道进入子任务上下文）；人在会话「特使」页签观测全部特使状态与结果（完整回放），并可暂停/取消/删除。设计详见 [docs/design/envoy-orchestration-p1-design.md](./docs/design/envoy-orchestration-p1-design.md)。
+
 ## 定位
 
 AI agent 产品缺的不是又一个聊天壳，而是完整的**运行时操作层**：agent 的执行计划怎么展示？危险操作谁来审批？工具调用链、上下文水位、后台任务收件箱长什么样？Vuagent 把这一层沉淀为三个包：**协议契约（@vuagent/protocol）→ 执行引擎（@vuagent/server）→ 操作界面（@vuagent/ui）**，关系见下节。

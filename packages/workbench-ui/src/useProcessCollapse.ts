@@ -26,6 +26,7 @@ export const DEFAULT_WB_INTERACTION_SETTINGS: InteractionSettings = {
   autoCollapseThought: true,
   autoCollapseToolCards: true,
   showApprovals: true,
+  showEnvoys: true,
   showFileTree: true,
   showUsage: true,
   showGit: true,

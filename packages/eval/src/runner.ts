@@ -6,7 +6,7 @@ import {
   MemoryStorageDriver,
   type IModelDriver,
 } from "@vuagent/server";
-import { EvalAutoApproveHub } from "./eval-action-hub.js";
+import { EvalAutoApproveHub, scenarioToEnvelope } from "./eval-action-hub.js";
 import { runAssertionScorer } from "./scorers/assertion.js";
 import { runTrajectoryScorer } from "./scorers/trajectory.js";
 import { runJudgeScorer, resolveJudgeModel } from "./scorers/judge.js";
@@ -108,6 +108,10 @@ export async function runScenario(
   }
   const fixtureDir = workDir; // agent 的工作区是 tmp 副本，pristine 永不被污染
 
+  // TASK-156 自举：场景 → Mission Envelope 编译回环（契约漂移即红灯）；
+  // 轮次预算自此从 envelope 契约取用——eval 套件是 envelope 契约的第一个消费者
+  const envelope = scenarioToEnvelope(scenario, fixtureDir);
+
   const hub: EvalAutoApproveHub = new EvalAutoApproveHub();
   const harness = createHarnessServer({
     storageDriver: new MemoryStorageDriver(),
@@ -175,9 +179,9 @@ export async function runScenario(
           workspaceId: ws.id,
           prompt: scenario.prompt,
           permission: "auto",
-          maxSteps: scenario.budget.maxSteps,
-          timeoutMs: scenario.budget.turnTimeoutMs,
-          maxRunTokens: scenario.budget.maxRunTokens,
+          maxSteps: envelope.mission.budget.maxSteps,
+          timeoutMs: envelope.mission.budget.timeoutMs,
+          maxRunTokens: envelope.mission.budget.maxRunTokens,
         },
         (ev) => {
           if (ev === "[DONE]") return;
@@ -204,7 +208,7 @@ export async function runScenario(
 
     const drained = await harness.executionHub.waitForDrain(
       session.id,
-      scenario.budget.turnTimeoutMs + 5_000
+      envelope.mission.budget.timeoutMs + 5_000
     );
     if (!drained) {
       harness.executionHub.abort(session.id, "user");
@@ -242,9 +246,9 @@ export async function runScenario(
             workspaceId: ws.id,
             prompt: scenario.resume.prompt,
             permission: "auto",
-            maxSteps: scenario.budget.maxSteps,
-            timeoutMs: scenario.budget.turnTimeoutMs,
-            maxRunTokens: scenario.budget.maxRunTokens,
+            maxSteps: envelope.mission.budget.maxSteps,
+            timeoutMs: envelope.mission.budget.timeoutMs,
+            maxRunTokens: envelope.mission.budget.maxRunTokens,
             resumeFromCheckpointId: cpId,
             resumeSideEffectFreeTools: scenario.resume.sideEffectFreeTools,
           },
@@ -274,7 +278,7 @@ export async function runScenario(
       }
       const drained2 = await harness.executionHub.waitForDrain(
         session.id,
-        scenario.budget.turnTimeoutMs + 5_000
+        envelope.mission.budget.timeoutMs + 5_000
       );
       if (!drained2) {
         harness.executionHub.abort(session.id, "user");

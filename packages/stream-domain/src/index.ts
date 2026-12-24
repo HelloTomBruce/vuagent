@@ -13,6 +13,7 @@ export * from "./stream/reducer.js";
 export * from "./stream/blocks.js";
 // S5：Harness API 客户端（copy/acceptLanguage 模块级注入点）
 export * from "./api/client.js";
+export * from "./api/envoy.js";
 // S3：SSE 解析（自 ui runtime/sse 迁入实现，ui 反向 re-export 单轨）
 export { consumeSSEStream, parseSSEChunk } from "./stream/sse.js";
 export type { SSEConsumeOptions, SSEConsumeResult, SSEParseResult } from "./stream/sse.js";

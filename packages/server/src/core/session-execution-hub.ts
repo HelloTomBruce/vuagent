@@ -84,6 +84,12 @@ export interface EventLogStore {
 
 export interface SessionExecutionHubOptions {
   eventLog?: EventLogStore;
+  /**
+   * 轮次落定回调（envoy-event-queue-design.md）：任意轮次结束（done/error/abort）
+   * 后触发——宿主据此补查特使事件队列（父忙期间入队的事件在父转闲时消费）。
+   * 抛异常不阻断轮次收尾。
+   */
+  onTurnSettled?: (sessionId: string) => void;
 }
 
 export class SessionExecutionHub {
@@ -94,6 +100,7 @@ export class SessionExecutionHub {
   private lease?: LeaseOptions;
   /** 事件缓冲外置（TASK-100，Redis 形态可选） */
   private eventLog?: EventLogStore;
+  private opts?: SessionExecutionHubOptions;
 
   constructor(
     private agentLoop: AgentLoop,
@@ -104,6 +111,7 @@ export class SessionExecutionHub {
     this.sink = sink ?? createNoopSink();
     this.lease = lease;
     this.eventLog = options?.eventLog;
+    this.opts = options;
   }
 
   /** 外置缓冲读取（路由层重连回放用；未启用返回 undefined） */
@@ -355,6 +363,10 @@ export class SessionExecutionHub {
         }
         run.isDone = true;
         drainResolve();
+        // 轮次落定通知（父闲补查：特使事件在父忙期间入队，父转闲时消费）
+        try {
+          this.opts?.onTurnSettled?.(req.sessionId);
+        } catch {}
         for (const sub of run.subscribers) {
           try {
             sub("[DONE]");

@@ -39,7 +39,7 @@ afterEach(() => {
 });
 
 describe("CONFIG_SCHEMA 描述表", () => {
-  it("包含 execution/security/tools/prompt/references/finops 六个命名空间，字段 key 在命名空间内唯一", () => {
+  it("包含 execution/security/tools/prompt/references/finops/envoy 七个命名空间，字段 key 在命名空间内唯一", () => {
     expect(CONFIG_SCHEMA.map((ns) => ns.id)).toEqual([
       "execution",
       "security",
@@ -47,6 +47,7 @@ describe("CONFIG_SCHEMA 描述表", () => {
       "prompt",
       "references",
       "finops",
+      "envoy",
     ]);
     for (const ns of CONFIG_SCHEMA) {
       const keys = ns.fields.map((f) => f.key);
@@ -222,6 +223,7 @@ describe("配置中心 HTTP 路由", () => {
       "prompt",
       "references",
       "finops",
+      "envoy",
     ]);
 
     const exec = body.namespaces.find((ns) => ns.id === "execution")!;

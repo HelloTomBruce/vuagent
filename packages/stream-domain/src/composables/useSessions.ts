@@ -181,6 +181,7 @@ export function useSessions(options: SessionsOptions, copy: VaCopyFn = identityC
                   id: `turn-user-${turn.id}`,
                   role: "user",
                   content: turn.prompt,
+                  ...(turn.source ? { source: turn.source } : {}),
                   // 附件元数据（TASK-050）：历史恢复无 dataUrl，渲染占位形态
                   ...(Array.isArray(turn.attachments) && turn.attachments.length
                     ? { attachments: turn.attachments as TurnView["attachments"] }

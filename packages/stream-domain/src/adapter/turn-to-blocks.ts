@@ -24,6 +24,14 @@ export function displayBlocksOf(turn: TurnView): TurnBlock[] {
 }
 
 export function turnToChatMessage(turn: TurnView): ChatMessage {
+  // envoy auto-turn 事件通知 → 渲染为 assistant 侧通知而非用户气泡
+  // 双保险：source=system 字段 + [系统： 前缀检测（source 字段可能未流经全链）
+  const isSystemTurn =
+    (turn as { source?: string }).source === "system" ||
+    (turn.role === "user" && turn.content?.startsWith("[系统："));
+  if (isSystemTurn) {
+    return { id: turn.id, role: "assistant", content: turn.content, createdAt: turn.timestamp };
+  }
   if (turn.role === "user") {
     return { id: turn.id, role: "user", content: turn.content, createdAt: turn.timestamp };
   }

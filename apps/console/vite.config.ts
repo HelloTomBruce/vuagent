@@ -27,7 +27,12 @@ export default defineConfig({
   server: {
     port: 6996,
     proxy: {
-      "/api": { target: "http://localhost:6880", changeOrigin: true },
+      // dev API 端口跟随 console-dev 包装注入（pnpm console = 6881，与 CLI 默认
+      // 6880 错开）；单独 pnpm console:web 时回落 6880（对接 CLI 启动的实例）
+      "/api": {
+        target: `http://localhost:${process.env.CONSOLE_API_PORT ?? 6880}`,
+        changeOrigin: true,
+      },
     },
     watch: { followSymlinks: true },
   },

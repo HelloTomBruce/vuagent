@@ -45,17 +45,22 @@ fs.mkdirSync(DEV_HOME, { recursive: true });
 
 // pnpm run 可能把分隔符 `--` 也传进来（不同版本行为不一）→ 剥掉
 const passthrough = process.argv.slice(2).filter((a, i, arr) => !(i === 0 && a === "--"));
+// envoy 子命令自含参数面（--spec/--data-dir），不需要 console-dir 注入——
+// 否则前置 flag 会把 `envoy` 挤出首位，main.ts 的前置拦截失灵（TASK-155）
+const isEnvoy = passthrough[0] === "envoy";
 const hasDataDir = passthrough.some((a) => a.startsWith("--data-dir") || a === "--db");
-const args = [
-  "src/main.ts",
-  ...(hasDataDir ? [] : ["--data-dir", DEV_HOME]),
-  "--console-dir",
-  CONSOLE_DIST,
-  ...passthrough,
-];
+const args = isEnvoy
+  ? ["src/main.ts", ...passthrough]
+  : [
+      "src/main.ts",
+      ...(hasDataDir ? [] : ["--data-dir", DEV_HOME]),
+      "--console-dir",
+      CONSOLE_DIST,
+      ...passthrough,
+    ];
 
 console.log(`[cli:dev] VUAGENT_HOME=${hasDataDir ? "(由参数指定)" : DEV_HOME}`);
-console.log(`[cli:dev] console-dir=${CONSOLE_DIST}`);
+console.log(`[cli:dev] console-dir=${isEnvoy ? "（envoy 子命令跳过注入）" : CONSOLE_DIST}`);
 console.log(`[cli:dev] 执行：tsx ${args.join(" ")}\n`);
 
 const child = spawn(TSX, args, {

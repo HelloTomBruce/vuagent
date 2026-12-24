@@ -561,6 +561,38 @@ export const CONFIG_SCHEMA: ConfigNamespaceSchema[] = [
       },
     ],
   },
+  {
+    id: "envoy",
+    title: "特使编排",
+    description: "Envoy 特使（headless mission 子进程）派发与并发控制",
+    fields: [
+      {
+        key: "maxConcurrentMissions",
+        title: "特使并发上限",
+        description:
+          "同时运行的 envoy mission 子进程上限（进程级硬闸，" +
+          "orchestration-p1-design.md §2）；0 = 不限。运行中修改即时生效",
+        type: "number",
+        default: 4,
+        min: 0,
+        max: 32,
+      },
+      {
+        key: "maxPermission",
+        title: "特使权限地板",
+        description:
+          "派发侧 permission 的钳制上限（min_privilege，不可放宽）：auto 允许派发" +
+          "自动执行档；review 强制所有派发走审批；read-only 强制只读。缺省 auto = 不限制",
+        type: "select",
+        default: "auto",
+        options: [
+          { value: "auto", label: "不限制 (Auto)" },
+          { value: "review", label: "强制审批 (Review)" },
+          { value: "read-only", label: "强制只读 (Read-Only)" },
+        ],
+      },
+    ],
+  },
 ];
 
 export function getNamespaceSchema(id: string): ConfigNamespaceSchema | undefined {

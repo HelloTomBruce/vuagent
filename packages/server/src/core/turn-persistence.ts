@@ -174,12 +174,14 @@ export class TurnPersistence {
     prompt: string;
     startAt: number;
     attachments?: Array<{ name: string; kind: "image" | "file"; size: number }>;
+    source?: "user" | "system";
   }): Promise<void> {
     try {
       await this.opts.sessionRepo.appendTurn(this.opts.sessionId, {
         id: this.opts.turnId,
         sessionId: this.opts.sessionId,
         prompt: input.prompt,
+        ...(input.source ? { source: input.source } : {}),
         ...(input.attachments?.length ? { attachments: input.attachments } : {}),
         status: "running",
         stepCount: 0,

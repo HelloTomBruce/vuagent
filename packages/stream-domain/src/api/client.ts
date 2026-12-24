@@ -19,7 +19,7 @@ let acceptLanguageProvider: (() => string | undefined) | undefined;
 export function setAcceptLanguageProvider(fn: (() => string | undefined) | undefined): void {
   acceptLanguageProvider = fn;
 }
-function acceptLanguageHeader(): Record<string, string> {
+export function acceptLanguageHeader(): Record<string, string> {
   try {
     const lang = acceptLanguageProvider?.();
     return lang ? { "Accept-Language": lang } : {};
@@ -54,12 +54,12 @@ export function setClientCopy(fn: VaCopyFn): void {
   moduleCopy = fn;
 }
 
-function authHeaders(): Record<string, string> {
+export function authHeaders(): Record<string, string> {
   const token = resolveAuthToken();
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
-async function httpGet<T>(url: string, extraHeaders?: Record<string, string>): Promise<T | null> {
+export async function httpGet<T>(url: string, extraHeaders?: Record<string, string>): Promise<T | null> {
   // Accept-Language 默认挂载：本地化面（config schema / /api/tools 描述）随界面语言；
   // 未装配 Provider 时为空对象，零行为变化。extraHeaders 仍可覆盖。
   const res = await fetch(url, { headers: { ...authHeaders(), ...acceptLanguageHeader(), ...extraHeaders } });
@@ -67,7 +67,7 @@ async function httpGet<T>(url: string, extraHeaders?: Record<string, string>): P
   return (await res.json()) as T;
 }
 
-async function httpSend<T>(
+export async function httpSend<T>(
   url: string,
   method: "POST" | "PATCH" | "DELETE",
   body?: unknown

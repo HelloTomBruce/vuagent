@@ -700,6 +700,7 @@ async function runSandboxExec(
     workspace: input.workspace,
     actionHub: deps.actionHub,
     abortSignal: input.runSignal,
+    sessionId: input.sessionId,
     contextHandle: deps.contextHandle,
     toolActivationHandle: deps.toolActivationHandle,
     t: deps.t,

@@ -55,6 +55,12 @@ export interface ToolExecutionContext<T = Record<string, unknown>> {
   actionHub: ActionHub;
   abortSignal: AbortSignal;
   /**
+   * 当前会话 id（envoy 编排工具组归因用，orchestration-p1-design.md §1）：
+   * dispatch_mission 据此挂 lineage.parentSessionId，get_missions 据此过滤台账；
+   * 既有工具不消费（可选字段，零迁移）。
+   */
+  sessionId?: string;
+  /**
    * 当前 agent 轮次的上下文操作句柄（模型自管上下文，TASK-104）：
    * agent-loop 每轮构造并经 ToolStepExecutorDeps 逐调用透传——并发轮次天然按调用隔离；
    * context.* 工具据此操作 in-flight 上下文，其余工具为 undefined（轮外 fail-closed）。
@@ -112,6 +118,8 @@ export interface AgentTurnRequest {
   sessionId: string;
   workspaceId: string;
   prompt: string;
+  /** 轮次来源（envoy 编排 auto-turn 标记，console 渲染样式据此区分） */
+  source?: "user" | "system";
   permission?: "auto" | "review" | "read-only" | "readonly";
   modelProfileId?: string;
   modelOverride?: Partial<ModelProfileEntity>;

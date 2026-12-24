@@ -24,6 +24,16 @@ import { createAdmissionPipeline } from "./core/admission.js";
 import { buildFileTree, readWorkspaceFile, resolveWorkspaceFileDownload } from "./core/workspace-files.js";
 import { readGitLog, readGitStatus, readGitFileDiff } from "./core/git-status.js";
 import { TerminalHub, type TerminalHubLike, TerminalLimitError } from "./core/terminal-hub.js";
+import {
+  MissionSupervisor,
+  MissionSupervisorError,
+  MISSIONS_COLLECTION,
+} from "./core/mission-supervisor.js";
+import {
+  listEnvoyMissions,
+  getEnvoyMissionDetail,
+  getEnvoySessionReplay,
+} from "./core/envoy-observatory.js";
 import type { ModelProfileEntity, SessionEntity } from "./storage/interfaces.js";
 import { isProviderKind, toCheckpointMeta } from "./storage/interfaces.js";
 import type { ModelCapabilities, ProviderEntity, ProviderKind } from "./storage/interfaces.js";
@@ -173,6 +183,7 @@ import { resolveDataPaths } from "./storage/paths.js";
 import { EgressProxy } from "./core/sandbox/egress-proxy.js";
 import { GlobTool, GrepTool } from "./tools/system/search-tools.js";
 import { FinishTaskTool } from "./tools/system/finish-task-tool.js";
+import { createMissionOrchestrationTools } from "./tools/system/mission-tools.js";
 import {
   createContextArchiveTool,
   createContextRecallTool,
@@ -274,6 +285,11 @@ export interface ServerOptions {
    * 不经配置覆盖侵蚀 deny-wins 权限语义，只在显式注入该实现的进程内生效。
    */
   actionHub?: ActionHub;
+  /**
+   * MissionSupervisor 注入位（envoy-orchestration-p1-design.md，测试/宿主自定义）：
+   * 缺省自建——dataDir 取 dbPath 同级目录（与 sandboxDataDir 同口径）。
+   */
+  missionSupervisor?: MissionSupervisor;
   /**
    * console 静态托管（0.7.0 CLI 形态）：传入即挂载「/assets/* 长缓存静态 +
    * SPA fallback 回 index.html」；缺省不托管（仅 /api/*，库形态行为不变）。
@@ -692,6 +708,109 @@ export function createHarnessServer(options: ServerOptions = {}) {
       ? path.dirname(options.dbPath)
       : resolveDataPaths().dataDir.path;
   const windowsAccountProvider = new WindowsAccountSandboxProvider({ dataDir: sandboxDataDir });
+  // Envoy 编排（envoy-orchestration-p1-design.md §2）：特使进程池——数据目录与
+  // sandbox 同口径（dbPath 同级；:memory: 库形态回落默认数据目录）
+  const missionSupervisor =
+    options.missionSupervisor ??
+    new MissionSupervisor({
+      dataDir:
+        options.dbPath && options.dbPath !== ":memory:"
+          ? path.dirname(options.dbPath)
+          : resolveDataPaths().dataDir.path,
+      // 事件驱动 auto-turn（envoy-event-queue-design.md）：特使事件到达 →
+      // session 空闲且队列非空 → 自动启动后续轮次让 agent 处理事件
+      onEvent: (sessionId) => {
+        void maybeAutoTurn(sessionId);
+      },
+    });
+  // 设置中心接线（TASK-160）：envoy 命名空间存储覆盖 → supervisor 上限
+  // （boot 异步应用一次；此后 PATCH /api/config/envoy 即时生效）
+  void configResolver
+    .resolve("envoy")
+    .then((ns) => {
+      const n = Number(ns?.maxConcurrentMissions);
+      if (Number.isFinite(n) && n >= 0) missionSupervisor.setMaxConcurrent(n);
+    })
+    .catch(() => {});
+  // 孤儿回收（TASK-161 缺陷修复）：server 重启后，无主且 pid 已死的 running/paused
+  // mission 标 failed（process_restart）；外部 CLI 特使（pid 存活）保留不动
+  void missionSupervisor.recoverStaleRows().catch(() => {});
+
+  /**
+   * 空闲 auto-turn（envoy-event-queue-design.md）：session 空闲且事件队列非空时
+   * 自动启动后续轮次，让 agent 处理特使事件（answer/收报告）。
+   * 防循环：连续 auto-turn ≤ 3 次（用户主动发消息重置）。
+   * 函数声明提升到 createHarnessServer 闭包顶部——onEvent 回调异步触发时已可用。
+   */
+  const AUTO_TURN_MAX = 3;
+  /** envoy 编排诊断日志开关（与 supervisor 侧同名 env） */
+  const ENVOY_DEBUG = process.env.VUAGENT_ENVOY_DEBUG === "1";
+  async function maybeAutoTurn(sessionId: string): Promise<void> {
+    if (executionHub.isRunning(sessionId)) {
+      if (ENVOY_DEBUG) console.error(`[envoy:auto] SKIP session=${sessionId} (isRunning=true)`);
+      return;
+    }
+    // 有特使在跑（running/paused）：等它们的状态变更再触发，不提前打断
+    if (missionSupervisor.hasRunningMissionsForSession(sessionId)) return;
+    // 先查队列与会话，再烧计数：落定钩子高频触发，空查/无效会话不消耗防循环配额
+    if (!missionSupervisor.hasEvents(sessionId)) return;
+    const sess = await sessionRepo.get(sessionId);
+    if (!sess) {
+      if (ENVOY_DEBUG) console.error(`[envoy:auto] SKIP session=${sessionId} (session not found)`);
+      return;
+    }
+    const count = missionSupervisor.incrementAutoTurn(sessionId);
+    if (count > AUTO_TURN_MAX) {
+      if (ENVOY_DEBUG) console.error(`[envoy:auto] SKIP session=${sessionId} (auto-turn count=${count} > max=${AUTO_TURN_MAX})`);
+      return;
+    }
+    const events = missionSupervisor.drainEvents(sessionId);
+    const lines = events.map((e) => {
+      const kind = String(e.kind ?? "unknown");
+      const mid = String(e.missionId ?? "");
+      const summary = String((e.payload as Record<string, unknown> | undefined)?.summary ?? (e.payload as Record<string, unknown> | undefined)?.tool ?? "");
+      if (kind === "escalation") {
+        return `- 特使 ${mid} 有询问待裁决：${summary}（用 answer_mission 裁决）`;
+      }
+      if (kind === "settled") {
+        // 终态语义区分（budget_exhausted ≠ 已完成——误导父 agent 高估任务完成度）
+        const payload = (e.payload as Record<string, unknown> | undefined) ?? {};
+        const st = String(payload.status ?? "");
+        const label =
+          st === "completed" ? "已完成"
+          : st === "budget_exhausted" ? "预算耗尽（任务未完成，产出可能不完整）"
+          : st === "failed" ? "失败"
+          : st === "cancelled" ? "已取消"
+          : st === "approval_denied" ? "审批被拒终止"
+          : st;
+        // 结论契约：产物路径列全（父 agent 可直接取用，无需挖库）
+        const arts = Array.isArray(payload.artifacts)
+          ? (payload.artifacts as Array<{ path?: string }>).filter((a) => a?.path)
+          : [];
+        const artLine = arts.length > 0 ? `；产物：${arts.map((a) => a.path).join("、")}` : "";
+        return `- 特使 ${mid} ${label}：${summary || "（无摘要）"}${artLine}`;
+      }
+      return `- 特使 ${mid} 状态变更：${kind}`;
+    });
+    const prompt =
+      `[系统：特使事件通知]\n以下特使有状态变更需要处理：\n${lines.join("\n")}\n` +
+      `请处理以上事件（用 answer_mission 答复询问、check_missions 查看详情），完成后正常收尾。`;
+    if (ENVOY_DEBUG) console.error(`[envoy:auto] STARTING auto-turn session=${sessionId} prompt=${prompt.slice(0, 120)}`);
+    try {
+      await executionHub.startOrAttachTurn(
+        { sessionId, workspaceId: sess.workspaceId, prompt, source: "system" },
+        () => {}
+      );
+    } catch (err) {
+      // 事件已 drain——启动失败必须可见（fail-loud），不静默吞掉
+      console.error(`[envoy:auto] auto-turn FAILED session=${sessionId}: ${err instanceof Error ? err.message : err}`);
+      return;
+    }
+    // 实际处理了事件 → 重置计数（下次事件仍可触发 auto-turn）
+    missionSupervisor.resetAutoTurnCounter(sessionId);
+    if (ENVOY_DEBUG) console.error(`[envoy:auto] auto-turn FINISHED session=${sessionId} (counter reset)`);
+  }
+
   // M3 出口代理（sandbox-hardfloor-plan §6）：服务进程内单例；被拒主机走 eventSink
   // 运维日志（可 grep 的 EGRESS_DENIED 码）——诊断同时经 403 响应体喂回模型 stderr
   const egressProxy = new EgressProxy({
@@ -876,6 +995,11 @@ export function createHarnessServer(options: ServerOptions = {}) {
       ? createSqliteActionPersist(driver.database)
       : undefined;
   const actionHub = options.actionHub ?? new ActionHub(actionPersist);
+  // Envoy 编排工具组（envoy-orchestration-p1-design.md §1）：派发/统筹/答复/暂停恢复取消
+  // ——置于 actionHub 构造之后（dispatch await 模式经本 hub 转人工兜底）
+  for (const tool of createMissionOrchestrationTools({ supervisor: missionSupervisor })) {
+    registerBuiltIn(tool);
+  }
   // Phase 3（L3 patch 运行时）：协作组件增量编辑的内存暂存——patch 不唤醒协程、
   // 不落账、不进模型上下文（设计文档 §3/§8），只在终态（submit/cancel/超时/
   // 孤儿落账）以合并值进入摘要与落账信封。超时裁决路径经 ActionHub 终态钩子
@@ -1320,6 +1444,11 @@ export function createHarnessServer(options: ServerOptions = {}) {
       return c.json({ error: validation.error }, 400);
     }
     const entity = await harnessConfigRepo.patchNamespace(ns.id, validation.values);
+    // envoy 命名空间 PATCH 即时生效（TASK-160）：supervisor 并发上限热更新
+    if (ns.id === "envoy") {
+      const n = Number(validation.values.maxConcurrentMissions);
+      if (Number.isFinite(n) && n >= 0) missionSupervisor.setMaxConcurrent(n);
+    }
     // 返回生效值（含 envLock 覆盖与钳制结果），调用方以此为准
     return c.json({
       namespace: ns.id,
@@ -1461,6 +1590,8 @@ export function createHarnessServer(options: ServerOptions = {}) {
     if (rejection) {
       return c.json(rejection.body, rejection.status);
     }
+    // 用户主动发消息 → 重置 auto-turn 计数（新意图优先于事件处理）
+    missionSupervisor.resetAutoTurnCounter(body.sessionId);
 
     // 默认工作区兜底（若前端传入但不存在于库中，则自动初始化持久化）
     let workspaceId = body.workspaceId;
@@ -2152,6 +2283,91 @@ export function createHarnessServer(options: ServerOptions = {}) {
     return c.json([...inMemory, ...orphans]);
   });
 
+  // ===== Envoy missions 观测/操作面（envoy-orchestration-p1-design.md §3）=====
+  // 跨库只读 missions.db + supervisor 操作；错误码映射 404/409/400
+  const envoyDb = () => missionSupervisor.getMissionDb();
+  const envoyErrorStatus = (err: unknown): 400 | 404 | 409 | null => {
+    if (!(err instanceof MissionSupervisorError)) return null;
+    if (err.code === "MISSION_NOT_FOUND") return 404;
+    if (err.code === "INVALID_STATE") return 409;
+    return 400;
+  };
+
+  app.get("/api/envoy/missions", async (c) => {
+    const parentSessionId = c.req.query("parentSessionId");
+    const rows = await listEnvoyMissions(envoyDb());
+    const enriched = rows.map((row) => {
+      const live = missionSupervisor.get(row.id);
+      const status = live?.status ?? (typeof row.status === "string" ? row.status : "running");
+      const pendingAnswer = live ? live.escalations.some((e) => !e.resolved) : false;
+      return { ...row, status, pendingAnswer };
+    });
+    const filtered = parentSessionId
+      ? enriched.filter((r) => r.lineage?.parentSessionId === parentSessionId)
+      : enriched;
+    const counts = {
+      running: filtered.filter((r) => r.status === "running" && !r.pendingAnswer).length,
+      pendingAnswer: filtered.filter((r) => r.pendingAnswer).length,
+      paused: filtered.filter((r) => r.status === "paused").length,
+      terminal: filtered.filter(
+        (r) => !["running", "paused"].includes(String(r.status))
+      ).length,
+    };
+    return c.json({ missions: filtered, counts });
+  });
+
+  app.get("/api/envoy/missions/:id", async (c) => {
+    const detail = await getEnvoyMissionDetail(envoyDb(), c.req.param("id"));
+    if (!detail) return c.json({ error: "Mission not found", code: "MISSION_NOT_FOUND" }, 404);
+    const live = missionSupervisor.get(detail.mission.id);
+    const mission = {
+      ...detail.mission,
+      status: live?.status ?? detail.mission.status,
+      pendingAnswer: live ? live.escalations.some((e) => !e.resolved) : false,
+      // 诊断面：子进程崩溃/秒退时 stderr 尾巴随详情透出（观测面排障）
+      ...(live?.exitError?.trim() ? { stderrTail: live.exitError.slice(-800) } : {}),
+      ...(live ? { escalations: live.escalations } : {}),
+    };
+    return c.json({ mission, turns: detail.turns });
+  });
+
+  // 完整回放：GET /api/sessions/:id 同形状，数据源换 missions.db（envoy 平面库）
+  app.get("/api/envoy/missions/:id/replay", async (c) => {
+    const mission = await envoyDb().get(MISSIONS_COLLECTION, c.req.param("id"));
+    if (!mission) return c.json({ error: "Mission not found", code: "MISSION_NOT_FOUND" }, 404);
+    const sessionId = (mission as { sessionId?: string }).sessionId;
+    if (!sessionId) return c.json({ error: "Mission has no session", code: "NO_SESSION" }, 409);
+    const session = await getEnvoySessionReplay(envoyDb(), sessionId);
+    if (!session) return c.json({ error: "Session not found", code: "SESSION_NOT_FOUND" }, 404);
+    return c.json({ ...session, isRunning: false });
+  });
+
+  for (const op of ["pause", "resume", "cancel"] as const) {
+    app.post(`/api/envoy/missions/:id/${op}`, async (c) => {
+      try {
+        if (op === "pause") missionSupervisor.pause(c.req.param("id"));
+        else if (op === "resume") missionSupervisor.resume(c.req.param("id"));
+        else missionSupervisor.cancel(c.req.param("id"));
+        return c.json({ ok: true });
+      } catch (err) {
+        const status = envoyErrorStatus(err);
+        if (status === null) throw err;
+        return c.json({ error: (err as Error).message, code: (err as MissionSupervisorError).code }, status);
+      }
+    });
+  }
+
+  app.delete("/api/envoy/missions/:id", async (c) => {
+    try {
+      await missionSupervisor.delete(c.req.param("id"));
+      return c.json({ ok: true });
+    } catch (err) {
+      const status = envoyErrorStatus(err);
+      if (status === null) throw err;
+      return c.json({ error: (err as Error).message, code: (err as MissionSupervisorError).code }, status);
+    }
+  });
+
   // TASK-052 成本台账查询出口：滚动窗口累计与按模型聚合（TASK-075 起由前端用量面板消费）
   // 两种窗口形态：windowMs（滚动至此刻）或 since+until（自定义日期区间，毫秒时间戳，[since, until)）
   app.get("/api/finops/summary", async (c) => {
@@ -2465,7 +2681,7 @@ export function createHarnessServer(options: ServerOptions = {}) {
     );
     const enriched = list.map((s) => ({
       ...s,
-      isRunning: executionHub.isRunning(s.id),
+      isRunning: executionHub.isRunning(s.id) || missionSupervisor.hasRunningMissionsForSession(s.id),
     }));
     return c.json(enriched);
   });
@@ -3394,6 +3610,7 @@ export function createHarnessServer(options: ServerOptions = {}) {
     uiRegistry,
     actionHub,
     /** 敏感值存储（TASK-092，§5 宿主注入点）：secret 字段真实值的归属，ref → 明文还原入口 */
+    missionSupervisor,
     secretStore,
     agentLoop,
     /** 执行中心（优雅停机抽干等待 / 指标观测的入口） */
@@ -3407,6 +3624,7 @@ export function createHarnessServer(options: ServerOptions = {}) {
      *  0.9.0 W1：MCP stdio 子进程随停机回收（transport.close kill 进程树），
      *  关停路径 fail-open——单个 server 关闭失败不阻断其余。 */
     close: async () => {
+      missionSupervisor.shutdown(); // 特使子进程随停机回收（envoy-orchestration-p1-design.md §2）
       await agentLoop.flushInFlightPersistence();
       // M3 出口代理：本地监听句柄随停机回收（懒启动，未启用时为空操作）
       await egressProxy.stop().catch(() => {});

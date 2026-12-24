@@ -216,6 +216,10 @@ export function applyStreamEvent(
     case "turn_start":
       // 控制事件：轮次开始（turn 已由调用方创建且 isStreaming=true，此处仅作时序锚点）
       turn.isStreaming = true;
+      // 轮次来源贯通（envoy-event-queue-design.md）：system=auto-turn 通知 → 渲染分型
+      if ("source" in event && event.source) {
+        turn.source = event.source;
+      }
       break;
 
     case "aborted":

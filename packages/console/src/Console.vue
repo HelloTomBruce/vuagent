@@ -30,12 +30,14 @@ import ConfigPanel from "./console/components/settings/ConfigPanel.vue";
 import type { SettingsTab } from "./console/components/settings/types";
 import ConsoleChatView from "./console/components/ConsoleChatView.vue";
 import ConsoleContextTab from "./console/components/ConsoleContextTab.vue";
+import ConsoleEnvoysTab from "./console/components/ConsoleEnvoysTab.vue";
 import ReasoningEffortMenu from "./console/components/ReasoningEffortMenu.vue";
 import {
   listSuspendedActions,
   compactSession,
   patchSession,
   fetchWorkspaceFiles,
+  listEnvoyMissions,
 } from "./console/api/client";
 import {
   buildAttachmentPrefix,
@@ -71,7 +73,7 @@ const { t } = useConsoleCopy();
 const wbT = wbConsoleCopy();
 const isNewChat = ref<boolean>(true);
 /** 主区视图 tab：对话 / 轨迹 / 上下文（三者宽幅并列，对话为默认视图） */
-const mainViewTab = ref<"chat" | "traj" | "ctx">("chat");
+const mainViewTab = ref<"chat" | "traj" | "ctx" | "envoy">("chat");
 // 右侧栏默认收起（用户反馈：切换会话不默认打开）；待审批数在折叠按钮上以徽标提示
 const isRightSidebarCollapsed = ref<boolean>(true);
 const composerText = ref<string>("");
@@ -316,6 +318,69 @@ const usage = useUsage({ getSessionId: () => sessionsApi?.activeSessionId?.value
 
 /** 交互设置（命令菜单按其过滤用量入口；与左右侧栏读取同一 localStorage 偏好） */
 const { settings: interactionSettings } = useInteractionSettings();
+// Envoy 特使页签（envoy-orchestration-p1-design.md §4）：会话派发过特使才出现的
+// 第四页签；角标 = 运行中数（询问中琥珀 ⚠）。轻量轮询只拉列表，5s 一拍。
+const sessionEnvoyMeta = ref<{ hasAny: boolean; running: number; pendingAnswer: number }>({
+  hasAny: false,
+  running: 0,
+  pendingAnswer: 0,
+});
+let envoyPollTimer: ReturnType<typeof setInterval> | undefined;
+async function refreshEnvoyMeta(): Promise<void> {
+  const sid = activeSessionId.value;
+  if (!sid || !interactionSettings.value.showEnvoys) {
+    sessionEnvoyMeta.value = { hasAny: false, running: 0, pendingAnswer: 0 };
+    return;
+  }
+  const res = await listEnvoyMissions(sid);
+  sessionEnvoyMeta.value = res
+    ? {
+        hasAny: res.missions.length > 0,
+        running: res.counts.running,
+        pendingAnswer: res.counts.pendingAnswer,
+      }
+    : { hasAny: false, running: 0, pendingAnswer: 0 };
+}
+watch(
+  () => [activeSessionId.value, interactionSettings.value.showEnvoys] as const,
+  ([sid, enabled]) => {
+    if (envoyPollTimer) {
+      clearInterval(envoyPollTimer);
+      envoyPollTimer = undefined;
+    }
+    if (sid && enabled) {
+      void refreshEnvoyMeta();
+      envoyPollTimer = setInterval(() => void refreshEnvoyMeta(), 5_000);
+    } else {
+      sessionEnvoyMeta.value = { hasAny: false, running: 0, pendingAnswer: 0 };
+    }
+    // 会话切换后特使没了 → 从 envoy 页签回落对话
+    if (mainViewTab.value === "envoy" && !sessionEnvoyMeta.value.hasAny) {
+      mainViewTab.value = "chat";
+    }
+  },
+  { immediate: true }
+);
+onUnmounted(() => {
+  if (envoyPollTimer) clearInterval(envoyPollTimer);
+});
+/** 主区页签选项：特使位条件追加 + 角标后缀（询问 ⚠ 优先于运行计数） */
+const mainTabOptions = computed(() => {
+  const opts: Array<{ value: "chat" | "traj" | "ctx" | "envoy"; label: string }> = [
+    { value: "chat", label: t("console.root.tabChat") },
+    { value: "traj", label: t("console.root.tabTraj") },
+    { value: "ctx", label: t("console.root.tabCtx") },
+  ];
+  if (interactionSettings.value.showEnvoys && sessionEnvoyMeta.value.hasAny) {
+    const suffix = sessionEnvoyMeta.value.pendingAnswer
+      ? ` ⚠${sessionEnvoyMeta.value.pendingAnswer}`
+      : sessionEnvoyMeta.value.running > 0
+        ? ` ·${sessionEnvoyMeta.value.running}`
+        : "";
+    opts.push({ value: "envoy", label: `${t("console.root.tabEnvoys")}${suffix}` });
+  }
+  return opts;
+});
 
 /* ==========================================================================
    全局命令面板与通知堆叠（TASK-076 F3）
@@ -1122,11 +1187,7 @@ function quickFillPrompt(text: string) {
           <h2 class="va-console__main-tabbar-title" :title="activeSessionTitle">{{ activeSessionTitle }}</h2>
           <VaSegmentedControl
             v-model="mainViewTab"
-            :options="[
-              { value: 'chat', label: t('console.root.tabChat') },
-              { value: 'traj', label: t('console.root.tabTraj') },
-              { value: 'ctx', label: t('console.root.tabCtx') },
-            ]"
+            :options="mainTabOptions"
             :aria-label="t('console.root.mainViewAria')"
           />
         </div>
@@ -1173,6 +1234,14 @@ function quickFillPrompt(text: string) {
             :live-limit="contextLimit"
             @compact="onCompactSession"
             @locate-turn="onLocateContextTurn"
+          />
+        </div>
+
+        <!-- 特使视图：台账 + 详情（数据域 ConsoleEnvoysTab 自含；3s 轮询） -->
+        <div v-show="mainViewTab === 'envoy'" class="va-console__envoy-view">
+          <ConsoleEnvoysTab
+            :session-id="activeSessionId ?? ''"
+            :active="mainViewTab === 'envoy'"
           />
         </div>
 

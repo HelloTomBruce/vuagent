@@ -7,15 +7,16 @@
 ## 1. 改 console 界面：HMR（秒级）
 
 ```bash
-pnpm console        # = server(6880) + apps/console dev(6996)，concurrently 并起
+pnpm console        # = server dev(6881) + apps/console dev(6996)，双进程并起（scripts/console-dev.mjs）
 # 浏览器打开 http://localhost:6996/console
 ```
 
 - 只想看组件效果、不跑控制台：`pnpm dev`（playground 6995）——`/` 总览、`/c/<分类>` 分类页、`/hooks`；
   86 个组件与 17 个 hooks 全部有可交互 demo，完整性由 `pnpm showcase:check` 守住（详见 [docs/design/showcase.md](../design/showcase.md)）；
-- `apps/console` 是 Vite dev server，`/api` 代理到 6880；
+- `apps/console` 是 Vite dev server，`/api` 代理目标跟随 `CONSOLE_API_PORT`（默认 **6881**，与 CLI 启动实例的
+  默认端口 6880 错开，两边可同时跑；单独 `pnpm console:web` 不设该 env 时回落 6880，对接 CLI 实例）；
 - 改 `packages/console/src/**`（组件/composable/样式）**热更新即时生效**，不用重建、不用发布；
-- 端口冲突时改 `apps/console/vite.config.ts` 的 `server.port` 与 proxy 目标。
+- 端口冲突时改 `apps/console/vite.config.ts` 的 `server.port`，或用 `CONSOLE_API_PORT=<n> pnpm console` 换 API 端口。
 
 ## 2. 改 CLI 自身（命令、参数、doctor/backup/migrate…）：源码直跑
 

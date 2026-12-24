@@ -8,11 +8,17 @@ import * as domain from "../src/index";
 describe("stream-domain 导出面", () => {
   it("公开 API 清单快照（新增导出走评审）", () => {
     const exported = Object.keys(domain).sort();
+    if (process.env.DUMP_EXPORTS) {
+      // eslint-disable-next-line no-console
+      console.log("EXPORTS_DUMP:" + JSON.stringify(exported));
+    }
     expect(exported).toEqual([
   "abortSession",
+  "acceptLanguageHeader",
   "appendReactiveTurn",
   "applyStreamEvent",
   "applyUiComponentResult",
+  "authHeaders",
   "cardTurnIndex",
   "closeTerminal",
   "compactSession",
@@ -25,6 +31,7 @@ describe("stream-domain 导出面", () => {
   "createSessionApi",
   "createWorkspace",
   "createWorkspaceTerminal",
+  "deleteEnvoyMission",
   "deleteMcpServer",
   "deleteModelProfileById",
   "deleteProviderApi",
@@ -32,6 +39,7 @@ describe("stream-domain 导出面", () => {
   "deleteWorkspaceById",
   "discoverProviderModels",
   "displayBlocksOf",
+  "envoyMissionAction",
   "fetchFinopsBySession",
   "fetchFinopsLimits",
   "fetchFinopsSummary",
@@ -41,10 +49,15 @@ describe("stream-domain 导出面", () => {
   "fetchWorkspaceGitLog",
   "fetchWorkspaceGitStatus",
   "getConfig",
+  "getEnvoyMission",
+  "getEnvoyMissionReplay",
   "getSessionContext",
   "getSessionContextItem",
   "getSessionDetail",
   "getSessionSystemPrompt",
+  "httpGet",
+  "httpSend",
+  "listEnvoyMissions",
   "listMcpServers",
   "listModelProfiles",
   "listProviders",
@@ -90,7 +103,7 @@ describe("stream-domain 导出面", () => {
   "useWorkspaces",
   "verifyModelCapabilities",
   "workspaceFileDownloadUrl",
-  "writeTerminalInput"
-]);
+  "writeTerminalInput",
+  ]);
   });
 });

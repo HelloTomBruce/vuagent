@@ -48,7 +48,7 @@ interface PendingResolver {
   instanceId?: string;
   createdAt: number;
   timeoutMs: number;
-  timer: NodeJS.Timeout;
+  timer?: NodeJS.Timeout;
   resolve: (value: ActionResponse) => void;
   reject: (reason?: unknown) => void;
 }
@@ -128,25 +128,33 @@ export class ActionHub {
     metadata: {
       toolName: string;
       args: Record<string, unknown>;
+      /**
+       * 挂起等待上限（毫秒）。缺省 180s（HITL 人机口径）；
+       * **显式传 0 = 无超时**——无限期等待外部裁决（envoy 编排语义：
+       * 特使询问等待派发方答复，整轮看门狗 budget.timeoutMs 仍是总闸）。
+       */
       timeoutMs?: number;
       sessionId?: string;
       /** 评审 #4：发起挂起的副本实例标识（路由侧由 server 构造时传入，直达 savePending） */
       instanceId?: string;
     }
   ): Promise<ActionResponse> {
-    const timeoutMs = metadata.timeoutMs ?? 180_000; // 默认 3 分钟超时
+    const timeoutMs = metadata.timeoutMs ?? 180_000; // 默认 3 分钟超时；0 = 无超时
 
     return new Promise<ActionResponse>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pendingMap.delete(actionId);
-        this.persistDelete(actionId);
-        this.settle(actionId);
-        resolve({
-          approved: false,
-          reason: "timeout",
-          note: `Action timed out after ${timeoutMs}ms without human decision`,
-        });
-      }, timeoutMs);
+      const timer: ReturnType<typeof setTimeout> | undefined =
+        timeoutMs > 0
+          ? setTimeout(() => {
+              this.pendingMap.delete(actionId);
+              this.persistDelete(actionId);
+              this.settle(actionId);
+              resolve({
+                approved: false,
+                reason: "timeout",
+                note: `Action timed out after ${timeoutMs}ms without human decision`,
+              });
+            }, timeoutMs)
+          : undefined;
 
       this.pendingMap.set(actionId, {
         actionId,

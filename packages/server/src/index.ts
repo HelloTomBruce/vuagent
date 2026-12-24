@@ -17,6 +17,7 @@ export * from "./core/references.js";
 export * from "./core/workspace-instructions.js";
 export * from "./core/config-schema.js";
 export * from "./core/config-resolver.js";
+export * from "./core/mission-supervisor.js";
 export * from "./core/agent-loop.js";
 export * from "./core/recovery.js";
 export * from "./core/event-sink.js";

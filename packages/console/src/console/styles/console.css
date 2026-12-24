@@ -1273,6 +1273,13 @@
   overflow: hidden;
   padding: 12px 24px 16px;
 }
+.va-console__envoy-view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+  padding: 12px 24px 16px;
+}
 .va-console__ctx-view .va-ctxv {
   flex: 1;
   min-width: 0;

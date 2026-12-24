@@ -89,3 +89,24 @@ describe("ActionHub (HITL Interruption & Resume)", () => {
     expect(result.formData).toBeUndefined();
   });
 });
+
+describe("waitForAction 无超时形态（envoy 编排语义，2026-12-24）", () => {
+  it("timeoutMs=0 → 不设超时定时器，无限期等待直到 resolve", async () => {
+    const hub = new ActionHub();
+    const promise = hub.waitForAction("act-0", {
+      toolName: "bash_run",
+      args: { command: "x" },
+      timeoutMs: 0,
+    });
+    // 300ms 内不得自动 deny（旧默认 180s 的即时性此处用短窗证伪）
+    let settled = false;
+    void promise.then(() => (settled = true));
+    await new Promise((r) => setTimeout(r, 300));
+    expect(settled).toBe(false);
+    expect(hub.hasPending("act-0")).toBe(true);
+
+    hub.resolveAction("act-0", { approved: true, reason: "manual", note: "dispatcher" });
+    const response = await promise;
+    expect(response.approved).toBe(true);
+  });
+});

@@ -341,6 +341,19 @@ function printBanner(args: CliArgs, paths: DataPaths, consoleSource: string, t: 
 /* ------------------------------------------------------------------ 入口 */
 
 async function main(): Promise<void> {
+  // envoy 子命令前置拦截：自含参数面（--spec/--data-dir），exit code 即 mission
+  // 语义（0/1/2/3/4/130），与顶层 CLI 退出码作用域隔离（envoy-design.md §4.1）。
+  // 扫描首个位置参数（跳过 flag 与其值）——容错 --console-dir 等被前置注入的形态
+  //（cli-dev.mjs 历史行为）， envoy 本体参数面在 commands/envoy.ts 自行解析。
+  const argv = process.argv.slice(2);
+  const firstPositional = argv.find(
+    (a, i) => !a.startsWith("-") && !(i > 0 && argv[i - 1].startsWith("--") && !argv[i - 1].includes("="))
+  );
+  if (firstPositional === "envoy") {
+    const { runEnvoyCommand } = await import("./commands/envoy.js");
+    const envoyArgv = argv.slice(argv.indexOf("envoy") + 1);
+    process.exit(await runEnvoyCommand(envoyArgv));
+  }
   let args: CliArgs;
   try {
     args = parseArgs(process.argv.slice(2));

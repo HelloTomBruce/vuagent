@@ -47,6 +47,7 @@
   "dependencies": {
     "@hono/node-server": "^1.13.8",
     "@vuagent/console": "workspace:*",
+    "@vuagent/envoy": "workspace:*",
     "@vuagent/server": "workspace:*"
   },
   "devDependencies": {

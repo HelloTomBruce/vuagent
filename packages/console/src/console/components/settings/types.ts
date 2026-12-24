@@ -65,6 +65,11 @@ export const INTERACTION_SETTING_ITEMS: InteractionSettingItem[] = [
     description: "console.settings.interaction.showApprovals.description",
   },
   {
+    key: "showEnvoys",
+    title: "console.settings.interaction.showEnvoys.title",
+    description: "console.settings.interaction.showEnvoys.description",
+  },
+  {
     key: "showFileTree",
     title: "console.settings.interaction.showFileTree.title",
     description: "console.settings.interaction.showFileTree.description",

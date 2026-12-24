@@ -13,6 +13,7 @@
   "dependencies": {
     "@sinclair/typebox": "^0.34.48",
     "@vuagent/server": "workspace:*",
+    "@vuagent/envoy": "workspace:*",
     "yaml": "^2.6.0"
   },
   "devDependencies": {
