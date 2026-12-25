@@ -36,7 +36,10 @@ export interface SessionItem {
   permission?: string;
   /** 已置顶（列表排序由前端负责：置顶会话浮到分组最前） */
   pinned?: boolean;
+  /** 主轮次在途（executionHub 真值；断裂4/TASK-167 与特使存活分维度） */
   isRunning?: boolean;
+  /** 特使子进程存活/挂起（supervisor 真值；与 isRunning 并列不合并） */
+  envoyAlive?: boolean;
   turns?: TurnView[];
 }
 
@@ -124,8 +127,6 @@ export interface TurnView {
   checkpointId?: string;
   /** TASK-054：中止控制事件（aborted）到达时记录成因，视图渲染中止徽标而非假正文 */
   abortedReason?: string;
-  /** 轮次来源（envoy 编排 auto-turn 事件通知 → system；console 渲染为通知横幅而非用户气泡） */
-  source?: "user" | "system";
   /** TASK-054：最近一次事件的广播序号（seq 寻址，增量重连去重备用） */
   lastSeq?: number;
   /** 三泳道轨迹事件（对齐 dsh：运行中实时追加，历史由 turn.telemetry.events 恢复） */

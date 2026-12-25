@@ -105,6 +105,8 @@ export function useSessions(options: SessionsOptions, copy: VaCopyFn = identityC
    */
   async function selectSession(session: SessionItem) {
     const requestSeq = ++selectRequestSeq;
+    // 0. 切走即断开旧会话持久订阅（目标清除，重连调度失效）
+    chat.detachPersistentStream();
     // 1. 切换前暂存当前离开会话的视图消息，防止会话切换状态丢失
     if (activeSessionId.value && chat.chatTurns.value.length > 0) {
       chat.cacheTurns(activeSessionId.value, [...chat.chatTurns.value]);
@@ -177,17 +179,23 @@ export function useSessions(options: SessionsOptions, copy: VaCopyFn = identityC
               }
 
               if (turn.prompt) {
-                unpacked.push({
-                  id: `turn-user-${turn.id}`,
-                  role: "user",
-                  content: turn.prompt,
-                  ...(turn.source ? { source: turn.source } : {}),
-                  // 附件元数据（TASK-050）：历史恢复无 dataUrl，渲染占位形态
-                  ...(Array.isArray(turn.attachments) && turn.attachments.length
-                    ? { attachments: turn.attachments as TurnView["attachments"] }
-                    : {}),
-                  timestamp: turn.createdAt || Date.now(),
-                });
+                // auto-turn 轮（2026-12-25 拍板：特使事件通知只进模型上下文）不在消息区出
+                // 用户气泡——聊天区只出 assistant 正文；auto-turn prompt 恒以 [系统： 头
+                // （missionNotificationPrompt），prompt 原文保留在 TurnEntity（模型历史不受影响）
+                const isAutoTurnRow =
+                  typeof turn.prompt === "string" && turn.prompt.startsWith("[系统：");
+                if (!isAutoTurnRow) {
+                  unpacked.push({
+                    id: `turn-user-${turn.id}`,
+                    role: "user",
+                    content: turn.prompt,
+                    // 附件元数据（TASK-050）：历史恢复无 dataUrl，渲染占位形态
+                    ...(Array.isArray(turn.attachments) && turn.attachments.length
+                      ? { attachments: turn.attachments as TurnView["attachments"] }
+                      : {}),
+                    timestamp: turn.createdAt || Date.now(),
+                  });
+                }
               }
 
               let asstContent = turn.content;
@@ -301,36 +309,27 @@ export function useSessions(options: SessionsOptions, copy: VaCopyFn = identityC
         if (detail.isRunning) {
           chat.sessionRunningMap.set(session.id, true);
 
-          const activePrompt = detail.activeRun?.prompt || t("console.sessions.activeRunPromptFallback");
-          unpacked.push({
-            id: `turn-user-live-${Date.now()}`,
-            role: "user",
-            content: activePrompt,
-            timestamp: detail.activeRun?.startedAt || Date.now(),
-          });
+          // auto-turn live 窗口（2026-12-25 拍板：通知不做渲染面）不出占位用户气泡——
+          // auto-turn prompt 恒以 [系统： 头（missionNotificationPrompt），据此判定；
+          // assistant 轮由持久订阅 replay 重建
+          const isAutoTurnLive =
+            typeof detail.activeRun?.prompt === "string" &&
+            detail.activeRun.prompt.startsWith("[系统：");
+          if (!isAutoTurnLive) {
+            const activePrompt = detail.activeRun?.prompt || t("console.sessions.activeRunPromptFallback");
+            unpacked.push({
+              id: `turn-user-live-${Date.now()}`,
+              role: "user",
+              content: activePrompt,
+              timestamp: detail.activeRun?.startedAt || Date.now(),
+            });
+          }
 
-          const liveAsstTurn: TurnView = {
-            id: `turn-asst-live-${Date.now()}`,
-            role: "assistant",
-            content: "",
-            thought: "",
-            thoughtExpanded: true,
-            thoughtDuration: 0,
-            isStreaming: true,
-            cards: [],
-            blocks: [],
-            timestamp: Date.now(),
-          };
-          unpacked.push(liveAsstTurn);
-
+          // 运行中的 assistant turn 由持久订阅的 replay 重建（历史装载跳过 running 行，
+          // 避免与重放内容重复）——此处不再手工创建占位 turn
           chat.chatTurns.value = unpacked;
           chat.cacheTurns(session.id, chat.chatTurns.value);
 
-          // 连入该会话的后台广播流，自动重放 + 实时追加
-          // （同 sendPrompt：取 reactive 代理对象，保证事件写入触发视图更新）
-          const reactiveTurn =
-            chat.chatTurns.value[chat.chatTurns.value.length - 1];
-          void chat.connectToSessionStream(session.id, reactiveTurn, false);
         } else {
           // 无需显式归 false：运行中会话被 LRU 淘汰豁免（cacheTurns 跳过 running），
           // 走到这里 map 必然非 true，派生 isRunning 天然为 false
@@ -348,6 +347,11 @@ export function useSessions(options: SessionsOptions, copy: VaCopyFn = identityC
           chat.chatTurns.value = unpacked;
           chat.cacheTurns(session.id, chat.chatTurns.value);
         }
+
+        // 挂持久订阅（幂等，**无条件**——空闲会话也必须监听）：server 发起源的
+        // 轮次（envoy auto-turn 等）只在会话打开期间经由本订阅到达消息区。
+        // 运行中挂载：重放运行中事件 + 实时追加；空闲挂载：纯监听（idle 心跳循环）。
+        chat.ensurePersistentStream(session.id);
       }
     } catch (e) {
       // 过期守卫同样覆盖拒绝路径：等待期间已切会话时，旧会话的失败不骚扰当前视图

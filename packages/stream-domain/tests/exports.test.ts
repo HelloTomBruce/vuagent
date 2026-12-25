@@ -83,6 +83,7 @@ describe("stream-domain 导出面", () => {
   "setClientCopy",
   "shouldCollapseProcessOnFinish",
   "shouldCollapseThoughtOnFinish",
+  "streamEnvoyMission",
   "submitAction",
   "submitActionEnvelope",
   "terminalOutputUrl",

@@ -60,6 +60,50 @@ export interface EnvoyMissionDetail {
   turns: EnvoyTurnSummary[];
 }
 
+/** 特使事件流（NDJSON）：回放缓冲 + 实时订阅 */
+export interface EnvoyStreamEvent {
+  type: string;
+  [key: string]: unknown;
+}
+
+export function streamEnvoyMission(
+  missionId: string,
+  onEvent: (event: EnvoyStreamEvent) => void,
+  onDone?: () => void
+): () => void {
+  const ctrl = new AbortController();
+  void (async () => {
+    const res = await fetch(`/api/envoy/missions/${encodeURIComponent(missionId)}/stream`, {
+      signal: ctrl.signal,
+    });
+    if (!res.ok || !res.body) return;
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() ?? "";
+        for (const line of lines) {
+          if (!line.startsWith("data: ")) continue;
+          const payload = line.slice(6);
+          if (payload === "[DONE]") {
+            onDone?.();
+            return;
+          }
+          try {
+            onEvent(JSON.parse(payload) as EnvoyStreamEvent);
+          } catch { /* 忽略非法行 */ }
+        }
+      }
+    } catch { /* 连接中断 */ }
+  })();
+  return () => ctrl.abort();
+}
+
 /** 完整回放：与 GET /api/sessions/:id 同形状的会话装配 */
 export interface EnvoySessionReplay {
   id: string;

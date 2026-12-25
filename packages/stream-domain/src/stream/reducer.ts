@@ -216,12 +216,14 @@ export function applyStreamEvent(
     case "turn_start":
       // 控制事件：轮次开始（turn 已由调用方创建且 isStreaming=true，此处仅作时序锚点）
       turn.isStreaming = true;
-      // 轮次来源贯通（envoy-event-queue-design.md）：system=auto-turn 通知 → 渲染分型
-      if ("source" in event && event.source) {
-        turn.source = event.source;
-      }
       break;
 
+    case "turn_end":
+      // 控制事件：流车道收束（2026-12-25 补——此前 turn_end 静默忽略，
+      // isStreaming 只能靠泵 [DONE] 兜底翻转，订阅路径不完备）
+      turn.isStreaming = false;
+      turn.statusNotice = undefined;
+      break;
     case "aborted":
       // 控制事件：中止徽标呈现（取代旧版假 text_delta 斜体正文注入）
       turn.abortedReason = event.reason;
@@ -243,6 +245,7 @@ export function applyStreamEvent(
 
     case "error":
       turn.statusNotice = undefined;
+      turn.isStreaming = false; // 错误终态：流式指示器收尾（2026-12-25 修复挂显）
       {
         const msg = t("console.reducer.errorNotice", {
           message: event.message || t("console.reducer.errorNoticeFallback"),

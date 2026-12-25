@@ -8,13 +8,14 @@ vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
 });
 vi.stubGlobal("cancelAnimationFrame", () => {});
 
-const { openChatStream } = vi.hoisted(() => ({
+const { openChatStream, openSessionStream } = vi.hoisted(() => ({
   openChatStream: vi.fn(),
+  openSessionStream: vi.fn(),
 }));
 
 vi.mock("../src/api/client", () => ({
   openChatStream,
-  openSessionStream: vi.fn(),
+  openSessionStream,
   abortSession: vi.fn(async () => {}),
 }));
 
@@ -51,7 +52,9 @@ describe("useChatStream text_delta rAF 合帧（TASK-114）", () => {
   });
 
   it("同帧多次 delta 只调度一次帧（3 delta → 1 帧回调）；收尾 flush 后全文完整", async () => {
-    openChatStream.mockResolvedValue(
+    // 统一订阅架构：POST 200 空体（discard 泵），事件经持久订阅到达
+    openChatStream.mockResolvedValue(sseResponse([]));
+    openSessionStream.mockImplementation(() =>
       sseResponse([
         'data: {"type":"text_delta","delta":"a"}\n\n',
         'data: {"type":"text_delta","delta":"b"}\n\n',
@@ -71,7 +74,8 @@ describe("useChatStream text_delta rAF 合帧（TASK-114）", () => {
   });
 
   it("sendPrompt 入列恰好一次：1 user + 1 assistant，assistant 不双份（R8 回归）", async () => {
-    openChatStream.mockResolvedValue(
+    openChatStream.mockResolvedValue(sseResponse([]));
+    openSessionStream.mockImplementation(() =>
       sseResponse(['data: {"type":"text_delta","delta":"x"}\n\ndata: [DONE]\n\n'])
     );
     const chat = setup();
@@ -88,7 +92,8 @@ describe("useChatStream text_delta rAF 合帧（TASK-114）", () => {
   });
 
   it("钉底跟随：流式增量（text_delta/thought_delta）期间 scrollToBottom 被调用（R9 回归）", async () => {
-    openChatStream.mockResolvedValue(
+    openChatStream.mockResolvedValue(sseResponse([]));
+    openSessionStream.mockImplementation(() =>
       sseResponse([
         'data: {"type":"thought_delta","delta":"思考中"}\n\n',
         'data: {"type":"text_delta","delta":"a"}\n\n',
@@ -108,8 +113,10 @@ describe("useChatStream text_delta rAF 合帧（TASK-114）", () => {
     // 发送时还有一次 force 回底
     expect(scrollToBottom).toHaveBeenCalledWith({ force: true });
     // usage/traj 不影响消息流高度：不应触发回底
-    openChatStream.mockResolvedValue(
+    openSessionStream.mockImplementation(() =>
       sseResponse([
+        // 真实事件序：turn_start 先行（持久订阅路径，绑定乐观 turn 并回底一次）
+        'data: {"type":"turn_start","turnId":"t-u2","seq":1,"startedAt":1}\n\n',
         'data: {"type":"usage","totalTokens":1}\n\n',
         'data: {"type":"traj","event":{"kind":"llm_call"}}\n\ndata: [DONE]\n\n',
       ])
@@ -124,7 +131,8 @@ describe("useChatStream text_delta rAF 合帧（TASK-114）", () => {
   });
 
   it("text/thought 交错：非文本事件前 flush 已收文本（保序）", async () => {
-    openChatStream.mockResolvedValue(
+    openChatStream.mockResolvedValue(sseResponse([]));
+    openSessionStream.mockImplementation(() =>
       sseResponse([
         'data: {"type":"text_delta","delta":"a"}\n\n',
         'data: {"type":"thought_delta","delta":"thinking"}\n\n',
@@ -141,19 +149,61 @@ describe("useChatStream text_delta rAF 合帧（TASK-114）", () => {
     expect(assistantTurn.thought).toBe("thinking");
   });
 
+  it("server 起源轮（envoy auto-turn）：不经 sendPrompt，assistant 轮由持久订阅 turn_start 重建", async () => {
+    // 纯 auto-turn 场景：无本地 user 轮，事件全走持久订阅
+    openChatStream.mockResolvedValue(sseResponse([]));
+    openSessionStream.mockImplementation(() =>
+      sseResponse([
+        'data: {"type":"turn_start","turnId":"t-auto","seq":2,"startedAt":1}\n\n',
+        'data: {"type":"text_delta","delta":"收到，已确认产物"}\n\ndata: [DONE]\n\n',
+      ])
+    );
+    const chat = setup();
+    chat.ensurePersistentStream("sess-1");
+    await new Promise((r) => setTimeout(r, 10));
+
+    const turns = chat.chatTurns.value;
+    expect(turns.map((t) => t.role)).toEqual(["assistant"]);
+    const assistantTurn = turns[0] as TurnView;
+    expect(assistantTurn.content).toBe("收到，已确认产物");
+    chat.detachPersistentStream();
+  });
+
+  it("缺陷回归（2026-12-25 特使后消息重复 9 条）：同 turnId 全量重放不重复建轮、内容不双份", async () => {
+    // 模拟心跳重连拿到全量重放（服务端换代兜底路径）：第一次挂载建轮，
+    // 第二次挂载重放相同 turnId 的 turn_start → 必须复用已存在的轮，不重复 append
+    openChatStream.mockResolvedValue(sseResponse([]));
+    openSessionStream.mockImplementation(() =>
+      sseResponse([
+        'data: {"type":"turn_start","turnId":"t-dup","seq":2,"startedAt":1}\n\n',
+        'data: {"type":"text_delta","delta":"你好"}\n\ndata: [DONE]\n\n',
+      ])
+    );
+    const chat = setup();
+    chat.ensurePersistentStream("sess-dup-replay");
+    await new Promise((r) => setTimeout(r, 10));
+    chat.detachPersistentStream();
+    chat.ensurePersistentStream("sess-dup-replay"); // 第二次全量重放
+    await new Promise((r) => setTimeout(r, 10));
+
+    const assistants = chat.chatTurns.value.filter((t) => t.role === "assistant");
+    expect(assistants).toHaveLength(1);
+    expect(assistants[0]!.content).toBe("你好");
+    chat.detachPersistentStream();
+  });
+
   it("多会话并行流式：按 turn 分键互不串字", async () => {
-    openChatStream
-      .mockResolvedValueOnce(
-        sseResponse([
-          'data: {"type":"text_delta","delta":"A1"}\n\n',
-          'data: {"type":"text_delta","delta":"A2"}\n\ndata: [DONE]\n\n',
-        ])
+    openChatStream.mockResolvedValue(sseResponse([]));
+    openSessionStream.mockImplementation((sid: string) =>
+      sseResponse(
+        sid === "sess-a"
+          ? [
+              'data: {"type":"text_delta","delta":"A1"}\n\n',
+              'data: {"type":"text_delta","delta":"A2"}\n\ndata: [DONE]\n\n',
+            ]
+          : ['data: {"type":"text_delta","delta":"B1"}\n\ndata: [DONE]\n\n']
       )
-      .mockResolvedValueOnce(
-        sseResponse([
-          'data: {"type":"text_delta","delta":"B1"}\n\ndata: [DONE]\n\n',
-        ])
-      );
+    );
     const chat = setup();
     chat.sendPrompt("p1", { sessionId: "sess-a", workspaceId: "w", permission: "auto" });
     chat.sendPrompt("p2", { sessionId: "sess-b", workspaceId: "w", permission: "auto" });

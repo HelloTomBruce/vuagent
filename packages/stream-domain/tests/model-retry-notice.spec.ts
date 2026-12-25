@@ -29,17 +29,8 @@ describe("useChatStream · 模型重试瞬态提示", () => {
       refreshSessions: async () => {},
       scrollToBottom: () => {},
     });
-    const turn = {
-      id: "t1",
-      role: "assistant" as const,
-      content: "",
-      isStreaming: true,
-      cards: [],
-      timestamp: 1,
-    };
-    chat.chatTurns.value.push(turn);
-    const reactiveTurn = chat.chatTurns.value[0];
-    void chat.connectToSessionStream("s1", reactiveTurn, false);
+    // 统一订阅架构：事件经持久订阅自建 assistant turn（无乐观 turn 绑定）
+    void chat.ensurePersistentStream("s1");
 
     const enc = new TextEncoder();
     controller.enqueue(
@@ -48,14 +39,17 @@ describe("useChatStream · 模型重试瞬态提示", () => {
       )
     );
     await vi.waitFor(() => {
-      expect(reactiveTurn.statusNotice).toContain("1.4s 后重试");
+      const asst = chat.chatTurns.value.find((t) => t.role === "assistant");
+      expect(asst?.statusNotice).toContain("1.4s 后重试");
     });
-    expect(reactiveTurn.content).toBe("");
+    const asstTurn = chat.chatTurns.value.find((t) => t.role === "assistant");
+    expect(asstTurn?.content).toBe("");
 
     controller.enqueue(enc.encode('data: {"type":"text_delta","delta":"恢复输出"}\n\n'));
     controller.close();
     await new Promise((r) => setTimeout(r, 30));
-    expect(reactiveTurn.statusNotice).toBeUndefined();
-    expect(reactiveTurn.content).toBe("恢复输出");
+    const asstTurn2 = chat.chatTurns.value.find((t) => t.role === "assistant");
+    expect(asstTurn2?.statusNotice).toBeUndefined();
+    expect(asstTurn2?.content).toBe("恢复输出");
   });
 });

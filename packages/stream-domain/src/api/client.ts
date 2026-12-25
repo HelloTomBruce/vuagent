@@ -934,8 +934,13 @@ export async function openChatStream(body: ChatRequestBody, t: VaCopyFn = module
   return res;
 }
 
-export async function openSessionStream(sessionId: string, t: VaCopyFn = moduleCopy): Promise<Response> {
-  const res = await fetch(`/api/sessions/${sessionId}/stream`, { headers: authHeaders() });
+export async function openSessionStream(
+  sessionId: string,
+  t: VaCopyFn = moduleCopy,
+  fromSeq?: number
+): Promise<Response> {
+  const q = typeof fromSeq === "number" && fromSeq >= 0 ? `?fromSeq=${fromSeq}` : "";
+  const res = await fetch(`/api/sessions/${sessionId}/stream${q}`, { headers: authHeaders() });
   if (!res.ok) {
     throw new Error(t("console.api.serverError", { status: res.status, statusText: res.statusText }));
   }

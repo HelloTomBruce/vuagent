@@ -195,7 +195,8 @@ describe("useSessions · 刷新与中断状态恢复", () => {
     );
 
     await sessions.selectSession(sessItem("s1"));
-    expect(mocks.openSessionStream).toHaveBeenCalledWith("s1", expect.any(Function));
+    // 统一订阅架构：resume 挂持久订阅（fromSeq=undefined 首挂），事件自建 assistant turn
+    expect(mocks.openSessionStream).toHaveBeenCalledWith("s1", expect.any(Function), undefined);
     await vi.waitFor(() => {
       const asst = chat.chatTurns.value.find((t) => t.role === "assistant")!;
       expect(asst.content).toContain("续传");

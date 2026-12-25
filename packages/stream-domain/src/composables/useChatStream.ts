@@ -13,7 +13,7 @@
  *   由宿主装配时调用（console 桥文件承担）；
  * - createDeltaBuffer/DeltaBuffer 消费本包 stream/delta-buffer（单轨反转）。
  */
-import { computed, ref } from "vue";
+import { computed, getCurrentScope, onScopeDispose, ref } from "vue";
 import { identityCopy, type VaCopyFn } from "../locale.js";
 import { createDeltaBuffer } from "../stream/delta-buffer.js";
 import type { DeltaBuffer } from "../stream/delta-buffer.js";
@@ -167,56 +167,202 @@ export function useChatStream(options: ChatStreamOptions, copy: VaCopyFn = ident
   }
 
   /**
-   * 接入/建立会话 SSE 流（支持全新发起与断线/切换会话重连）
-   * 与原实现行为对应：后台执行不随连接断开而中断
+   * ══ 持久订阅（2026-12-25 统一订阅架构）══
+   * 聊天 = 会话的实时视图：会话打开即挂 GET 流，与「谁发起轮次」解耦——
+   * 用户消息（POST 仅作发起）、auto-turn、未来任何 server 发起源，事件统一经
+   * 本订阅到达（seq 去重 + Last-Event-ID 断线续传，TASK-100/101 基础设施复用）。
+   * POST 响应体改为后台 discard 泵（防反压阻塞服务端写入，不渲染）。
    */
-  async function connectToSessionStream(
-    targetSessionId: string,
-    targetTurn: TurnView,
-    isPostChat: boolean,
-    postBody?: ChatRequestBody
-  ) {
-    const abortCtrl = new AbortController();
-    registry.markRunning(targetSessionId, abortCtrl);
 
-    const startTime = Date.now();
-    resetTurnDeltaBuffer(targetTurn); // 新连接新缓冲（同 turn 对象可能被重连复用）
+  /** 每会话一条持久订阅（并行多会话流式：按 session 分键互不干扰） */
+  interface PersistentSub {
+    abort: AbortController;
+    open: boolean;
+    failures: number;
+    /** 会话级广播序号水位（重连 fromSeq 续传——只补未见的，不重放已渲染） */
+    lastSeq?: number;
+    liveTurn: TurnView | undefined;
+    /** 发起方乐观 assistant turn——首个事件到达时绑定（sendPrompt 路径） */
+    pendingBind: TurnView | undefined;
+  }
+  const persistentSubs = new Map<string, PersistentSub>();
 
+  /** 目标 turn 绑定：首个事件绑定发起方乐观 turn（无则新建流式 turn，replay 重建） */
+  function resolvePersistentTurn(sessionId: string, event: HarnessStreamEvent): TurnView {
+    const sub = persistentSubs.get(sessionId);
+    if (!sub) {
+      // detach 竞态尾事件：写入孤立 turn（不进任何视图，无害丢弃）
+      return {
+        id: `turn-orphan-${Date.now()}`,
+        role: "assistant",
+        content: "",
+        isStreaming: false,
+        cards: [],
+        blocks: [],
+        trajEvents: [],
+        timestamp: Date.now(),
+      };
+    }
+    if (sub.pendingBind) {
+      const t = sub.pendingBind;
+      sub.pendingBind = undefined;
+      sub.liveTurn = t;
+      return t;
+    }
+    if (sub.liveTurn) return sub.liveTurn;
+    // 2026-12-25 缺陷防御：全量重放/水合竞态下同 turnId 的轮可能已在列
+    // （历史水合行、或上一轮心跳的全量重放）——复用并重置重建，绝不重复 append
+    // （服务端 seq 已改会话级单调，这里是第二道保险：消息区一条都不多）
+    if (event.type === "turn_start") {
+      const existingId = `turn-asst-${event.turnId}`;
+      const existing = chatTurns.value.find((t) => t.id === existingId);
+      if (existing) {
+        // existing 取自响应式数组，本身就是代理——直接复用，绝不能 appendReactiveTurn（会二次入列）
+        existing.content = "";
+        existing.thought = "";
+        existing.cards = [];
+        existing.blocks = [];
+        existing.trajEvents = [];
+        existing.isStreaming = true;
+        resetTurnDeltaBuffer(existing); // 重放重建前清增量缓冲
+        sub.liveTurn = existing;
+        return existing;
+      }
+    }
+    const t: TurnView = {
+      id:
+        event.type === "turn_start"
+          ? `turn-asst-${event.turnId}`
+          : `turn-asst-${Date.now()}`,
+      role: "assistant",
+      content: "",
+      thought: "",
+      isStreaming: true,
+      cards: [],
+      blocks: [],
+      trajEvents: [],
+      timestamp: Date.now(),
+    };
+    const reactive = appendReactiveTurn(chatTurns, t);
+    resetTurnDeltaBuffer(reactive); // 新连接新缓冲
+    sub.liveTurn = reactive;
+    return reactive;
+  }
+
+  /** detach 全部订阅（切会话/卸载；desired 清除——重开调度随之失效） */
+  function detachPersistentStream(): void {
+    for (const sub of persistentSubs.values()) {
+      sub.pendingBind = undefined;
+      sub.liveTurn = undefined;
+      sub.open = false;
+      sub.abort.abort();
+    }
+    persistentSubs.clear();
+  }
+
+  // 宿主卸载兜底（2026-12-25）：detach 目前只有切会话路径调用——组件卸载而不切会话时，
+  // 5s idle 重开循环会随闭包永久空转（每 5s 一次 GET）。stream-domain 是库，
+  // 不能假定宿主记得在 onUnmounted 里调 detach，这里挂 effect 作用域兜底。
+  if (getCurrentScope()) {
+    onScopeDispose(() => detachPersistentStream());
+  }
+
+  /**
+   * 幂等挂载：同会话已挂直接返回；连接关闭后按策略延时重开
+   * （idle 5s / 错误 1.2s×3 后回落 5s）——单定时器无紧循环。
+   */
+  function ensurePersistentStream(sessionId: string): void {
+    const existing = persistentSubs.get(sessionId);
+    if (existing && existing.open) return;
+    const sub: PersistentSub = existing ?? {
+      abort: new AbortController(),
+      open: false,
+      failures: 0,
+      liveTurn: undefined,
+      pendingBind: undefined,
+    };
+    sub.abort = new AbortController();
+    sub.open = true;
+    sub.failures = 0;
+    persistentSubs.set(sessionId, sub);
+    void pumpPersistent(sessionId, sub);
+  }
+
+  /** 延时重开（sub 引用校验 + !open 防重入；单定时器无紧循环） */
+  function reopenPersistent(sessionId: string, sub: PersistentSub, delayMs: number): void {
+    if (persistentSubs.get(sessionId) !== sub) return;
+    setTimeout(() => {
+      const cur = persistentSubs.get(sessionId);
+      if (cur === sub && !cur.open) ensurePersistentStream(sessionId);
+    }, delayMs);
+  }
+
+  async function pumpPersistent(sessionId: string, sub: PersistentSub): Promise<void> {
     try {
       const { aborted } = await consumeSSEStream<HarnessStreamEvent>({
-        open: () =>
-          isPostChat
-            ? openChatStream(postBody as ChatRequestBody, t)
-            : openSessionStream(targetSessionId, t),
-        signal: abortCtrl.signal,
-        onEvent: (event) => handleStreamEvent(event, targetTurn, targetSessionId),
+        open: () => openSessionStream(sessionId, t, sub.lastSeq),
+        signal: sub.abort.signal,
+        onEvent: (event) => {
+          // 会话级 seq 水位（重连续传游标——usage/traj 提前 return 也记录）
+          if (typeof event.seq === "number" && event.seq > (sub.lastSeq ?? 0)) {
+            sub.lastSeq = event.seq;
+          }
+          // 首事件登记运行态（stop 按钮可用；sendPrompt 已同步预登记时不换 ctrl）
+          if (!registry.sessionRunningMap.get(sessionId)) {
+            registry.markRunning(sessionId, sub.abort);
+          }
+          const turn = resolvePersistentTurn(sessionId, event);
+          handleStreamEvent(event, turn, sessionId);
+        },
         onDone: () => {
-          flushTurnDelta(targetTurn); // TASK-114：收尾前提交缓冲，全文完整
-          targetTurn.isStreaming = false;
+          if (sub.liveTurn) {
+            flushTurnDelta(sub.liveTurn);
+            sub.liveTurn.isStreaming = false; // [DONE] 收尾（旧实现口径——reducer 无流车道 turn_end case）
+          }
+          sub.liveTurn = undefined;
+          registry.markStopped(sessionId); // [DONE] = run settled
+          sub.open = false;
+          reopenPersistent(sessionId, sub, 5_000); // idle 重开：心跳 GET 保底触发下一个 auto-turn
         },
       });
       if (aborted) {
-        flushTurnDelta(targetTurn);
-        // R1 修复：中止徽标呈现（aborted 事件已发时幂等），不再注入斜体假正文
-        targetTurn.abortedReason ??= "user";
+        // 本地中止需区分两类来源（2026-12-25 缺陷修复：stop 杀死持久订阅后
+        // open 卡 true、ensurePersistentStream 永远早退，会话从此失聪）：
+        // - detach（切会话/卸载）：map 已清，此 sub 不再是当前订阅 → 不重连；
+        // - stop 兜底 abort（useTurnAbort 对 server 起源轮 abort 的是本订阅的
+        //   ctrl）：订阅仍是当前会话的渲染主通道 → 重置 open + 快速重连续传。
+        if (persistentSubs.get(sessionId) !== sub) return;
+        if (sub.liveTurn) {
+          flushTurnDelta(sub.liveTurn);
+          sub.liveTurn.isStreaming = false;
+        }
+        sub.liveTurn = undefined;
+        registry.markStopped(sessionId);
+        sub.open = false;
+        reopenPersistent(sessionId, sub, 1_200);
+        return;
       }
-    } catch (err: unknown) {
-      flushTurnDelta(targetTurn); // 错误文案追加前先落账已收文本（顺序正确）
-      const message = (err as { message?: string })?.message || String(err);
-      targetTurn.content += t("console.chatStream.callError", { message });
-    } finally {
-      flushTurnDelta(targetTurn);
-      resetTurnDeltaBuffer(targetTurn);
-      targetTurn.isStreaming = false;
-      // 瞬态状态提示随流收尾清除（turn 对象可能被重连复用，避免残留提示闪现）
-      targetTurn.statusNotice = undefined;
-      targetTurn.thoughtDuration = Math.round((Date.now() - startTime) / 100) / 10;
-      registry.markStopped(targetSessionId);
-      // isRunning 为派生值，markStopped 后自动翻转；回底仅限当前查看的会话
-      if (options.getActiveSessionId() === targetSessionId) {
-        options.scrollToBottom();
+      // 异常收尾（服务端重启等，无 [DONE]）
+      if (sub.liveTurn) {
+        flushTurnDelta(sub.liveTurn);
+        sub.liveTurn.isStreaming = false;
       }
-      await options.refreshSessions();
+      sub.liveTurn = undefined;
+      registry.markStopped(sessionId);
+      sub.open = false;
+      reopenPersistent(sessionId, sub, 5_000);
+    } catch (err) {
+      if (sub.liveTurn) {
+        flushTurnDelta(sub.liveTurn);
+        sub.liveTurn.isStreaming = false;
+      }
+      sub.liveTurn = undefined;
+      registry.markStopped(sessionId);
+      sub.open = false;
+      if (persistentSubs.get(sessionId) !== sub) return; // 已切走：不再重连
+      // 重连（上限 3 次；成功 open 后清零，超限回落 idle 5s 慢轮询）
+      sub.failures += 1;
+      reopenPersistent(sessionId, sub, sub.failures <= 3 ? 1_200 : 5_000);
     }
   }
 
@@ -253,7 +399,15 @@ export function useChatStream(options: ChatStreamOptions, copy: VaCopyFn = ident
     const reactiveTurn = appendReactiveTurn(chatTurns, assistantTurn);
     // 用户刚发出消息：强制回底（无视钉底状态；两条 turn 均已入列后再滚）
     options.scrollToBottom({ force: true });
-    void connectToSessionStream(opts.sessionId, reactiveTurn, true, {
+    // 发起即运行（同步登记，旧口径保持）：首个持久事件到达时 pump 不换 ctrl
+    const sendCtrl = new AbortController();
+    registry.markRunning(opts.sessionId, sendCtrl);
+    // 持久订阅为渲染主通道：POST 仅作发起语义（响应体后台耗尽防反压，事件经
+    // 持久订阅到达并渲染）。乐观 assistant turn 经 pendingBind 与 turn_start 绑定。
+    ensurePersistentStream(opts.sessionId);
+    const subForBind = persistentSubs.get(opts.sessionId);
+    if (subForBind) subForBind.pendingBind = reactiveTurn;
+    const body: ChatRequestBody = {
       sessionId: opts.sessionId,
       workspaceId: opts.workspaceId,
       prompt,
@@ -265,7 +419,22 @@ export function useChatStream(options: ChatStreamOptions, copy: VaCopyFn = ident
       attachments: opts.attachments?.length
         ? opts.attachments.map(({ name, kind, size }) => ({ name, kind, size }))
         : undefined,
-    });
+    };
+    void (async () => {
+      try {
+        const res = await openChatStream(body, t);
+        // 200：后台耗尽响应体（丢弃渲染——防 TCP 缓冲积压反压服务端写入）
+        void res.body?.cancel().catch(() => {});
+      } catch (err) {
+        const bindSub = persistentSubs.get(opts.sessionId);
+        if (bindSub) bindSub.pendingBind = undefined;
+        reactiveTurn.content += t("console.chatStream.callError", {
+          message: err instanceof Error ? err.message : String(err),
+        });
+        registry.markStopped(opts.sessionId);
+        options.scrollToBottom();
+      }
+    })();
   }
 
   // 中止编排（R1 顺序知识固化在 useTurnAbort）：isRunning 为派生值，
@@ -294,7 +463,8 @@ export function useChatStream(options: ChatStreamOptions, copy: VaCopyFn = ident
     sessionRunningMap: registry.sessionRunningMap,
     resetTurns,
     sendPrompt,
-    connectToSessionStream,
+    ensurePersistentStream,
+    detachPersistentStream,
     stopExecution,
   };
 }
