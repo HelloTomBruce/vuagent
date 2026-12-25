@@ -22,6 +22,7 @@ vi.mock("../api/client", () => ({
   getEnvoyMissionReplay: (...a: unknown[]) => mockReplay(...a),
   envoyMissionAction: (...a: unknown[]) => mockAction(...a),
   deleteEnvoyMission: (...a: unknown[]) => mockDelete(...a),
+  streamEnvoyMission: () => () => {}, // 测试态：空订阅（详情流不在本 spec 范围）
 }));
 
 const mockConfirm = vi.fn();

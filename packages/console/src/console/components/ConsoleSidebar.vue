@@ -67,7 +67,7 @@ const archivedSessions = computed(() =>
   props.sessions.filter((s) => s.archived || s.status === "archived"),
 );
 
-/** SessionItem → TreeSession 映射（归组/时间戳/运行中脉冲点） */
+/** SessionItem → TreeSession 映射（归组/时间戳/运行中脉冲点/特使存活徽标） */
 const treeSessions = computed(() =>
   activeSessions.value.map((s) => ({
     id: s.id,
@@ -76,7 +76,10 @@ const treeSessions = computed(() =>
     updatedAt: s.updatedAt,
     archived: false,
     workspaceId: s.workspaceId,
+    // 断裂4（TASK-167）：running 只反映主轮次真值（server 已不再合并特使存活），
+    // envoyAlive 独立透传 → 侧栏「特使运行中」徽标分维度呈现
     running: props.sessionRunningMap.get(s.id) || s.isRunning,
+    envoyAlive: s.envoyAlive ?? false,
     pinned: s.pinned,
   })),
 );

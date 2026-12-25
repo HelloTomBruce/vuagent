@@ -260,6 +260,7 @@ function onCreate(wId: string) {
               <Pin v-else-if="s.pinned" class="va-stree__pin" :size="11" aria-hidden="true" />
               <span class="va-stree__session-title">{{ titleOf(s) }}</span>
               <span v-if="s.waitingApproval" class="va-stree__warn-tag">{{ t("sessionTree.pendingApproval") }}</span>
+              <span v-if="s.envoyAlive" class="va-stree__envoy-tag">{{ t("sessionTree.envoyAlive") }}</span>
               <span class="va-stree__time">{{ fmtTime(s.updatedAt) }}</span>
             </button>
             <button class="va-stree__op" type="button" :aria-label="s.pinned ? t('sessionTree.unpin') : t('sessionTree.pin')" :disabled="props.disabled" @click.stop="emit('togglePin', s.id)">

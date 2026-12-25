@@ -107,6 +107,19 @@
   line-height: 15px;
 }
 
+/* 断裂4/TASK-167：特使存活徽标（与 running 琥珀脉冲点分维度——
+   特使在跑 ≠ 主 agent 在跑，侧栏脉冲点只反映主轮次真值） */
+.va-stree__envoy-tag {
+  flex: none;
+  font-size: var(--va-fs-2xs, 10px);
+  font-weight: var(--va-fw-bold, 700);
+  color: var(--va-envoy, #7c3aed);
+  border: 1px solid var(--va-envoy, #7c3aed);
+  border-radius: var(--va-radius-pill, 999px);
+  padding: 0 5px;
+  line-height: 15px;
+}
+
 .va-stree__search-empty { padding: var(--va-s4h, 10px) 8px; text-align: center; }
 
 /* 工作区分组：平铺分组标题（非卡片）—— 标题行 + 会话行直接排在侧栏底色上，

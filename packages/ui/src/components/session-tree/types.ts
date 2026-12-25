@@ -19,6 +19,8 @@ export interface TreeSession {
   running?: boolean;
   /** 有待审批（红点 + 徽标） */
   waitingApproval?: boolean;
+  /** 特使子进程存活/挂起（断裂4/TASK-167：envoyAlive 徽标，与 running 分维度） */
+  envoyAlive?: boolean;
   /** 已置顶（图钉标记；排序由宿主负责） */
   pinned?: boolean;
 }

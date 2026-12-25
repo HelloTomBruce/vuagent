@@ -55,7 +55,7 @@
   gap: 6px;
   font-size: 12px;
   color: var(--va-ink-muted, #78716c);
-  margin-top: 8px;
+  margin-top: 4px;
 }
 
 .va-assistant-turn__cursor-dot {

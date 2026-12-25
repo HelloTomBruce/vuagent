@@ -77,6 +77,7 @@ export const enUS: VaMessages = {
   "sessionTree.confirmPrompt": "Confirm?",
   "sessionTree.rename": "Rename",
   "sessionTree.pendingApproval": "Pending approval",
+  "sessionTree.envoyAlive": "Envoy live",
   "sessionTree.unpin": "Unpin",
   "sessionTree.pin": "Pin",
   "sessionTree.archive": "Archive",

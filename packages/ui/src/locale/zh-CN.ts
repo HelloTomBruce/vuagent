@@ -86,6 +86,7 @@ export const zhCN = {
   "sessionTree.confirmPrompt": "确认?",
   "sessionTree.rename": "重命名",
   "sessionTree.pendingApproval": "待审批",
+  "sessionTree.envoyAlive": "特使活跃",
   "sessionTree.unpin": "取消置顶",
   "sessionTree.pin": "置顶",
   "sessionTree.archive": "归档",

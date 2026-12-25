@@ -7,14 +7,15 @@
  */
 import { computed, ref, watch, onBeforeUnmount } from "vue";
 import { vaConfirm, vaToaster } from "@vuagent/ui";
-import { Pause, Play, Square, Trash2 } from "@lucide/vue";
+import { Pause, Play, Square, Trash2, ScrollText } from "@lucide/vue";
+import EnvoyReplayDialog from "./EnvoyReplayDialog.vue";
 import { useConsoleCopy } from "../locale";
 import {
   listEnvoyMissions,
   getEnvoyMission,
-  getEnvoyMissionReplay,
   envoyMissionAction,
   deleteEnvoyMission,
+  streamEnvoyMission,
   type EnvoyMissionItem,
   type EnvoyMissionDetail,
 } from "../api/client";
@@ -26,8 +27,6 @@ const { t } = useConsoleCopy();
 const missions = ref<EnvoyMissionItem[]>([]);
 const selectedId = ref<string | null>(null);
 const detail = ref<EnvoyMissionDetail | null>(null);
-const replayTurns = ref<Array<Record<string, unknown>> | null>(null);
-const replayLoading = ref(false);
 const error = ref<string | null>(null);
 let timer: ReturnType<typeof setInterval> | undefined;
 
@@ -56,16 +55,32 @@ async function refreshList(): Promise<void> {
     if (selectedId.value && !missions.value.some((m) => m.id === selectedId.value)) {
       selectedId.value = null;
       detail.value = null;
-      replayTurns.value = null;
+      liveUnsubscribe?.();
+      liveUnsubscribe = undefined;
+    }
+    // 无选中（切页首进/选中项被删回落）→ 默认选中排序后的第一个（用户拍板）
+    if (!selectedId.value && sorted.value.length > 0) {
+      await select(sorted.value[0]!.id);
     }
   }
 }
 
 async function select(id: string): Promise<void> {
   selectedId.value = id;
-  replayTurns.value = null;
   detail.value = null;
   promptExpanded.value = false;
+  // 挂载实时事件流——只作状态变更触发器（轮结束/中止/终态报告 → 刷新详情与列表），
+  // 事件本体不进消息区也不留前端缓冲（2026-12-25 拍板：通知渲染不需要，观测面走轮询+详情）。
+  // 注意事件名是 harness stream 平面的 turn_end（turn_finish 是 ops/event-sink 遥测平面，
+  // 子进程 stdout 里不存在——监听它等于刷新永不触发）。
+  liveUnsubscribe?.();
+  liveUnsubscribe = streamEnvoyMission(id, (event) => {
+    const e = event as { type?: string; reportVersion?: string };
+    if (e.type === "turn_end" || e.type === "aborted" || typeof e.reportVersion === "string") {
+      void refreshDetail();
+      void refreshList();
+    }
+  });
   await refreshDetail();
 }
 
@@ -73,21 +88,6 @@ async function refreshDetail(): Promise<void> {
   if (!selectedId.value) return;
   const res = await getEnvoyMission(selectedId.value);
   if (res) detail.value = res;
-}
-
-async function toggleReplay(): Promise<void> {
-  if (!selectedId.value) return;
-  if (replayTurns.value) {
-    replayTurns.value = null;
-    return;
-  }
-  replayLoading.value = true;
-  try {
-    const session = await getEnvoyMissionReplay(selectedId.value);
-    replayTurns.value = (session?.turns as Array<Record<string, unknown>> | undefined) ?? [];
-  } finally {
-    replayLoading.value = false;
-  }
 }
 
 /** 操作在途状态：按钮 loading + 同行动作互斥（2026-12-24 用户反馈） */
@@ -147,7 +147,6 @@ async function onDelete(m: EnvoyMissionItem): Promise<void> {
     if (selectedId.value === m.id) {
       selectedId.value = null;
       detail.value = null;
-      replayTurns.value = null;
     }
     await refreshList();
   } finally {
@@ -169,21 +168,19 @@ watch(
       missions.value = [];
       selectedId.value = null;
       detail.value = null;
-      replayTurns.value = null;
     }
   },
   { immediate: true }
 );
 onBeforeUnmount(() => {
   if (timer) clearInterval(timer);
+  liveUnsubscribe?.();
 });
 
 const selectedLive = computed<EnvoyMissionItem | undefined>(
   () => missions.value.find((m) => m.id === selectedId.value) ?? undefined
 );
 const detailMission = computed(() => detail.value?.mission ?? selectedLive.value);
-const detailTurns = computed(() => detail.value?.turns ?? []);
-
 const showAsk = computed(
   () =>
     (detailMission.value?.pendingAnswer ?? false) ||
@@ -193,17 +190,7 @@ const pendingEscalation = computed(() =>
   (detailMission.value?.escalations ?? []).find((e) => !e.resolved)
 );
 
-const replayTurnList = computed(() => {
-  const turns = replayTurns.value ?? [];
-  return turns.map((turn, i) => ({
-    index: i + 1,
-    prompt: String(turn.prompt ?? ""),
-    content: String(turn.content ?? ""),
-    status: String(turn.status ?? ""),
-    finishReason: String(turn.finishReason ?? ""),
-    stepCount: typeof turn.stepCount === "number" ? turn.stepCount : 0,
-  }));
-});
+
 
 function stateKey(m: EnvoyMissionItem): string {
   if (m.pendingAnswer) return "pending";
@@ -237,15 +224,12 @@ function relTime(ts?: number): string {
   return t("console.envoy.hoursAgo", { n: Math.floor(diff / 3_600_000) });
 }
 
-function turnPrompt(t: Record<string, unknown>): string {
-  return String(t.prompt ?? "").slice(0, 160);
-}
-function turnContent(t: Record<string, unknown>): string {
-  return String(t.content ?? "").slice(0, 2_000);
-}
-
 /** 任务 prompt 折叠态（详情重排：超短行数默认收起，点展开） */
 const promptExpanded = ref(false);
+/** 实时事件流订阅句柄（只作状态变更触发器，不留事件缓冲——见 select() 注释） */
+let liveUnsubscribe: (() => void) | undefined;
+/** 完整执行过程查看器开关 */
+const replayOpen = ref(false);
 const missionPrompt = computed(() => {
   const raw = (detailMission.value as unknown as { envelope?: { mission?: { prompt?: string } } })
     .envelope?.mission?.prompt;
@@ -369,6 +353,15 @@ function decisionLabel(d: unknown): string {
             {{ stateLabel(detailMission) }}
           </span>
           <strong class="va-envoy__head-title">{{ detailMission.title || detailMission.id }}</strong>
+          <button
+            class="va-envoy__replay-btn"
+            type="button"
+            :title="t('console.envoy.replayOpen')"
+            @click="replayOpen = true"
+          >
+            <ScrollText :size="13" />
+            {{ t('console.envoy.replayOpen') }}
+          </button>
           <span class="va-envoy__head-time">{{ relTime(detailMission.finishedAt ?? detailMission.startedAt) }}</span>
           <code class="va-envoy__head-ws" :title="detailMission.workspacePath">
             {{ detailMission.workspacePath }}
@@ -451,32 +444,18 @@ function decisionLabel(d: unknown): string {
           </div>
         </section>
 
-        <!-- 轨迹回放（默认折叠） -->
-        <section class="va-envoy__replay-sec">
-          <button class="va-envoy__fold" type="button" @click="toggleReplay">
-            {{ replayTurns ? '▾' : '▸' }} {{ t('console.envoy.trajectory') }}（{{ detailTurns.length }}）
-          </button>
-          <p v-if="replayLoading" class="va-envoy__muted">{{ t('console.envoy.loading') }}</p>
-          <div v-if="replayTurns" class="va-envoy__replay">
-            <div v-for="turn in replayTurnList" :key="turn.index" class="va-envoy__turn">
-              <div class="va-envoy__turn-head">
-                {{ t('console.envoy.turnN', { n: turn.index }) }} ·
-                {{ turn.status }}{{ turn.finishReason ? ` · ${turn.finishReason}` : '' }} ·
-                {{ turn.stepCount }}{{ t("console.envoy.unitSteps") }}
-              </div>
-              <div class="va-envoy__turn-prompt">{{ turnPrompt(turn as unknown as Record<string, unknown>) }}</div>
-              <div v-if="turnContent(turn as unknown as Record<string, unknown>)" class="va-envoy__turn-content">
-                {{ turnContent(turn as unknown as Record<string, unknown>) }}
-              </div>
-            </div>
-            <p v-if="replayTurnList.length === 0" class="va-envoy__muted">{{ t('console.envoy.replayEmpty') }}</p>
-          </div>
-        </section>
       </div>
 
       <div v-else class="va-envoy__detail va-envoy__muted">{{ t('console.envoy.selectHint') }}</div>
     </template>
     <div v-else class="va-envoy__muted va-envoy__empty">{{ t('console.envoy.empty') }}</div>
+
+    <EnvoyReplayDialog
+      :open="replayOpen"
+      :mission-id="selectedId ?? ''"
+      :title="detailMission?.title || detailMission?.id || ''"
+      @update:open="(v: boolean) => (replayOpen = v)"
+    />
   </div>
 </template>
 
@@ -531,9 +510,17 @@ function decisionLabel(d: unknown): string {
 
 /* ── 右列：信息优先级自上而下（结果 > 任务 > chips > 询问 > 审计 > 轨迹） ── */
 .va-envoy__detail { flex: 1; min-width: 0; overflow-y: auto; padding: 10px 12px; }
-.va-envoy__head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.va-envoy__head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
 .va-envoy__head-title { font-size: 14px; }
 .va-envoy__head-time { font-size: 11px; opacity: .55; }
+.va-envoy__replay-btn {
+  display: inline-flex; align-items: center; gap: 4px;
+  font-size: 12px; padding: 2px 8px; border-radius: 6px;
+  border: 1px solid var(--va-edge, rgba(26, 25, 23, 0.12));
+  background: transparent; color: inherit; cursor: pointer;
+  opacity: .75;
+}
+.va-envoy__replay-btn:hover { opacity: 1; background: var(--va-bg-subtle, #efede7); }
 .va-envoy__head-ws { font-size: 11px; opacity: .6; overflow: hidden; text-overflow: ellipsis; max-width: 100%; flex-basis: 100%; }
 
 /* 结果摘要（终态置顶主块） */
@@ -607,14 +594,6 @@ function decisionLabel(d: unknown): string {
 
 .va-envoy__sec-title { margin: 0 0 4px; font-size: 12px; opacity: .6; }
 
-/* 轨迹回放 */
-.va-envoy__replay-sec { margin-bottom: 8px; }
-.va-envoy__fold { background: transparent; border: none; cursor: pointer; font-size: 12px; padding: 0; color: inherit; opacity: .75; }
-.va-envoy__fold:hover { opacity: 1; }
-.va-envoy__turn { background: var(--va-bg-subtle, #efede7); border-radius: 8px; padding: 8px 10px; margin-top: 6px; }
-.va-envoy__turn-head { font-size: 11px; opacity: .6; margin-bottom: 2px; }
-.va-envoy__turn-prompt { font-size: 12px; font-weight: 600; white-space: pre-wrap; }
-.va-envoy__turn-content { font-size: 12px; white-space: pre-wrap; opacity: .85; margin-top: 4px; }
 
 .va-envoy__spin {
   display: inline-block; width: 10px; height: 10px;

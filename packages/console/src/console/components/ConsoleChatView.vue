@@ -108,7 +108,10 @@ defineExpose({
       :hide-inline-thought-blocks="inlineThoughtsHidden"
       :features="{ streamingIndicator: false, abortedBadge: false }"
     >
-      <!-- 用户气泡：附件回显 + 头像（TASK-050，ConsoleUserBubble） -->
+      <!-- 用户气泡：附件回显 + 头像（TASK-050，ConsoleUserBubble）。
+           2026-12-25 拍板：特使事件只进模型上下文（auto-turn prompt），不做面向人的
+           通知渲染；auto-turn 轮不出用户气泡（数据层前缀跳过，见 stream-domain
+           useSessions），此处无需通知卡分流。 -->
       <template #user-bubble="{ message }">
         <ConsoleUserBubble :turn="turnById[message.id]" />
       </template>

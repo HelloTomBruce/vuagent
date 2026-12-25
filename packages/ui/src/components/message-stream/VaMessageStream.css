@@ -62,8 +62,8 @@
   align-items: center;
   gap: 5px;
   align-self: flex-start;
-  border-radius: var(--va-radius-m, 10px);
-  padding: var(--va-s4, 12px) var(--va-s5, 16px);
+  border-radius: var(--va-radius-s, 8px);
+  padding: 6px 10px; /* 小指示器：紧凑内衬（原 12px/16px 观感空旷） */
   background: var(--va-bg-subtle, #efede7);
 }
 

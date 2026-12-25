@@ -116,6 +116,34 @@ describe("VaSessionTree confirmMode", () => {
     const ops = orphanSession.findAll(".va-stree__op");
     expect(ops.length).toBe(4);
   });
+
+  it("断裂4：envoyAlive 渲染特使存活徽标；running 不再兼任特使存活（分维度）", () => {
+    const w = mountTree({
+      sessions: [
+        // 特使存活但主轮次空闲：琥珀脉冲点不亮，徽标独立呈现
+        { id: "s-envoy", title: "特使活跃的会话", createdAt: 1, updatedAt: 2, archived: false, workspaceId: "ws1", envoyAlive: true },
+        // 主轮次在跑：脉冲点亮，无特使徽标
+        { id: "s-run", title: "主轮次在跑", createdAt: 1, updatedAt: 2, archived: false, workspaceId: "ws1", running: true },
+        // 两维均无：都不可见
+        { id: "s-idle", title: "空闲会话", createdAt: 1, updatedAt: 2, archived: false, workspaceId: "ws1" },
+      ],
+    });
+    mounted.push(w);
+
+    const envoyRow = w.findAll(".va-stree__session").find((r) => r.text().includes("特使活跃的会话"))!;
+    expect(envoyRow.find(".va-stree__envoy-tag").exists()).toBe(true);
+    expect(envoyRow.find(".va-stree__envoy-tag").text()).toBe("特使活跃");
+    // 主轮次空闲：running 琥珀点不亮（分维度核心断言）
+    expect(envoyRow.find(".va-stree__dot--run").exists()).toBe(false);
+
+    const runRow = w.findAll(".va-stree__session").find((r) => r.text().includes("主轮次在跑"))!;
+    expect(runRow.find(".va-stree__dot--run").exists()).toBe(true);
+    expect(runRow.find(".va-stree__envoy-tag").exists()).toBe(false);
+
+    const idleRow = w.findAll(".va-stree__session").find((r) => r.text().includes("空闲会话"))!;
+    expect(idleRow.find(".va-stree__dot--run").exists()).toBe(false);
+    expect(idleRow.find(".va-stree__envoy-tag").exists()).toBe(false);
+  });
 });
 
 describe("VaSessionTree 搜索过滤（无匹配的工作区组不展示）", () => {
