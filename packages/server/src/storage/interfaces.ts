@@ -124,8 +124,6 @@ export interface TurnEntity {
   id: string;
   sessionId: string;
   prompt: string;
-  /** 轮次来源（"system" = envoy auto-turn 事件通知，console 渲染为系统通知而非用户气泡） */
-  source?: "user" | "system";
   /**
    * 本轮附件元数据（回显用，TASK-050）：只存 {name, kind, size}，不存内容——
    * sessions 是单文档内嵌 turns 的存储形态，base64 落库会把会话文档撑到不可用。

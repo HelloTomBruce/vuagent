@@ -118,8 +118,6 @@ export interface AgentTurnRequest {
   sessionId: string;
   workspaceId: string;
   prompt: string;
-  /** 轮次来源（envoy 编排 auto-turn 标记，console 渲染样式据此区分） */
-  source?: "user" | "system";
   permission?: "auto" | "review" | "read-only" | "readonly";
   modelProfileId?: string;
   modelOverride?: Partial<ModelProfileEntity>;

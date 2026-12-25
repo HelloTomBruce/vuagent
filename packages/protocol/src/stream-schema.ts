@@ -257,16 +257,6 @@ export const TurnStartEventSchema = Type.Object({
   resumedCheckpointId: Type.Optional(
     Type.String({ description: "续跑起点 checkpoint id（与 ops 台账 TURN_RESUMED 同源）" })
   ),
-  /**
-   * 轮次来源（envoy-event-queue-design.md）：system = 编排系统注入（auto-turn 事件通知），
-   * 缺省 user。渲染层据此分型（通知样式 vs 用户气泡）——语义在数据层有类型化载体，
-   * 渲染层不靠文本前缀猜测。
-   */
-  source: Type.Optional(
-    Type.Union([Type.Literal("user"), Type.Literal("system")], {
-      description: "轮次来源：system = 编排系统注入（auto-turn），缺省 user",
-    })
-  ),
 });
 
 /** TASK-054：中止控制事件（取代假 text_delta 斜体文案；reason 对齐看门狗/顶替/恢复/预算熔断标记） */

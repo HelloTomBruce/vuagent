@@ -814,7 +814,6 @@ export class AgentLoop {
           workspace,
           sessionId: session.id,
           prompt: req.prompt,
-          ...(req.source ? { source: req.source } : {}),
           attachments: req.attachments,
           modelProfileName: modelProfile.name,
           modelProfileProvider: modelProfile.provider,
@@ -929,7 +928,7 @@ export class AgentLoop {
 
     // TASK-049 即时落库：轮次开始即落 running 行（中途崩溃留痕），
     // 每 step 增量更新，终态 appendTurn upsert 兜底（幂等替换，不产生重复行）
-    await persistence.appendRunningRow({ prompt: req.prompt, startAt, attachments: req.attachments, ...(req.source ? { source: req.source } : {}) });
+    await persistence.appendRunningRow({ prompt: req.prompt, startAt, attachments: req.attachments });
 
     /** TASK-091：step 进度改为防抖缓冲（scheduleProgress），窗口到期/HITL 挂起前统一落盘 */
     const persistProgress = (): void => {
@@ -1047,6 +1046,7 @@ export class AgentLoop {
       // TASK-050/049：轮次开始即落 running 行（中途崩溃留痕）已在上方完成；
       // TASK-054：控制事件 turn_start 先于首个数据事件（前端据此进入 loading 态）；
       // TASK-101（v0.14 转正）：续跑轮次携带 resumed 归因字段（前端徽标数据源）
+
       yield {
         type: "turn_start",
         turnId,

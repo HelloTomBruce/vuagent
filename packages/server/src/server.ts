@@ -212,6 +212,7 @@ import {
 import { ModelPricingTable, computeCostUsd, type ModelPricing } from "./core/pricing-table.js";
 import { CostRecordRepository } from "./storage/repositories/cost-record.repository.js";
 import type { UIComponentDefinition } from "@vuagent/protocol";
+import { formatMissionEventLines, missionNotificationPrompt } from "./core/mission-notify.js";
 import type { UIActionEnvelope } from "@vuagent/protocol";
 import { UIComponentRegistry } from "./core/ui-registry.js";
 import {
@@ -279,6 +280,17 @@ export interface ServerOptions {
    * （自定义根目录 / 内置技能 bundled 目录 / 测试隔离）。
    */
   skillRegistry?: SkillRegistry;
+  /**
+   * 运行角色（TASK-165，断裂2）：parent（缺省）= console 主 agent harness；envoy = 特使子进程 harness。
+   * envoy 角色工具面「白名单起步」——不注册编排工具（派发/统筹是父会话职责），
+   * 技能/MCP 默认关闭（由 options.skills / mcpConfigPath 显式 opt-in，正向不注册而非注册后删）。
+   */
+  role?: "parent" | "envoy";
+  /**
+   * 技能工具面开关（TASK-165）：envoy 角色缺省 false（envelope.tools.skills 白名单显式
+   * 允许时由执行器传 true）；parent 角色缺省 true（保持既有全量技能）。
+   */
+  skills?: boolean;
   /**
    * ActionHub 注入位（TASK-101 评测自动批准 / 宿主自定义）：缺省自建（含挂起
    * 持久化装配）。评测 runner 注入自动批准实现（挂起即批准、note 留痕）——
@@ -438,6 +450,9 @@ export const defaultSceneComponents: UIComponentDefinition[] = [
 ];
 
 export function createHarnessServer(options: ServerOptions = {}) {
+  // TASK-165：角色声明决定默认工具面（白名单起步）——envoy 不注册编排工具/技能/MCP
+  const isEnvoyRole = options.role === "envoy";
+  const skillsEnabled = options.skills ?? !isEnvoyRole;
   const app = new Hono<{ Variables: { requestId: string } }>();
 
   // TASK-089：安全响应头（Hono 内建 nosniff / frame 防嵌套等，零配置默认档）
@@ -750,8 +765,9 @@ export function createHarnessServer(options: ServerOptions = {}) {
       if (ENVOY_DEBUG) console.error(`[envoy:auto] SKIP session=${sessionId} (isRunning=true)`);
       return;
     }
-    // 有特使在跑（running/paused）：等它们的状态变更再触发，不提前打断
-    if (missionSupervisor.hasRunningMissionsForSession(sessionId)) return;
+    // 注：不设「有特使在跑就跳过」守卫——挂起等裁决的特使 status 仍是 running，
+    // 该守卫会造成「特使等派发方答复 / 派发方（守卫）等特使结束」死锁；
+    // auto-turn 处理的是父会话轮次，与特使子进程互不干扰。
     // 先查队列与会话，再烧计数：落定钩子高频触发，空查/无效会话不消耗防循环配额
     if (!missionSupervisor.hasEvents(sessionId)) return;
     const sess = await sessionRepo.get(sessionId);
@@ -765,40 +781,13 @@ export function createHarnessServer(options: ServerOptions = {}) {
       return;
     }
     const events = missionSupervisor.drainEvents(sessionId);
-    const lines = events.map((e) => {
-      const kind = String(e.kind ?? "unknown");
-      const mid = String(e.missionId ?? "");
-      const summary = String((e.payload as Record<string, unknown> | undefined)?.summary ?? (e.payload as Record<string, unknown> | undefined)?.tool ?? "");
-      if (kind === "escalation") {
-        return `- 特使 ${mid} 有询问待裁决：${summary}（用 answer_mission 裁决）`;
-      }
-      if (kind === "settled") {
-        // 终态语义区分（budget_exhausted ≠ 已完成——误导父 agent 高估任务完成度）
-        const payload = (e.payload as Record<string, unknown> | undefined) ?? {};
-        const st = String(payload.status ?? "");
-        const label =
-          st === "completed" ? "已完成"
-          : st === "budget_exhausted" ? "预算耗尽（任务未完成，产出可能不完整）"
-          : st === "failed" ? "失败"
-          : st === "cancelled" ? "已取消"
-          : st === "approval_denied" ? "审批被拒终止"
-          : st;
-        // 结论契约：产物路径列全（父 agent 可直接取用，无需挖库）
-        const arts = Array.isArray(payload.artifacts)
-          ? (payload.artifacts as Array<{ path?: string }>).filter((a) => a?.path)
-          : [];
-        const artLine = arts.length > 0 ? `；产物：${arts.map((a) => a.path).join("、")}` : "";
-        return `- 特使 ${mid} ${label}：${summary || "（无摘要）"}${artLine}`;
-      }
-      return `- 特使 ${mid} 状态变更：${kind}`;
-    });
-    const prompt =
-      `[系统：特使事件通知]\n以下特使有状态变更需要处理：\n${lines.join("\n")}\n` +
-      `请处理以上事件（用 answer_mission 答复询问、check_missions 查看详情），完成后正常收尾。`;
+    // 2026-12-25 拍板：通知不做面向人的渲染面——队列事件直接格式化为模型侧 prose 行
+    // （特使 ↔ 主 agent 的唯一通信载体），随 auto-turn 轮次进模型上下文并落 TurnEntity.prompt
+    const prompt = missionNotificationPrompt(formatMissionEventLines(events));
     if (ENVOY_DEBUG) console.error(`[envoy:auto] STARTING auto-turn session=${sessionId} prompt=${prompt.slice(0, 120)}`);
     try {
       await executionHub.startOrAttachTurn(
-        { sessionId, workspaceId: sess.workspaceId, prompt, source: "system" },
+        { sessionId, workspaceId: sess.workspaceId, prompt },
         () => {}
       );
     } catch (err) {
@@ -886,7 +875,7 @@ export function createHarnessServer(options: ServerOptions = {}) {
     .catch(() => {
       // fail-open：名单加载失败不阻断启动；PATCH 时以仓储为准自纠
     });
-  registerBuiltIn(createSkillTool(skillRegistry));
+  if (skillsEnabled) registerBuiltIn(createSkillTool(skillRegistry));
   // 显式终态协议工具：注册进 registry（执行链可见性由 finishTaskMode 推导的
   // hideTools 控制——off 时对模型不可见；enforced 时由 agent-loop 拦截裁决）
   registerBuiltIn(FinishTaskTool);
@@ -996,9 +985,18 @@ export function createHarnessServer(options: ServerOptions = {}) {
       : undefined;
   const actionHub = options.actionHub ?? new ActionHub(actionPersist);
   // Envoy 编排工具组（envoy-orchestration-p1-design.md §1）：派发/统筹/答复/暂停恢复取消
-  // ——置于 actionHub 构造之后（dispatch await 模式经本 hub 转人工兜底）
-  for (const tool of createMissionOrchestrationTools({ supervisor: missionSupervisor })) {
-    registerBuiltIn(tool);
+  // ——置于 actionHub 构造之后（dispatch await 模式经本 hub 转人工兜底）。
+  // TASK-165：仅 parent 角色注册（envoy 角色白名单起步，根本不注册编排工具——
+  // 子 harness 的编排工具指向子进程自己的 supervisor，语义全错）。
+  if (!isEnvoyRole) {
+    for (const tool of createMissionOrchestrationTools({
+      supervisor: missionSupervisor,
+      getSessionModelProfile: async (sessionId) =>
+        (await sessionRepo.get(sessionId))?.activeModelProfileId,
+      listModelProfiles: () => settingsRepo.listProfiles(),
+    })) {
+      registerBuiltIn(tool);
+    }
   }
   // Phase 3（L3 patch 运行时）：协作组件增量编辑的内存暂存——patch 不唤醒协程、
   // 不落账、不进模型上下文（设计文档 §3/§8），只在终态（submit/cancel/超时/
@@ -1027,7 +1025,7 @@ export function createHarnessServer(options: ServerOptions = {}) {
     toolConfigRepo,
     toolRegistry,
     actionHub,
-    skillRegistry,
+    ...(skillsEnabled ? { skillRegistry } : {}),
     modelDriver,
     compactor,
     configResolver,
@@ -1060,6 +1058,12 @@ export function createHarnessServer(options: ServerOptions = {}) {
     : undefined;
   const executionHub = new SessionExecutionHub(agentLoop, eventSink, lease, {
     eventLog: options.redisClient ? createRedisEventLog(options.redisClient) ?? undefined : undefined,
+    // 父闲补查：轮次结束 → 特使事件队列若有积压（父忙期间入队的）→ auto-turn 消费
+    // 覆盖竞态：特使 escalate 在父轮 running 期间到达 → maybeAutoTurn 跳过 →
+    // 轮次结束（isRunning=false）→ 本回调补查，询问不再挂死
+    onTurnSettled: (sessionId) => {
+      void maybeAutoTurn(sessionId);
+    },
   });
 
   // 启动清扫（Redis 形态）：清理本实例上次进程崩溃/重启遗留的租约（fire-and-forget）
@@ -1770,11 +1774,34 @@ export function createHarnessServer(options: ServerOptions = {}) {
 
     const activeRun = executionHub.getActiveRun(sessionId);
     if (!activeRun || activeRun.isDone) {
-      // TASK-100：无活跃 run 但带 fromSeq 且外置缓冲存在 → 回放中断前增量后收尾
-      //（轮次本身已随重启中断，诚实语义：重放历史 + DONE，不假装活跃）
-      // 缺口诚实回退（审查 Optional 修复，对齐内存缓冲语义）：ring 被裁剪/
-      // 过期导致 seq 不连续时，从 ring 头全量重放并标 full——客户端「首条
-      // seq > fromSeq+1 静默缺失且无从察觉」的 partial 不再出现。
+      // 缺陷修复（2026-12-25 用户实测：模型 429 快速失败轮 4.4s < console 空闲心跳 5s
+      // → 轮次整个落在两次心跳之间，事件永久丢失，「分析中」挂显、错误不渲染）：
+      // done run 的内存缓冲此前只有「fromSeq + 外置 eventLog」才回放，内存缓冲被路由
+      // 无视——「抽干后 run 保留供重放」的语义没兑现。现在 done run 存在即走
+      // subscribeFromSeq（自带 seq 寻址：console 心跳携带 lastSeq → 空回放 + [DONE]
+      // 不重复入列；首挂无 fromSeq → 全量补看一次）。
+      if (activeRun) {
+        return createSSEResponse({
+          signal: c.req.raw.signal,
+          heartbeatMs: SSE_HEARTBEAT_MS,
+          metrics: sseMetricsOf(metricsRegistry),
+          attach: (pump) => {
+            const sub = executionHub.subscribeFromSeq(sessionId, pump, fromSeq);
+            if (!sub) {
+              // aborted 抽干中：订阅面已断开，诚实空收尾（落库由后台抽干完成）
+              pump("[DONE]");
+              return { unsubscribe: () => {}, replayMode: "full" as const };
+            }
+            return { unsubscribe: sub.unsubscribe, replayMode: sub.replayMode };
+          },
+          extraHeaders: {
+            "x-vuagent-protocol-version": "1",
+            // 历史补看标注：客户端可据此区分「活跃直播」与「补看」
+            "x-vuagent-history-only": "1",
+          },
+        });
+      }
+      // 服务重启后（无内存 run）：fromSeq + 外置 eventLog 增量/全量回放（TASK-100）
       const eventLog = executionHub.getEventLog();
       let buffered: HarnessStreamEvent[] = [];
       let replayMode: "full" | "partial" = "partial";
@@ -2332,6 +2359,60 @@ export function createHarnessServer(options: ServerOptions = {}) {
   });
 
   // 完整回放：GET /api/sessions/:id 同形状，数据源换 missions.db（envoy 平面库）
+  /**
+   * 特使事件流（实时详情）：NDJSON 增量——回放缓冲 + 实时订阅；
+   * 终态后补 [DONE] 标记并关闭。用于详情页实时展示子进程 stdout 事件。
+   */
+  app.get("/api/envoy/missions/:id/stream", async (c) => {
+    const missionId = c.req.param("id");
+    const mission = await envoyDb().get(MISSIONS_COLLECTION, missionId);
+    if (!mission) return c.json({ error: "Mission not found", code: "MISSION_NOT_FOUND" }, 404);
+
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream({
+      start(controller) {
+        // 幂等收尾：[DONE]/abort 竞态下重复 close/重复 enqueue 会 throw TypeError（uncaught）
+        let unsubscribe: (() => void) | null = null;
+        let closed = false;
+        const closeOnce = () => {
+          if (closed) return;
+          closed = true;
+          try { controller.close(); } catch { /* 已关闭 */ }
+        };
+        const stop = () => { try { unsubscribe?.(); } catch { /* noop */ } };
+        unsubscribe = missionSupervisor.subscribeMissionEvents(missionId, (event) => {
+          if (event && typeof event === "object" && (event as { type?: string }).type === "[DONE]") {
+            controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+            closeOnce();
+            return;
+          }
+          try {
+            controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+          } catch {
+            // 流已关闭（客户端断开竞态）：停订即可，不再投递
+            stop();
+          }
+        });
+        if (!unsubscribe) {
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: "error", message: "Mission not found" })}\n\n`));
+          closeOnce();
+          return;
+        }
+        c.req.raw.signal.addEventListener("abort", () => {
+          stop();
+          closeOnce();
+        });
+      },
+    });
+    return new Response(stream, {
+      headers: {
+        "Content-Type": "text/event-stream",
+        "Cache-Control": "no-cache",
+        Connection: "keep-alive",
+      },
+    });
+  });
+
   app.get("/api/envoy/missions/:id/replay", async (c) => {
     const mission = await envoyDb().get(MISSIONS_COLLECTION, c.req.param("id"));
     if (!mission) return c.json({ error: "Mission not found", code: "MISSION_NOT_FOUND" }, 404);
@@ -2679,9 +2760,13 @@ export function createHarnessServer(options: ServerOptions = {}) {
     const list = await sessionRepo.listMeta(
       workspaceId ? (s) => s.workspaceId === workspaceId : undefined
     );
+    // 断裂4（TASK-167）：两个独立真值并列，不再合并进同一布尔——
+    // isRunning = 主轮次在途（executionHub）；envoyAlive = 特使子进程存活/挂起（supervisor）。
+    // 合并会让「特使在跑」伪装成「主 agent 在跑」，侧栏脉冲点失真。
     const enriched = list.map((s) => ({
       ...s,
-      isRunning: executionHub.isRunning(s.id) || missionSupervisor.hasRunningMissionsForSession(s.id),
+      isRunning: executionHub.isRunning(s.id),
+      envoyAlive: missionSupervisor.hasRunningMissionsForSession(s.id),
     }));
     return c.json(enriched);
   });
@@ -2718,6 +2803,8 @@ export function createHarnessServer(options: ServerOptions = {}) {
     return c.json({
       ...session,
       isRunning,
+      // 断裂4（TASK-167）：特使存活独立真值（与列表端点同口径）
+      envoyAlive: missionSupervisor.hasRunningMissionsForSession(session.id),
       activeRun: activeRun
         ? {
             turnId: activeRun.turnId,

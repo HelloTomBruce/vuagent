@@ -94,6 +94,14 @@ export interface SessionExecutionHubOptions {
 
 export class SessionExecutionHub {
   private activeRuns = new Map<string, ActiveExecution>();
+  /**
+   * 会话级广播序号（跨 run 单调不归零，2026-12-25 缺陷修复）：
+   * 客户端 lastSeq 是会话级水位且跨 run 持久；seq 若按 run 归零，新短 run 的
+   * 事件 seq 必然 ≤ 旧水位——重连时 `fromSeq > latestSeq` 被误判为「seq 空间换代」
+   * 触发全量重放，空闲心跳每 5s 重建一条一模一样的 assistant 轮（用户实测 9 条）。
+   * seq 必须会话级单调，换代检测（fromSeq > latestSeq）才只对「server 重启归零」成立。
+   */
+  private sessionSeq = new Map<string, number>();
   /** 运维事件出口（TASK-051）：preempt/abort 等生命周期事件 */
   private sink: HarnessEventSink;
   /** 跨副本租约（Redis 形态可选；缺省单副本无租约语义） */
@@ -117,6 +125,13 @@ export class SessionExecutionHub {
   /** 外置缓冲读取（路由层重连回放用；未启用返回 undefined） */
   getEventLog(): EventLogStore | undefined {
     return this.eventLog;
+  }
+
+  /** 分配下一个广播 seq：run 内自增 + 会话级水位同步落（跨 run 单调） */
+  private nextSeq(run: ActiveExecution): number {
+    const n = ++run.seqCounter;
+    this.sessionSeq.set(run.sessionId, n);
+    return n;
   }
 
   /** 外置缓冲追加（fire-and-forget fail-open） */
@@ -266,7 +281,7 @@ export class SessionExecutionHub {
       isDone: false,
       drainResolve,
       drainPromise,
-      seqCounter: 0,
+      seqCounter: this.sessionSeq.get(req.sessionId) ?? 0,
     };
     this.activeRuns.set(req.sessionId, run);
 
@@ -324,7 +339,7 @@ export class SessionExecutionHub {
         // 让 AgentLoop 的中止分支走完 turn_end 并 appendTurn 落库
         for await (const event of eventStream) {
           // TASK-054：广播时注入递增 seq（事件寻址，增量重连去重用）
-          const sequenced = Object.assign({}, event, { seq: ++run.seqCounter });
+          const sequenced = Object.assign({}, event, { seq: this.nextSeq(run) });
           run.events.push(sequenced);
           // TASK-090：缓冲上限淘汰最旧（seq 保序），缺口由 subscribeFromSeq 检测并诚实回退全量
           if (run.events.length > RUN_EVENT_BUFFER_CAP) {
@@ -344,7 +359,7 @@ export class SessionExecutionHub {
         const errorMsg = err instanceof Error ? err.message : String(err);
         const errEvent: HarnessStreamEvent & { seq?: number } = Object.assign(
           { type: "error" as const, message: errorMsg },
-          { seq: ++run.seqCounter }
+          { seq: this.nextSeq(run) }
         );
         run.events.push(errEvent);
         // 评审 #9：终态事件与普通事件同一 seq 序列同步落外置缓冲——
@@ -469,7 +484,8 @@ export class SessionExecutionHub {
     } else {
       const oldest = run.events.length > 0 ? seqOf(run.events[0]) : null;
       // 评审 #2：客户端 seq 空间换代检测——fromSeq 超前于本 run 全部已知 seq
-      // （重启后 seqCounter 归零 / 新 run 重新计数）时，缓冲里没有任何可信增量，
+      // （2026-12-25 起 seq 会话级跨 run 单调，此处只对「server 重启后 sessionSeq
+      // 内存归零」成立）时，缓冲里没有任何可信增量，
       // 静默 live 会永久丢事件；诚实语义 = 从缓冲头全量重放并标 full
       // （与缓冲淘汰缺口同一处理）。恰好追平（fromSeq === 已知最大 seq）仍是
       // 活跃 run 的正常 live 契约，不在此列。
@@ -524,7 +540,7 @@ export class SessionExecutionHub {
       turnId: run.turnId,
       reason: cause.protocolReason,
     };
-    const seq = ++run.seqCounter;
+    const seq = this.nextSeq(run);
     run.events.push(Object.assign(abortedEvent, { seq }));
     if (run.events.length > RUN_EVENT_BUFFER_CAP) {
       run.events.splice(0, run.events.length - RUN_EVENT_BUFFER_CAP);
