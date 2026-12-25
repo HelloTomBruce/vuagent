@@ -22,24 +22,29 @@ const RANK_TO_MODE: readonly EffectivePermissionMode[] = ["auto", "review", "rea
 /**
  * 解析请求级与会话级权限的交集（更严者生效）。
  *
- * - 请求未声明时默认 review（Harness 默认形态：高风险工具走 HITL 审批）
- * - 会话未声明（undefined/空串）时不参与交集，仅请求级约束生效
- * - 未识别的字符串按 review 处理（安全降级，而非放行）
+ * - 双声明：取更严者（request 只能收紧，不能放宽 session 信任基线）
+ * - 单边声明：以声明方为准（request 显式声明 = 该对象的自我声明；session 声明 = 会话信任档）
+ * - 双缺省：fail-closed review
+ * - 未识别字符串按 review 降级
  *
- * 注意：工作区级硬闸门（read-only 工作区在任何模式含 auto 下拦写工具）
- * 不在此函数内——它由 agent-loop 依据 workspace.permission 单独判定，
- * 系统提示词中会一并声明。
+ * 工作区级硬闸门（read-only 工作区在任何模式含 auto 下拦写工具）也不在此函数内。
  */
 export function resolveEffectivePermissionMode(
   reqPermission?: string,
   sessionPermission?: string
 ): EffectivePermissionMode {
-  const reqRank = PERMISSION_RANK[reqPermission || "review"] ?? PERMISSION_RANK.review;
   const trimmed = sessionPermission?.trim();
   const sessionRank = trimmed
     ? (PERMISSION_RANK[trimmed] ?? PERMISSION_RANK.review)
-    : reqRank;
-  return RANK_TO_MODE[Math.max(reqRank, sessionRank) - 1];
+    : undefined;
+  const reqRank = reqPermission
+    ? (PERMISSION_RANK[reqPermission] ?? PERMISSION_RANK.review)
+    : undefined;
+  const rank =
+    reqRank !== undefined && sessionRank !== undefined
+      ? Math.max(reqRank, sessionRank) // 双声明：更严者（request 只收紧）
+      : (reqRank ?? sessionRank ?? PERMISSION_RANK.review);
+  return RANK_TO_MODE[rank - 1];
 }
 
 /**

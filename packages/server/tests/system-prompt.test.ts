@@ -88,18 +88,24 @@ describe("resolveEffectivePermissionMode：请求级∩会话级取更严者", (
     expect(resolveEffectivePermissionMode("auto", "  ")).toBe("auto");
   });
 
-  it("请求级未声明按 review 兜底：会话声明只能更严、不能放宽安全默认", () => {
-    // TASK-012 既定语义：req 未声明 = review（安全默认），session=auto 无法放宽；
-    // session 声明比默认更严（read-only）时生效
-    expect(resolveEffectivePermissionMode(undefined, "auto")).toBe("review");
+  it("req 未声明 = 继承会话档位（2026-12-25 语义修正）", () => {
+    // session.permission 是用户经创建/改档 UI 显式存储的信任基线（宽松杠杆在人手）——
+    // 内核缺省地板不得压回用户决定（旧语义 req 缺省=review 导致会话改档 auto 死键：
+    // auto-turn 等不透传 permission 的发起路径永远 review）。request 显式声明时仍只能收紧。
+    expect(resolveEffectivePermissionMode(undefined, "auto")).toBe("auto");
     expect(resolveEffectivePermissionMode(undefined, "read-only")).toBe("read-only");
+    // 会话未存储档位（undefined/空白）→ 保留 fail-closed 默认 review
+    expect(resolveEffectivePermissionMode(undefined, undefined)).toBe("review");
+    expect(resolveEffectivePermissionMode(undefined, "  ")).toBe("review");
   });
 
-  it("交集取更严者（read-only > review > auto）", () => {
+  it("交集取更严者（v2 求交语义：read-only > review > auto）", () => {
+    // 主 agent 轮次档位：req 与 session 求交（更严者生效）；
+    // 特使侧：请求声明 envelope 档、子会话无 session 档 → 单边声明以请求为准，天然独立于父会话档。
     expect(resolveEffectivePermissionMode("auto", "read-only")).toBe("read-only");
     expect(resolveEffectivePermissionMode("read-only", "auto")).toBe("read-only");
-    expect(resolveEffectivePermissionMode("auto", "review")).toBe("review");
     expect(resolveEffectivePermissionMode("review", "auto")).toBe("review");
+    expect(resolveEffectivePermissionMode("auto", "review")).toBe("review");
   });
 
   it("readonly 别名与未识别值安全降级", () => {
