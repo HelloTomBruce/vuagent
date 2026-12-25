@@ -137,6 +137,7 @@ const TOP_LEVEL_KEYS = [
   "policy",
   "tools",
   "channel",
+  "resumeOf",
   "lineage",
 ] as const;
 
@@ -155,6 +156,8 @@ export const MissionEnvelopeSchema = Type.Object({
   policy: Type.Optional(PolicyInputSchema),
   tools: Type.Optional(ToolsSchema),
   channel: Type.Optional(ChannelSchema),
+  /** 续跑：引用既有 mission——载入其子会话最新 checkpoint 断点继续执行（换模型/续任务） */
+  resumeOf: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
   lineage: Type.Optional(LineageSchema),
 });
 
@@ -280,6 +283,7 @@ export function parseEnvelope(raw: unknown): ParseEnvelopeResult {
   const result: Record<string, unknown> = {
     specVersion,
     ...(typeof cleaned.missionId === "string" ? { missionId: cleaned.missionId } : {}),
+    ...(typeof cleaned.resumeOf === "string" ? { resumeOf: cleaned.resumeOf } : {}),
     mission: missionCleaned,
   };
 

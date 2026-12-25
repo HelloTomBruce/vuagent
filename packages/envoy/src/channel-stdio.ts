@@ -1,10 +1,14 @@
 import type { ActionHub, ActionResponse } from "@vuagent/server";
+import { ENVOY_EVENT_PROTOCOL_VERSION } from "@vuagent/server";
 
 /**
  * stdio 双向通道（envoy-design.md §6）：
- * - 出：NDJSON 事件行（progress 原始流事件含 suspended + 终态 report 行）写 stdout；
+ * - 出：NDJSON 事件行（progress 原始流事件含 suspended + 终态 report 行）写 stdout，
+ *   统一打 pv 协议 stamp（server 侧据此留痕版本漂移，2026-12-25）；
  * - 入：stdin 逐行 JSON 裁决（{type:"approval-response", actionId, decision}）→
- *   hub.resolveAction；管道关闭 → 全部在途 escalate abortAction（fail-closed）。
+ *   hub.resolveAction，并向 stdout 回 action_ack 事件（送达闭环——父侧可判定
+ *   「裁决行已被子进程消费」，避免「父已放行、子静默等待」的盲区）；
+ *   管道关闭 → 全部在途 escalate abortAction（fail-closed）。
  *
  * 模式对齐 MCP stdio——单进程形态下「审批升级给派发方」不占端口、不设回调。
  */
@@ -45,9 +49,13 @@ export class StdioChannel {
     this.stdin = options.stdin;
   }
 
-  /** 写一行 NDJSON 事件（progress 原始事件 / 终态前的任何中间事件） */
+  /** 写一行 NDJSON 事件（progress 原始事件 / 终态前的任何中间事件）；统一打 pv 协议 stamp */
   writeEvent(event: unknown): void {
-    this.options.stdout.write(`${JSON.stringify(event)}\n`);
+    const stamped =
+      event && typeof event === "object" && !("pv" in event)
+        ? { ...(event as Record<string, unknown>), pv: ENVOY_EVENT_PROTOCOL_VERSION }
+        : event;
+    this.options.stdout.write(`${JSON.stringify(stamped)}\n`);
   }
 
   /**
@@ -96,6 +104,9 @@ export class StdioChannel {
       note: parsed.note ?? `dispatcher:${parsed.decision}`,
     };
     hub.resolveAction(parsed.actionId, payload);
+    // 裁决回执（2026-12-25）：父侧 answer() 写入后只能盲等——此事件让 supervisor
+    // 能确认「裁决行已被子进程消费」，超时未收到即管道/版本漂移留痕
+    this.writeEvent({ type: "action_ack", actionId: parsed.actionId });
   }
 
   /** 解除 stdin 监听（不关流——流归进程所有） */

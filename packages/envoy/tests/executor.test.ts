@@ -174,7 +174,7 @@ describe("runMission 集成（P0 主形态）", () => {
     const result = await run;
     expect(result.exitCode).toBe(0);
     const { events, report } = parseStdout();
-    // 全程无 suspended（escalate 规则全部降级 auto）
+    // 全程无 suspended（auto 档内核不请求审批）
     expect(events.some((e) => (e as { type?: string }).type === "suspended")).toBe(false);
     expect(report.ok).toBe(true);
     if (!report.ok) return;
@@ -185,6 +185,60 @@ describe("runMission 集成（P0 主形态）", () => {
       (report.report.policyDecisions ?? []).every((d) => !String(d.reason).includes("escalate"))
     ).toBe(true);
   });
+
+  it("resumeOf：换模型续跑——复用原子会话最新 checkpoint，已完成工作不重做", async () => {
+    // Mission A：正常完成（子会话 + checkpoints 落 missions.db）
+    const driverA = new EnvoyMockDriver([
+      [{ type: "tool_call", id: "c1", name: "bash_run", arguments: { command: "echo step-one" } }],
+      [{ type: "tool_call", id: "c2", name: "finish_task", arguments: { summary: "A 完成" } }],
+    ]);
+    const specA = JSON.parse(makeSpec({ mission: { permission: "auto" } }));
+    const runA = await runMission({
+      specText: JSON.stringify(specA),
+      dataDir: ctx.dataDir,
+      mainDbPath: ctx.mainDbPath,
+      stdout: ctx.stdout,
+      stderr: ctx.stderr,
+      modelDriver: driverA,
+    });
+    expect(runA.exitCode).toBe(0);
+    const { report: reportA } = parseStdout();
+    expect(reportA.ok).toBe(true);
+    if (!reportA.ok) return;
+    const childSessionId = reportA.report.sessionId as string;
+
+    // Mission B：resumeOf=A + 换模型（byo 不同 model）+ 继续指令
+    const driverB = new EnvoyMockDriver([
+      [{ type: "tool_call", id: "c1", name: "finish_task", arguments: { summary: "B 续跑完成" } }],
+    ]);
+    const specB = JSON.parse(makeSpec({
+      prompt: "继续完成上述任务（换模型续跑）",
+      mission: { permission: "auto", title: "B-resume" },
+    }));
+    specB.llm = { profileId: "prof-other-model" };
+    // resumeOf 指向 mission id（从 missions.db 读 A 的行 id）
+    const layer = createEnvoyDataLayer({ dataDir: ctx.dataDir });
+    cleanupLayers.push(layer);
+    const rows = await layer.missions.list();
+    specB.resumeOf = rows[rows.length - 1].id;
+
+    const runB = await runMission({
+      specText: JSON.stringify(specB),
+      dataDir: ctx.dataDir,
+      mainDbPath: ctx.mainDbPath,
+      stdout: ctx.stdout,
+      stderr: ctx.stderr,
+      modelDriver: driverB,
+    });
+    expect(runB.exitCode).toBe(0);
+    const { report: reportB } = parseStdout();
+    expect(reportB.ok).toBe(true);
+    if (!reportB.ok) return;
+    expect(reportB.report.status).toBe("completed");
+    expect(reportB.report.summary).toBe("B 续跑完成");
+    // 关键断言：复用原子会话（断点上下文所在），未新建会话
+    expect(reportB.report.sessionId).toBe(childSessionId);
+  }, 30_000);
 
   it("permission=auto：deny 规则保持硬（档位不放宽明确禁止）", async () => {
     const driver = new EnvoyMockDriver([

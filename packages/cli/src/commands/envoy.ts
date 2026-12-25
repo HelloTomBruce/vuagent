@@ -1,6 +1,6 @@
 import fs from "node:fs";
-import { resolveDataPaths } from "@vuagent/server";
-import { runMission } from "@vuagent/envoy";
+import { resolveDataPaths, type DataPaths } from "@vuagent/server";
+import { runMission, type RunMissionOptions } from "@vuagent/envoy";
 
 /**
  * `vuagent envoy run` —— agent 派发任务的子命令（envoy-design.md §3/§5）。
@@ -35,6 +35,28 @@ function readStdin(): Promise<string> {
     });
     process.stdin.on("end", () => resolve(text));
   });
+}
+
+/**
+ * runMission 选项装配（唯一入口——runEnvoyCommand 与测试共用）：
+ * **stdin 必须透传 process.stdin**——StdioChannel 的裁决回写通道（派发方
+ * answer_mission → supervisor → 子进程 stdin → PolicyActionHub）。漏传时
+ * attach() 早退，裁决写进管道无人读，特使无限挂起（2026-12-25 用户实测缺陷：
+ * 父已放行、子进程静默等待，「半天没反应」）。
+ */
+export function buildRunMissionOptions(args: {
+  specText: string;
+  paths: DataPaths;
+  signal: AbortSignal;
+}): RunMissionOptions {
+  return {
+    specText: args.specText,
+    dataDir: args.paths.dataDir.path,
+    mainDbPath: args.paths.dbPath.path,
+    mcpConfigPath: args.paths.mcpConfigPath?.path,
+    signal: args.signal,
+    stdin: process.stdin,
+  };
 }
 
 export async function runEnvoyCommand(argv: string[]): Promise<number> {
@@ -85,13 +107,9 @@ export async function runEnvoyCommand(argv: string[]): Promise<number> {
   process.once("SIGINT", onSignal);
   process.once("SIGTERM", onSignal);
   try {
-    const result = await runMission({
-      specText,
-      dataDir: paths.dataDir.path,
-      mainDbPath: paths.dbPath.path,
-      mcpConfigPath: paths.mcpConfigPath?.path,
-      signal: controller.signal,
-    });
+    const result = await runMission(
+      buildRunMissionOptions({ specText, paths, signal: controller.signal }),
+    );
     for (const message of result.errors) {
       console.error(`envoy: ${message}`);
     }

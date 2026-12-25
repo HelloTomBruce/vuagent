@@ -159,7 +159,8 @@ async function resolveMcpConfigPath(
   allowlist: string[] | undefined
 ): Promise<string | undefined> {
   if (!mcpConfigPath || !fs.existsSync(mcpConfigPath)) return undefined;
-  if (!allowlist || allowlist.length === 0) return mcpConfigPath;
+  // TASK-165：白名单起步——envelope.tools.mcp 缺省 = 不启用任何 MCP server（schema 契约）
+  if (!allowlist || allowlist.length === 0) return undefined;
   let raw: { mcpServers?: Record<string, unknown> };
   try {
     raw = JSON.parse(await fsp.readFile(mcpConfigPath, "utf8")) as { mcpServers?: Record<string, unknown> };
@@ -293,6 +294,8 @@ export async function runMission(opts: RunMissionOptions): Promise<RunMissionRes
       errors: ['envelope.tools.skills：P0 仅支持 ["*"]（继承全部）；按名收紧为 P1 能力'],
     };
   }
+  // TASK-165：特使工具面白名单起步——技能/MCP 缺省关闭，仅 envelope 显式白名单开启
+  const skillsAllowAll = Array.isArray(skills) && skills.includes("*");
 
   // 2) prompt 解析（promptFile → 读入；恰好其一已由 schema 校验）
   let prompt = envelope.mission.prompt;
@@ -348,6 +351,9 @@ export async function runMission(opts: RunMissionOptions): Promise<RunMissionRes
     harness = createHarnessServer({
       storageDriver: routing,
       actionHub: hub,
+      // TASK-165：特使角色——工具面白名单起步（不注册编排工具；技能/MCP 仅在 envelope 白名单开启）
+      role: "envoy",
+      ...(skillsAllowAll ? { skills: true } : {}),
       ...(effectiveMcpConfigPath ? { mcpConfigPath: effectiveMcpConfigPath } : {}),
       ...(opts.modelDriver ? { modelDriver: opts.modelDriver } : {}),
     });
@@ -402,15 +408,59 @@ export async function runMission(opts: RunMissionOptions): Promise<RunMissionRes
     }
 
     // 4) 工作区 + 会话 + mission 记录（workspace 软引用：路径恒存 + 已注册 id 快照）
-    const ws = await harness.workspaceRepo.create({
-      name: envelope.mission.title ?? "envoy-mission",
-      rootPath: envelope.mission.workspace,
-      permission: "read-write",
-    });
-    const session = await harness.sessionRepo.create({
-      workspaceId: ws.id,
-      title: envelope.mission.title ?? "envoy mission",
-    });
+    // 续跑（resumeOf）：复用原 mission 的子会话/工作区，从最新 checkpoint 断点继续
+    const resumeOf = typeof envelope.resumeOf === "string" ? envelope.resumeOf : undefined;
+    let resumeSession: Awaited<ReturnType<typeof harness.sessionRepo.get>> | undefined;
+    let resumeCheckpointId: string | undefined;
+    if (resumeOf) {
+      const prevRow = await layer.missions.get(resumeOf);
+      if (!prevRow) {
+        return { exitCode: ENVOY_EXIT_CODES.FAILED, errors: [`resumeOf 指向的 mission 不存在: ${resumeOf}`] };
+      }
+      if (!prevRow.workspacePath) {
+        // 旧行无 workspacePath 快照 → 无法校验工作区一致性，续跑会把断点上下文
+        // 混入可能完全不同的工作区——fail-closed，拒绝续跑
+        return {
+          exitCode: ENVOY_EXIT_CODES.FAILED,
+          errors: [`resumeOf 原 mission 行缺少 workspacePath 快照，无法校验工作区一致性: ${resumeOf}`],
+        };
+      }
+      if (prevRow.workspacePath !== envelope.mission.workspace) {
+        return {
+          exitCode: ENVOY_EXIT_CODES.FAILED,
+          errors: [`resumeOf 工作区不一致: 原 ${prevRow.workspacePath} vs 当前 ${envelope.mission.workspace}`],
+        };
+      }
+      resumeSession = await harness.sessionRepo.get(prevRow.sessionId);
+      if (!resumeSession) {
+        return { exitCode: ENVOY_EXIT_CODES.FAILED, errors: [`resumeOf 原会话缺失: ${prevRow.sessionId}`] };
+      }
+      const lastTurn = resumeSession.turns[resumeSession.turns.length - 1];
+      const cps = lastTurn?.checkpoints ?? [];
+      resumeCheckpointId = cps.length > 0 ? cps[cps.length - 1].id : undefined;
+      if (!resumeCheckpointId) {
+        return {
+          exitCode: ENVOY_EXIT_CODES.FAILED,
+          errors: [`resumeOf 原 mission 无可续跑 checkpoint（turnId=${lastTurn?.id ?? "?"}）`],
+        };
+      }
+      stderr.write(
+        `envoy: 续跑 mission=${resumeOf} session=${prevRow.sessionId} checkpoint=${resumeCheckpointId}\n`
+      );
+    }
+    const ws = resumeSession
+      ? undefined
+      : await harness.workspaceRepo.create({
+          name: envelope.mission.title ?? "envoy-mission",
+          rootPath: envelope.mission.workspace,
+          permission: "read-write",
+        });
+    const session = resumeSession
+      ? resumeSession
+      : await harness.sessionRepo.create({
+          workspaceId: ws!.id,
+          title: envelope.mission.title ?? "envoy mission",
+        });
     let workspaceIdSnapshot: string | undefined;
     if (layer.mainDb) {
       const mainWorkspaces = await new WorkspaceRepository(layer.mainDb).list();
@@ -462,10 +512,11 @@ export async function runMission(opts: RunMissionOptions): Promise<RunMissionRes
     let toolCalls = 0;
     const request: AgentTurnRequest = {
       sessionId: session.id,
-      workspaceId: ws.id,
+      workspaceId: ws?.id ?? session.workspaceId, // resume：沿用原子会话的工作区
       prompt,
-      source: "user",
       permission: effectiveMode as AgentTurnRequest["permission"],
+      // 续跑：以原会话最新 checkpoint 的消息快照为历史起点（TASK-101），prompt 作继续指令
+      ...(resumeCheckpointId ? { resumeFromCheckpointId: resumeCheckpointId } : {}),
       ...(modelProfileId ? { modelProfileId } : {}),
       ...(modelOverride ? { modelOverride } : {}),
       maxSteps: budget.maxSteps,
