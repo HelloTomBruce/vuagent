@@ -1,42 +1,53 @@
 import fs from "node:fs";
 import path from "node:path";
-import { spawn as nodeSpawn, type ChildProcess } from "node:child_process";
-import { fileURLToPath } from "node:url";
-import { likePrefix } from "../storage/keys.js";
 import { SQLiteStorageDriver } from "../storage/drivers/sqlite.driver.js";
+import {
+  ENVOY_EVENT_PROTOCOL_VERSION,
+  EVENTS_RETAIN_CAP,
+  MISSIONS_COLLECTION,
+  TERMINAL_STATUSES,
+  exitCodeToStatus,
+  isControlEvent,
+  reportStatusToMissionStatus,
+  MissionSupervisorError,
+  type MissionEscalation,
+  type MissionStatus,
+} from "./mission-events.js";
+import {
+  realMissionSpawn,
+  resolveEnvoyLaunch,
+  type MissionChildHandle,
+  type MissionSpawnFn,
+} from "./mission-process.js";
+import { MissionMailHub, type MissionMailEntry } from "./mission-mailbox.js";
+import { MissionStore } from "./mission-persistence.js";
 
-/**
- * MissionSupervisor（envoy-orchestration-p1-design.md §2）：
- * server 侧特使进程池——spawn `envoy run` 子进程（P0 形态复用）、事件缓冲、
- * 等待器队列、裁决回写（stdin 管道）、暂停/恢复/取消、级联删除、并发硬闸。
- *
- * 与 envoy 包的关系：server 不依赖 @vuagent/envoy（依赖方向 envoy → server），
- * 子进程产出经 NDJSON 以结构等价类型消费（duck-type，字段缺失容忍）。
- *
- * 数据面纪律：不写 server 主库；对 missions.db 仅 supervisor 的 paused 标记与
- * 终态级联删除（missions.db 属 envoy 平面库，子进程是唯一常规写者）。
- */
+// 兼容再导出：observatory / tests / envoy 包等历史消费方从本模块 import，
+// 拆分（2026-12-25）后入口保持不变——契约在 mission-events，进程面在 mission-process。
+export {
+  ENVOY_EVENT_PROTOCOL_VERSION,
+  EVENTS_RETAIN_CAP,
+  MISSIONS_COLLECTION,
+  TERMINAL_STATUSES,
+  exitCodeToStatus,
+  isControlEvent,
+  reportStatusToMissionStatus,
+  MissionSupervisorError,
+} from "./mission-events.js";
+export type { MissionStatus, MissionEscalation } from "./mission-events.js";
+export {
+  realMissionSpawn,
+  resolveEnvoyLaunch,
+  type EnvoyLaunch,
+  type MissionChildHandle,
+  type MissionSpawnFn,
+  type MissionSpawnOpts,
+} from "./mission-process.js";
+export { MissionMailHub } from "./mission-mailbox.js";
+export type { MissionMailEntry } from "./mission-mailbox.js";
 
 /** mission 运行态（paused 为 supervisor 侧状态——子进程被 OS 冻结不自知） */
-export type MissionStatus =
-  | "running"
-  | "paused"
-  | "completed"
-  | "failed"
-  | "budget_exhausted"
-  | "approval_denied"
-  | "cancelled";
 
-export interface MissionEscalation {
-  actionId: string;
-  tool: string;
-  args: Record<string, unknown>;
-  /** 父 agent / answer 是否已回写裁决 */
-  resolved: boolean;
-  decision?: "approve" | "deny" | "moot";
-  /** 答复指导语（顺管道传入子任务上下文，审计留存） */
-  note?: string;
-}
 
 /** EnvoyReport 的结构等价子集（server 侧 duck-type，容忍字段缺失） */
 export interface MissionReportLike {
@@ -59,6 +70,8 @@ export interface MissionRunState {
   status: MissionStatus;
   /** progress NDJSON 事件缓冲（原始事件，观测面直接消费） */
   events: unknown[];
+  /** 事件订阅者（实时流式详情：console 详情页实时消费子进程 stdout） */
+  subscribers: Set<(event: unknown) => void>;
   escalations: MissionEscalation[];
   report?: MissionReportLike;
   sessionId?: string;
@@ -67,25 +80,6 @@ export interface MissionRunState {
   startedAt: number;
   finishedAt?: number;
 }
-
-export interface MissionChildHandle {
-  writeStdin(line: string): void;
-  kill(signal: string): void;
-  onStdoutLine(cb: (line: string) => void): void;
-  onStderrLine(cb: (line: string) => void): void;
-  onExit(cb: (info: { code: number | null; signal: string | null }) => void): void;
-}
-
-export interface MissionSpawnOpts {
-  /** 子进程工作目录（tsx 源码形态必须指向 packages/cli） */
-  cwd?: string;
-}
-
-export type MissionSpawnFn = (
-  cmd: string,
-  args: string[],
-  opts?: MissionSpawnOpts
-) => MissionChildHandle;
 
 export interface MissionSupervisorOptions {
   /** 数据目录（missions.db 解析为 <dataDir>/missions.db；原样传给子进程 --data-dir） */
@@ -105,20 +99,12 @@ export interface MissionSupervisorOptions {
    * 宿主据此判断是否启动空闲 auto-turn）。抛异常不阻断事件投递。
    */
   onEvent?: (sessionId: string) => void;
-}
-
-export class MissionSupervisorError extends Error {
-  constructor(
-    readonly code:
-      | "MISSION_NOT_FOUND"
-      | "CAP_REACHED"
-      | "PAUSE_UNSUPPORTED"
-      | "INVALID_STATE"
-      | "ENTRY_NOT_FOUND",
-    message: string
-  ) {
-    super(message);
-  }
+  /** 悬挂提醒 sweep 周期（ms；测试注入小值）——缺省 30s */
+  sweepIntervalMs?: number;
+  /** escalation 无裁决悬挂提醒阈值（ms）——缺省 5 分钟 */
+  escalationRemindMs?: number;
+  /** answer 写入后无 ack 的判定超时（ms）——缺省 10s */
+  answerAckTimeoutMs?: number;
 }
 
 interface MissionWaiter {
@@ -132,14 +118,6 @@ export type MissionWaitOutcome =
   | { kind: "paused"; missionId: string }
   | { kind: "timeout"; missionId: string };
 
-export interface MissionMailEntry {
-  seq: number;
-  missionId: string;
-  parentSessionId?: string;
-  kind: "escalation" | "settled" | "paused";
-  payload: Record<string, unknown>;
-  at: number;
-}
 
 export interface MissionMailbox {
   /** 需要裁决的询问（answer_mission 消费） */
@@ -163,22 +141,6 @@ export interface MissionMailbox {
   stillRunning: number;
 }
 
-const TERMINAL_STATUSES: ReadonlySet<MissionStatus> = new Set([
-  "completed",
-  "failed",
-  "budget_exhausted",
-  "approval_denied",
-  "cancelled",
-]);
-
-const MISSIONS_COLLECTION = "envoy_missions";
-/** envoy 编排诊断日志开关（VUAGENT_ENVOY_DEBUG=1 时输出 stderr 轨迹） */
-const ENVOY_DEBUG = process.env.VUAGENT_ENVOY_DEBUG === "1";
-export { MISSIONS_COLLECTION };
-const SESSIONS_COLLECTION = "sessions";
-const TURNS_COLLECTION = "session_turns";
-const CHECKPOINTS_COLLECTION = "session_checkpoints";
-
 /**
  * 启动形态解析（envoy 子进程如何被拉起）。
  *
@@ -188,88 +150,9 @@ const CHECKPOINTS_COLLECTION = "session_checkpoints";
  * 已在真实 pnpm console 环境复现——特使秒 failed 无 report 的根因）。
  * 顺序：显式 entry（编译产物形态）> VUAGENT_ENVOY_ENTRY > dev tsx 形态 > dist fallback。
  */
-export interface EnvoyLaunch {
-  cmd: string;
-  /** spawn 的参数前缀（后续由 supervisor 追加 envoy run --spec ... --data-dir ...） */
-  baseArgs: string[];
-  /** 子进程工作目录（tsx 形态必须 = packages/cli，源码相对导入与依赖解析依赖它） */
-  cwd?: string;
-}
-
-export function resolveEnvoyLaunch(explicitEntry?: string): EnvoyLaunch {
-  const entry = explicitEntry ?? process.env.VUAGENT_ENVOY_ENTRY;
-  if (entry) return { cmd: process.execPath, baseArgs: [entry] };
-  const cliDir = fileURLToPath(new URL("../../../cli", import.meta.url));
-  const cliSrc = path.join(cliDir, "src", "main.ts");
-  const tsxBin = fileURLToPath(
-    new URL("../../../server/node_modules/.bin/tsx", import.meta.url)
-  );
-  if (fs.existsSync(cliSrc) && fs.existsSync(tsxBin)) {
-    return { cmd: tsxBin, baseArgs: [cliSrc], cwd: cliDir };
-  }
-  const dist = path.join(cliDir, "dist", "main.js");
-  if (fs.existsSync(dist)) return { cmd: process.execPath, baseArgs: [dist] };
-  throw new MissionSupervisorError(
-    "ENTRY_NOT_FOUND",
-    "找不到 envoy CLI 入口：设置 VUAGENT_ENVOY_ENTRY，或构建 packages/cli（pnpm --filter @vuagent/cli build），或在 monorepo 内开发（自动 tsx 直跑源码）"
-  );
-}
-
-/** 真实 spawn 适配器：child_process → MissionChildHandle（stdout 按行拆分） */
-export function realMissionSpawn(cmd: string, args: string[], opts?: MissionSpawnOpts): MissionChildHandle {
-  const child: ChildProcess = nodeSpawn(cmd, args, {
-    stdio: ["pipe", "pipe", "pipe"],
-    env: process.env,
-    ...(opts?.cwd ? { cwd: opts.cwd } : {}),
-  });
-  const splitLines = (stream: NodeJS.ReadableStream | null, cb: (line: string) => void) => {
-    if (!stream) return;
-    let buf = "";
-    stream.setEncoding("utf8");
-    stream.on("data", (chunk: string) => {
-      buf += chunk;
-      let idx: number;
-      while ((idx = buf.indexOf("\n")) >= 0) {
-        const line = buf.slice(0, idx).trim();
-        buf = buf.slice(idx + 1);
-        if (line) cb(line);
-      }
-    });
-  };
-  return {
-    writeStdin: (line) => child.stdin?.write(`${line}\n`),
-    kill: (signal) => child.kill(signal as NodeJS.Signals),
-    onStdoutLine: (cb) => splitLines(child.stdout, cb),
-    onStderrLine: (cb) => splitLines(child.stderr, cb),
-    onExit: (cb) => {
-      child.on("exit", (code, signal) => cb({ code, signal }));
-      child.on("error", () => cb({ code: null, signal: "spawn-error" }));
-    },
-  };
-}
-
-function exitCodeToStatus(code: number, hasReport: boolean): MissionStatus {
-  if (code === 130) return "cancelled";
-  if (code === 2) return "budget_exhausted";
-  if (code === 3) return "approval_denied";
-  if (code === 0) return hasReport ? "completed" : "failed";
-  return "failed";
-}
-
-function reportStatusToMissionStatus(raw: string): MissionStatus {
-  switch (raw) {
-    case "completed":
-    case "failed":
-    case "budget_exhausted":
-    case "approval_denied":
-    case "cancelled":
-      return raw;
-    default:
-      return "failed";
-  }
-}
-
 interface MissionEntry {
+  /** 协议 stamp 漂移已留痕（每 mission 至多告警一次） */
+  protocolWarned?: boolean;
   state: MissionRunState;
   child: MissionChildHandle;
   specPath: string;
@@ -281,21 +164,60 @@ interface MissionEntry {
 
 export class MissionSupervisor {
   private readonly entries = new Map<string, MissionEntry>();
-  private missionsDb?: SQLiteStorageDriver;
-  /** session 级事件队列（空闲自动触发的数据源，2026-12-24） */
-  private eventQueues = new Map<string, Array<Record<string, unknown>>>();
-  /** 连续 auto-turn 计数器（防无限循环） */
-  private autoTurnCounters = new Map<string, number>();
-  /** 事件信箱（envoy-orchestration-p1-design.md：pull 式 hook——check_missions 消费） */
-  private mail: MissionMailEntry[] = [];
-  private mailSeq = 0;
-  /** 各父会话的已消费水位（信箱语义：check 即读走，保持父上下文精瘦） */
-  private mailWatermarks = new Map<string, number>();
+  /** missions.db 读写面（paused 标记 / 级联删除 / 孤儿回收）——见 mission-persistence.ts */
+  private readonly store: MissionStore;
+  /** 事件信箱 + session 队列 + 防循环计数——见 mission-mailbox.ts */
+  private readonly mailHub: MissionMailHub;
   private seq = 0;
   /** 运行期覆盖（设置中心 PATCH 即时生效；优先于构造参） */
   private maxConcurrentOverride?: number;
 
-  constructor(private readonly options: MissionSupervisorOptions) {}
+  /** 悬挂提醒 sweep（escalation 长期未裁决 → 一次性提醒入队；answer 无 ack → 诊断留痕） */
+  private sweepTimer?: ReturnType<typeof setInterval>;
+
+  constructor(private readonly options: MissionSupervisorOptions) {
+    this.mailHub = new MissionMailHub(options.onEvent);
+    this.store = new MissionStore(options.dataDir);
+    // 挂起等裁决的特使没有超时（设计特性），但"等人"不能静默——
+    // sweep 周期巡检：超阈值未裁决的询问一次性提醒（入 auto-turn 队列），
+    // 已裁决但 ack 超时的答复 stderr 留痕（管道投递失败可见）。
+    const sweepInterval = this.options.sweepIntervalMs ?? 30_000;
+    this.sweepTimer = setInterval(() => this.sweepEscalations(), sweepInterval);
+    (this.sweepTimer as { unref?: () => void }).unref?.();
+  }
+
+  private sweepEscalations(): void {
+    const remindMs = this.options.escalationRemindMs ?? 5 * 60_000;
+    const ackMs = this.options.answerAckTimeoutMs ?? 10_000;
+    const now = Date.now();
+    for (const entry of this.entries.values()) {
+      if (TERMINAL_STATUSES.has(entry.state.status)) continue;
+      for (const escalation of entry.state.escalations) {
+        if (!escalation.resolved) {
+          // 悬挂提醒：每条询问至多一次（重复提醒由父 agent 重新处置触发新事件）
+          if (!escalation.reminded && now - escalation.askedAt > remindMs) {
+            escalation.reminded = true;
+            this.appendMail(entry, "escalation", {
+              actionId: escalation.actionId,
+              tool: escalation.tool,
+              args: escalation.args,
+              reminder: true,
+            });
+          }
+        } else if (
+          escalation.decisionAt !== undefined &&
+          escalation.ackAt === undefined &&
+          !escalation.deliveryUnconfirmed &&
+          now - escalation.decisionAt > ackMs
+        ) {
+          escalation.deliveryUnconfirmed = true;
+          console.error(
+            `[envoy:answer] ACK 超时 mission=${entry.state.missionId} actionId=${escalation.actionId}——裁决行可能未被子进程消费（管道断/版本漂移），请检查子进程状态`
+          );
+        }
+      }
+    }
+  }
 
   /** 设置中心接线（envoy.maxConcurrentMissions；0 = 不限；非法值忽略） */
   setMaxConcurrent(n: number): void {
@@ -355,6 +277,7 @@ export class MissionSupervisor {
         ...(meta?.parentSessionId ? { parentSessionId: meta.parentSessionId } : {}),
         status: "running",
         events: [],
+        subscribers: new Set(),
         escalations: [],
         startedAt: now,
       },
@@ -383,13 +306,51 @@ export class MissionSupervisor {
     }
     if (typeof event !== "object" || event === null) return;
     const e = event as Record<string, unknown>;
+    // 协议 stamp 漂移留痕（#6）：子进程（外部 CLI 可能与服务端不同版本）写入的
+    // stream 平面事件缺 pv 或版本不符 → stderr 告警（每 mission 一次），事件照收（前向兼容）
+    if (
+      typeof e.type === "string" &&
+      !entry.protocolWarned &&
+      e.pv !== ENVOY_EVENT_PROTOCOL_VERSION
+    ) {
+      entry.protocolWarned = true;
+      console.error(
+        `[envoy:pipe] 协议版本漂移 mission=${entry.state.missionId} 事件 pv=${String(e.pv)} 期望 ${ENVOY_EVENT_PROTOCOL_VERSION}——外部 CLI 与 server 版本可能不一致，事件按前向兼容口径处理`
+      );
+    }
     entry.state.events.push(event);
+    // 缓冲裁剪（#5）：delta 级事件只作实时扇出，超限从最旧开始删非控制面事件
+    // （suspended/aborted/action_ack/report 永不淘汰）——长跑 mission 内存不再随时长线性膨胀
+    if (entry.state.events.length > EVENTS_RETAIN_CAP) {
+      let need = entry.state.events.length - EVENTS_RETAIN_CAP;
+      let i = 0;
+      while (need > 0 && i < entry.state.events.length) {
+        const ev = entry.state.events[i];
+        if (typeof ev === "object" && ev !== null && isControlEvent(ev as Record<string, unknown>)) {
+          i += 1; // 控制面事件跳过不删
+          continue;
+        }
+        entry.state.events.splice(i, 1);
+        need -= 1;
+      }
+    }
+    // 实时广播（详情页订阅者）
+    for (const sub of entry.state.subscribers) {
+      try { sub(event); } catch { /* 单个订阅者异常不阻断 */ }
+    }
+
+    if (e.type === "action_ack" && typeof e.actionId === "string") {
+      // 裁决回执（#3）：子进程确认消费裁决行——送达闭环
+      const escalation = entry.state.escalations.find((a) => a.actionId === e.actionId);
+      if (escalation) escalation.ackAt = Date.now();
+    }
 
     if (e.type === "suspended" && typeof e.actionId === "string") {
       entry.state.escalations.push({
         actionId: e.actionId,
         tool: typeof e.toolName === "string" ? e.toolName : "unknown",
         args: (e.args as Record<string, unknown>) ?? {},
+        askedAt: Date.now(),
         resolved: false,
       });
       this.appendMail(entry, "escalation", {
@@ -499,50 +460,17 @@ export class MissionSupervisor {
   }
 
   /** 信箱投递（内存态：随 server 生命周期；父上下文精瘦靠 seq 水位消费） */
+  /** 投递事件（信箱/队列/回调细节在 MissionMailHub） */
   private appendMail(
     entry: MissionEntry,
     kind: MissionMailEntry["kind"],
     payload: Record<string, unknown>
   ): void {
-    // 事件队列同步投递（空闲自动触发的数据源，2026-12-24）
-    const parentSessionId = entry.state.parentSessionId;
-    if (ENVOY_DEBUG) {
-      console.error(`[envoy:event] appendMail kind=${kind} missionId=${entry.state.missionId} parentSessionId=${parentSessionId ?? "undefined"} payload=${JSON.stringify(payload).slice(0, 120)}`);
-    }
-    if (parentSessionId) {
-      const queue = this.eventQueues.get(parentSessionId) ?? [];
-      queue.push({
-        seq: this.mailSeq + 1, // 与信箱共用 seq
-        missionId: entry.state.missionId,
-        kind,
-        payload,
-        at: Date.now(),
-      });
-      this.eventQueues.set(parentSessionId, queue);
-    }
-    this.mail.push({
-      seq: (this.mailSeq += 1),
-      missionId: entry.state.missionId,
-      parentSessionId: entry.state.parentSessionId,
+    this.mailHub.append(
+      { missionId: entry.state.missionId, parentSessionId: entry.state.parentSessionId },
       kind,
-      payload,
-      at: Date.now(),
-    });
-    // 内存信箱有界：保留最近 500 条（正常情况下消费水位推进，不会堆积）
-    if (this.mail.length > 500) this.mail.splice(0, this.mail.length - 500);
-    // 事件到达回调（事件驱动，非轮询——宿主据此启动空闲 auto-turn）
-    if (parentSessionId) {
-      if (ENVOY_DEBUG) {
-        console.error(`[envoy:event] firing onEvent for session=${parentSessionId} hasCallback=${typeof this.options.onEvent === "function"}`);
-      }
-      try {
-        this.options.onEvent?.(parentSessionId);
-      } catch (err) {
-        if (ENVOY_DEBUG) {
-          console.error(`[envoy:event] onEvent callback error: ${err instanceof Error ? err.message : err}`);
-        }
-      }
-    }
+      payload
+    );
   }
 
   /**
@@ -551,10 +479,7 @@ export class MissionSupervisor {
    * 并推进该会话消费水位——信箱语义「check 即读走」，保持父上下文精瘦。
    */
   check(parentSessionId?: string): MissionMailbox {
-    const watermark = this.mailWatermarks.get(parentSessionId ?? "") ?? 0;
-    const fresh = this.mail.filter(
-      (m) => m.seq > watermark && (m.parentSessionId ?? "") === (parentSessionId ?? "")
-    );
+    const fresh = this.mailHub.freshSince(parentSessionId);
     const box: MissionMailbox = {
       pendingAnswers: [],
       newlySettled: [],
@@ -594,19 +519,18 @@ export class MissionSupervisor {
         (s) => s.parentSessionId === parentSessionId && s.status === "running"
       ).length;
     }
-    const lastSeq = fresh.length > 0 ? fresh[fresh.length - 1].seq : watermark;
-    this.mailWatermarks.set(parentSessionId ?? "", lastSeq);
     return box;
   }
 
   /** session 是否有待处理特使事件 */
   hasEvents(sessionId: string): boolean {
-    return (this.eventQueues.get(sessionId)?.length ?? 0) > 0;
+    return this.mailHub.hasEvents(sessionId);
   }
 
   /**
    * session 是否有进行中的特使（含挂起等待审批的）
-   * 供 /api/sessions isRunning 联动 + maybeAutoTurn 空闲判定
+   * 供 /api/sessions（列表）与 /api/sessions/:id（详情）的 envoyAlive 字段
+   * （断裂4/TASK-167：与 isRunning 分维度，不再合并进同一布尔）
    */
   hasRunningMissionsForSession(sessionId: string): boolean {
     return this.list().some(
@@ -616,33 +540,24 @@ export class MissionSupervisor {
 
   /** 获取所有有待处理事件的 session id 列表（空闲自动触发扫描用） */
   eventQueueSessions(): string[] {
-    return [...this.eventQueues.keys()].filter((k) => (this.eventQueues.get(k)?.length ?? 0) > 0);
+    return this.mailHub.eventQueueSessions();
   }
 
   /** 取走指定 session 的全部事件（drain 清空，防重复触发） */
   drainEvents(sessionId: string): Array<Record<string, unknown>> {
-    const events = this.eventQueues.get(sessionId) ?? [];
-    this.eventQueues.delete(sessionId);
-    return events;
+    return this.mailHub.drainEvents(sessionId);
   }
 
   /** 连续 auto-turn 计数 +1；返回当前计数 */
   incrementAutoTurn(sessionId: string): number {
-    const n = (this.autoTurnCounters.get(sessionId) ?? 0) + 1;
-    this.autoTurnCounters.set(sessionId, n);
-    return n;
+    return this.mailHub.incrementAutoTurn(sessionId);
   }
 
   /** 用户主动发消息 → 重置计数（新意图优先于事件处理） */
   resetAutoTurnCounter(sessionId: string): void {
-    this.autoTurnCounters.delete(sessionId);
+    this.mailHub.resetAutoTurnCounter(sessionId);
   }
 
-  /**
-   * 读单个 mission 的完整 report（结论契约消费面）：
-   * 内存命中（活 mission，瞬时）→ miss（重启/5min 清理后/外部 CLI 派发）走 missions.db 行。
-   * console 详情 API 同款读取面（observatory），agent 工具复用不另挖库。
-   */
   async readReport(
     missionId: string,
     /** 属主校验（可选）：非该会话派发的 mission 返回 undefined（防跨会话读取） */
@@ -654,17 +569,33 @@ export class MissionSupervisor {
       return entry.state.report;
     }
     try {
-      const row = await this.missionsDbDriver().get<{
+      const row = await this.store.getMissionRow<{
         id?: string;
         lineage?: { parentSessionId?: string };
         report?: MissionReportLike;
-      }>(MISSIONS_COLLECTION, missionId);
+      }>(missionId);
       if (!row) return undefined;
       if (ownerSessionId && row.lineage?.parentSessionId !== ownerSessionId) return undefined;
       return row.report;
     } catch {
       return undefined; // 读取失败按未知处理（fail-closed，不向调用方泄露差异）
     }
+  }
+
+  /** 订阅特使事件流（实时详情：回放缓冲 + 实时追加；终态后补 [DONE]） */
+  subscribeMissionEvents(
+    missionId: string,
+    onEvent: (event: unknown) => void
+  ): (() => void) | null {
+    const entry = this.entries.get(missionId);
+    if (!entry) return null;
+    for (const ev of entry.state.events) onEvent(ev);
+    if (TERMINAL_STATUSES.has(entry.state.status)) {
+      onEvent({ type: "[DONE]" });
+      return () => {};
+    }
+    entry.state.subscribers.add(onEvent);
+    return () => entry.state.subscribers.delete(onEvent);
   }
 
   get(missionId: string): MissionRunState | undefined {
@@ -700,6 +631,7 @@ export class MissionSupervisor {
     );
     escalation.resolved = true;
     escalation.decision = decision;
+    escalation.decisionAt = Date.now();
     if (note) escalation.note = note;
     this.wakeAll(entry);
     return true;
@@ -719,7 +651,7 @@ export class MissionSupervisor {
     entry.paused = true;
     entry.state.status = "paused";
     this.appendMail(entry, "paused", {});
-    void this.markPauseInDb(missionId, true);
+    void this.store.markPaused(missionId, true);
     this.wakeAll(entry);
   }
 
@@ -733,7 +665,7 @@ export class MissionSupervisor {
     entry.child.kill("SIGCONT");
     entry.paused = false;
     entry.state.status = "running";
-    void this.markPauseInDb(missionId, false);
+    void this.store.markPaused(missionId, false);
     this.wakeAll(entry);
   }
 
@@ -759,11 +691,9 @@ export class MissionSupervisor {
     if (entry && !TERMINAL_STATUSES.has(entry.state.status)) {
       throw new MissionSupervisorError("INVALID_STATE", "运行中的 mission 不可删除，请先取消");
     }
-    const driver = this.missionsDbDriver();
     let sessionId: string | undefined = entry?.state.sessionId ?? entry?.state.report?.sessionId;
     if (!entry) {
-      const row = await driver.get<{ status?: string; sessionId?: string }>(
-        MISSIONS_COLLECTION,
+      const row = await this.store.getMissionRow<{ status?: string; sessionId?: string }>(
         missionId
       );
       if (!row) {
@@ -777,52 +707,13 @@ export class MissionSupervisor {
       }
       if (typeof row.sessionId === "string") sessionId = row.sessionId;
     }
-    await driver.delete(MISSIONS_COLLECTION, missionId);
-    if (!sessionId) return;
-    await driver.delete(SESSIONS_COLLECTION, sessionId);
-    // session_turns / session_checkpoints：生产行是 wrapper { index, turn }——
-    // 行内无顶层 id 可判，级联删除改走 kv_store 键前缀直删（keys.ts likePrefix
-    // 与仓储同源：先转义元字符再追加通配符）
-    const database = (
-      driver as unknown as {
-        database?: {
-          prepare: (sql: string) => { run: (...params: unknown[]) => void };
-        };
-      }
-    ).database;
-    if (database) {
-      const prefix = likePrefix(`${sessionId}:`);
-      database
-        .prepare("DELETE FROM kv_store WHERE collection = ? AND id LIKE ? ESCAPE '\\'")
-        .run(TURNS_COLLECTION, prefix);
-      database
-        .prepare("DELETE FROM kv_store WHERE collection = ? AND id LIKE ? ESCAPE '\\'")
-        .run(CHECKPOINTS_COLLECTION, prefix);
-    } else {
-      // 非 SQLite 形态（理论不达）：退化为全表扫描 + 行内判断（wrapper/顶层双兼容）
-      const turns = await driver.list<{ id?: string; turn?: { id?: string } }>(TURNS_COLLECTION);
-      for (const row of turns) {
-        const rowId = typeof row.id === "string" ? row.id : row.turn?.id;
-        if (typeof rowId === "string" && rowId.startsWith(`${sessionId}:`)) {
-          await driver.delete(TURNS_COLLECTION, rowId);
-        }
-      }
-      const checkpoints = await driver.list<{ id?: string; turn?: { id?: string } }>(
-        CHECKPOINTS_COLLECTION
-      );
-      for (const row of checkpoints) {
-        const rowId = typeof row.id === "string" ? row.id : row.turn?.id;
-        if (typeof rowId === "string" && rowId.startsWith(`${sessionId}:`)) {
-          await driver.delete(CHECKPOINTS_COLLECTION, rowId);
-        }
-      }
-    }
+    await this.store.cascadeDelete(missionId, sessionId);
     if (entry) this.entries.delete(missionId);
   }
 
   /** missions.db 只读访问器（观测面 API 数据源；同属 envoy 平面库） */
   getMissionDb(): SQLiteStorageDriver {
-    return this.missionsDbDriver();
+    return this.store.db();
   }
 
   /** 收尾：全部子进程终止 + 计时器清理（server close 时调用） */
@@ -836,7 +727,7 @@ export class MissionSupervisor {
    */
   async recoverStaleRows(): Promise<void> {
     try {
-      const driver = this.missionsDbDriver();
+      const driver = this.store.db();
       const rows = await driver.list<{ id: string; status?: string; pid?: number }>(
         MISSIONS_COLLECTION
       );
@@ -869,6 +760,7 @@ export class MissionSupervisor {
   }
 
   shutdown(): void {
+    if (this.sweepTimer) clearInterval(this.sweepTimer);
     for (const entry of this.entries.values()) {
       if (entry.cancelKillTimer) clearTimeout(entry.cancelKillTimer);
       if (!TERMINAL_STATUSES.has(entry.state.status)) {
@@ -891,33 +783,6 @@ export class MissionSupervisor {
     return entry;
   }
 
-  /** missions.db 惰性单例（paused 标记 / 级联删除用） */
-  private missionsDbDriver(): SQLiteStorageDriver {
-    if (!this.missionsDb) {
-      this.missionsDb = new SQLiteStorageDriver(
-        path.join(this.options.dataDir, "missions.db")
-      );
-    }
-    return this.missionsDb;
-  }
-
-  /** paused 标记落 mission 记录（同属 envoy 平面库；fail-open） */
-  private async markPauseInDb(missionId: string, paused: boolean): Promise<void> {
-    try {
-      const driver = this.missionsDbDriver();
-      const row = await driver.get<{ status?: string } & Record<string, unknown>>(
-        MISSIONS_COLLECTION,
-        missionId
-      );
-      if (!row) return;
-      await driver.set(MISSIONS_COLLECTION, missionId, {
-        ...row,
-        status: paused ? "paused" : "running",
-      });
-    } catch {
-      // 观测面状态标记 fail-open（子进程报告仍是事实源）
-    }
-  }
 }
 
 function tempRoot(): string {

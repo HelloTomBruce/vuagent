@@ -23,6 +23,12 @@ import type {
 
 export interface MissionToolsDeps {
   supervisor: MissionSupervisor;
+  /** 父会话当前模型档案 id（特使缺省继承父会话模型用；未传则不继承） */
+  getSessionModelProfile?: (sessionId: string) => Promise<string | undefined>;
+  /** 已配置模型档案清单（list_models 工具数据面；密钥由调用方剥离） */
+  listModelProfiles?: () => Promise<
+    Array<{ id: string; name: string; provider: string; model: string; apiKey?: string }>
+  >;
 }
 
 const BUDGET_DEFAULTS = {
@@ -81,7 +87,8 @@ function compileBudget(budget: Record<string, unknown> | undefined): Record<stri
 function compileEnvelope(
   args: Record<string, unknown>,
   ctx: ToolExecutionContext,
-  budget: Record<string, number>
+  budget: Record<string, number>,
+  inheritedModelProfileId?: string
 ): Record<string, unknown> {
   const workspace = typeof args.workspace === "string" && args.workspace
     ? args.workspace
@@ -99,6 +106,12 @@ function compileEnvelope(
         ? { permission: args.permission }
         : {}),
     },
+    // LLM 来源：显式 modelProfileId 优先，缺省继承父会话当前档（同款模型直觉）
+    ...(typeof args.modelProfileId === "string" && args.modelProfileId
+      ? { llm: { profileId: args.modelProfileId } }
+      : inheritedModelProfileId
+        ? { llm: { profileId: inheritedModelProfileId } }
+        : {}),
     policy: { inline: policy },
     ...(Array.isArray(args.mcp) && args.mcp.length > 0
       ? { tools: { mcp: args.mcp } }
@@ -139,6 +152,18 @@ const BUDGET_PARAM = Type.Optional(
   )
 );
 /** 权限三档（与 kernel permissionMode 同值域；派发时设定，特使级生效） */
+/** 特使编排工具权威名单（envoy 子进程 registry 移除依据——禁止嵌套派发） */
+export const MISSION_TOOL_NAMES: ReadonlySet<string> = new Set([
+  "dispatch_mission",
+  "check_missions",
+  "get_missions",
+  "answer_mission",
+  "get_mission_report",
+  "pause_mission",
+  "resume_mission",
+  "cancel_mission",
+]);
+
 const PERMISSION_PARAM = Type.Optional(
   Type.Union([Type.Literal("auto"), Type.Literal("review"), Type.Literal("read-only")], {
     description:
@@ -190,6 +215,9 @@ export function createMissionOrchestrationTools(deps: MissionToolsDeps): Harness
       "询问用 answer_mission 答复（note 携带指导语写进特使上下文）。" +
       "权限三档（permission，缺省 review）：高频只读调研场景用 auto 免逐工具审批；" +
       "敏感操作场景用 review；read-only 只留读取面。" +
+      "模型（modelProfileId，缺省继承父会话当前模型）——特使与派发方同款模型。"+
+      "续跑（resumeOf）：特使因 429/限流等失败时，换 modelProfileId 并引用原 missionId，" +
+      "从 checkpoint 断点继续执行、已完成工作不重做。"+
       "策略提示：未命中白名单动作的兜底行为二选一——①permission 档位（推荐，" +
       'auto=自动放行 / review=询问派发方，显式声明时覆盖 policy 里的 ["*"] 兜底规则）；' +
       '②policy 兜底规则（未声明 permission 时生效）。' +
@@ -203,6 +231,15 @@ export function createMissionOrchestrationTools(deps: MissionToolsDeps): Harness
       policy: POLICY_PARAM,
       mcp: MCP_PARAM,
       permission: PERMISSION_PARAM,
+      modelProfileId: Type.Optional(
+        Type.String({
+          minLength: 1,
+          maxLength: 128,
+          description:
+            "特使使用的模型档案 id（设置-模型供应商中配置）。缺省继承父会话当前模型；" +
+            "父会话未指定时回落主库默认档案。",
+        })
+      ),
     }),
     riskLevel: "medium",
     requiresApproval: false,
@@ -213,10 +250,26 @@ export function createMissionOrchestrationTools(deps: MissionToolsDeps): Harness
       const args = (ctx.args ?? {}) as Record<string, unknown>;
       let envelope: Record<string, unknown>;
       try {
-        envelope = compileEnvelope(args, ctx, compileBudget(args.budget as Record<string, unknown> | undefined));
+        const explicitProfile = typeof args.modelProfileId === "string" && args.modelProfileId;
+        const inheritedProfile = explicitProfile
+          ? undefined
+          : ctx.sessionId
+            ? await deps.getSessionModelProfile?.(ctx.sessionId)
+            : undefined;
+        envelope = compileEnvelope(
+          args,
+          ctx,
+          compileBudget(args.budget as Record<string, unknown> | undefined),
+          inheritedProfile
+        );
       } catch (err) {
         return errResult(err);
       }
+      // 续跑引用（顶层字段）：换模型/续任务时指向原 mission
+      if (typeof args.resumeOf === "string" && args.resumeOf) {
+        envelope.resumeOf = args.resumeOf;
+      }
+
       let missionId: string;
       try {
         missionId = deps.supervisor.dispatch(JSON.stringify(envelope), {
@@ -284,6 +337,37 @@ export function createMissionOrchestrationTools(deps: MissionToolsDeps): Harness
             : box.newlySettled.length > 0
               ? "有特使完成：report 摘要在各自条目中"
               : "暂无新事件。不要继续轮询本工具：特使有新事件时系统会自动开新轮次通知你。现在请继续主任务或正常收尾（finish_task）。",
+      };
+    },
+  };
+
+  const listModelsTool: HarnessTool = {
+    name: "list_models",
+    description:
+      "查询已配置的模型档案清单（id/名称/供应商/模型名）——dispatch_mission 的 " +
+      "modelProfileId 取值来源；current 标注本会话当前使用的档案。" +
+      "只读、无审批；apiKey 永不出现在结果中。",
+    parameters: Type.Object({}),
+    riskLevel: "low",
+    requiresApproval: false,
+    writesWorkspace: false,
+    category: "control",
+    deferrable: false,
+    execute: async (ctx) => {
+      if (!deps.listModelProfiles) return errResult(new Error("模型档案查询未接入"));
+      const profiles = await deps.listModelProfiles();
+      const current = ctx.sessionId
+        ? await deps.getSessionModelProfile?.(ctx.sessionId)
+        : undefined;
+      return {
+        current: current ?? null,
+        models: profiles.map((p) => ({
+          id: p.id,
+          name: p.name,
+          provider: p.provider,
+          model: p.model,
+          ...(current === p.id ? { current: true } : {}),
+        })),
       };
     },
   };
@@ -382,6 +466,7 @@ export function createMissionOrchestrationTools(deps: MissionToolsDeps): Harness
     listTool,
     answerTool,
     reportTool,
+    listModelsTool,
     lifecycle(
       "pause_mission",
       (sup, id) => sup.pause(id),

@@ -311,6 +311,128 @@ describe("/api/sessions/:id/stream 增量重连（TASK-090）", () => {
     expect(text).toContain('"turn_start"');
     await chat2Res.text();
   });
+
+  it("缺陷回归（2026-12-25 429 快速失败轮丢失）：done run 无 fromSeq 挂载 → 内存缓冲全量补看 + [DONE]", async () => {
+    const { app } = scriptedServer();
+    const chatRes = await app.request("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: LOCAL_ORIGIN },
+      body: JSON.stringify({ prompt: "hello", sessionId: "sess-fast-fail" }),
+    });
+    await chatRes.text(); // 消费流；run 结束（done）但内存缓冲保留
+
+    // 轮次结束后（模拟 console 心跳错过整个 4.4s 轮次窗口后重连）
+    const res = await app.request("/api/sessions/sess-fast-fail/stream", {
+      headers: { Origin: LOCAL_ORIGIN },
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/event-stream");
+    expect(res.headers.get("x-vuagent-history-only")).toBe("1");
+    const text = await Promise.race([res.text(), sleep(3000).then(() => "timeout")]);
+    expect(text).not.toBe("timeout");
+    // 不再返回 JSON {isRunning:false}——事件全量补看 + [DONE]（错误轮不再静默丢失）
+    expect(text).toContain('"turn_start"');
+    expect(text).toContain("[DONE]");
+    const lastSeqMatch = [...text.matchAll(/"seq":(\d+)/g)].map((m) => Number(m[1]));
+    expect(lastSeqMatch.length).toBeGreaterThan(0);
+  });
+
+  it("缺陷回归：done run 带 lastSeq 心跳重连 → 空回放 + [DONE]（不重复入列）", async () => {
+    const { app } = scriptedServer();
+    const chatRes = await app.request("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: LOCAL_ORIGIN },
+      body: JSON.stringify({ prompt: "hello", sessionId: "sess-heartbeat-after-done" }),
+    });
+    await chatRes.text();
+
+    // 首挂全量补看，提取本 run 末位 seq（console pump 会记录为 sub.lastSeq）
+    const first = await app.request("/api/sessions/sess-heartbeat-after-done/stream", {
+      headers: { Origin: LOCAL_ORIGIN },
+    });
+    const firstText = await Promise.race([first.text(), sleep(3000).then(() => "timeout")]);
+    expect(firstText).not.toBe("timeout");
+    const seqs = [...firstText.matchAll(/"seq":(\d+)/g)].map((m) => Number(m[1]));
+    const latest = Math.max(...seqs);
+
+    // 心跳重连：lastSeq 已追平 → live 空回放 + [DONE]（turn_start 等事件不再重复）
+    const second = await app.request("/api/sessions/sess-heartbeat-after-done/stream", {
+      headers: { Origin: LOCAL_ORIGIN, "Last-Event-ID": String(latest) },
+    });
+    expect(second.headers.get("content-type")).toContain("text/event-stream");
+    const secondText = await Promise.race([second.text(), sleep(3000).then(() => "timeout")]);
+    expect(secondText).not.toBe("timeout");
+    expect(secondText).toContain("[DONE]");
+    expect(secondText).not.toContain('"turn_start"');
+    expect(secondText).not.toContain('"text_delta"');
+  });
+
+  it("缺陷回归（2026-12-25 特使后消息重复 9 条）：seq 会话级单调跨 run，短 run 心跳不触发换代全量重放", async () => {
+    // 根因：seq 曾按 run 归零计数，客户端水位是会话级只增——新短 run 的 seq 全部
+    // ≤ 旧水位，心跳重连时 fromSeq > latestSeq 被误判「换代」→ 全量重放 →
+    // 每次空闲心跳（5s）新建一条一模一样的 assistant 轮（用户实测 9 条）。
+    const mockDriver = new MockDriver();
+    mockDriver.setScript({
+      // run1 长轮（多事件，推高客户端水位）；run2 短轮（seq 若归零则全部低于水位）
+      steps: [
+        [
+          { type: "text", text: "long-a" },
+          { type: "text", text: "long-b" },
+          { type: "text", text: "long-c" },
+        ],
+        [{ type: "text", text: "short" }],
+      ],
+    });
+    const { app } = createHarnessServer({ dbPath: ":memory:", modelDriver: mockDriver });
+
+    // Run 1
+    const chat1 = await app.request("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: LOCAL_ORIGIN },
+      body: JSON.stringify({ prompt: "first", sessionId: "sess-dup" }),
+    });
+    await chat1.text();
+    const first = await app.request("/api/sessions/sess-dup/stream", {
+      headers: { Origin: LOCAL_ORIGIN },
+    });
+    const firstText = await Promise.race([first.text(), sleep(3000).then(() => "timeout")]);
+    expect(firstText).not.toBe("timeout");
+    const seqs1 = [...firstText.matchAll(/"seq":(\d+)/g)].map((m) => Number(m[1]));
+    const max1 = Math.max(...seqs1);
+    expect(max1).toBeGreaterThan(1);
+
+    // Run 2（短轮）
+    const chat2 = await app.request("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: LOCAL_ORIGIN },
+      body: JSON.stringify({ prompt: "second", sessionId: "sess-dup" }),
+    });
+    await chat2.text();
+    const second = await app.request("/api/sessions/sess-dup/stream", {
+      headers: { Origin: LOCAL_ORIGIN },
+    });
+    const secondText = await Promise.race([second.text(), sleep(3000).then(() => "timeout")]);
+    expect(secondText).not.toBe("timeout");
+    const seqs2 = [...secondText.matchAll(/"seq":(\d+)/g)].map((m) => Number(m[1]));
+    // 核心断言 ①：seq 会话级单调——run2 起点延续 run1 末位，不归零重计
+    const min2 = Math.min(...seqs2);
+    expect(min2).toBe(max1 + 1);
+    const max2 = Math.max(...seqs2);
+
+    // 客户端水位模拟（useChatStream 口径：跨 run 只增不减）
+    const watermark = Math.max(max1, max2);
+
+    // 核心断言 ②：心跳重连（fromSeq = 会话级水位）→ 空回放 + [DONE]，无 turn_start
+    // （旧缺陷形态：水位 > 本 run latestSeq → 误判换代 → 全量重放 → 重复消息）
+    const hb = await app.request("/api/sessions/sess-dup/stream", {
+      headers: { Origin: LOCAL_ORIGIN, "Last-Event-ID": String(watermark) },
+    });
+    const hbText = await Promise.race([hb.text(), sleep(3000).then(() => "timeout")]);
+    expect(hbText).not.toBe("timeout");
+    expect(hbText).toContain("[DONE]");
+    expect(hbText).not.toContain('"turn_start"');
+    expect(hbText).not.toContain('"text_delta"');
+  });
 });
 
 /* ==========================================================================

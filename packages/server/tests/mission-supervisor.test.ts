@@ -306,6 +306,96 @@ describe("MissionSupervisor（envoy-orchestration-p1-design.md §2）", () => {
     expect(row).toBeUndefined();
   });
 
+  it("时序竞态：escalate 在父轮 running 期间到达 → 父轮结束（onTurnSettled）→ auto-turn 补查", async () => {
+    const sup = makeSupervisor();
+    const id = sup.dispatch("{}", { parentSessionId: "parent-1" });
+    // 模拟父轮 running：isRunning=true 时 escalate 到达
+    ctx.child.emitLine(
+      JSON.stringify({ type: "suspended", actionId: "a-race", toolName: "bash_run", args: {} })
+    );
+    // 事件已入队（父忙期间）
+    expect(sup.hasEvents("parent-1")).toBe(true);
+    // 父轮结束 → onTurnSettled 补查（由 server.ts 接线消费，supervisor 侧只验证队列非空）
+    // 此处验证事件确实入队（竞态窗口内的事件不丢）
+    const events = sup.drainEvents("parent-1");
+    expect(events).toHaveLength(1);
+    expect(events[0].kind).toBe("escalation");
+    expect(events[0].missionId).toBe(id);
+  });
+
+  it("裁决 ack 回执：action_ack 事件 → escalation.ackAt 落（送达闭环，2026-12-25）", () => {
+    const sup = makeSupervisor();
+    const id = sup.dispatch("{}", { parentSessionId: "parent-ack" });
+    ctx.child.emitLine(
+      JSON.stringify({ type: "suspended", actionId: "a-ack", toolName: "bash_run", args: {} })
+    );
+    expect(sup.answer(id, "a-ack", "approve", "放行")).toBe(true);
+    // 子进程写回 ack（真实链路由 StdioChannel 在消费裁决行后产生；此处模拟 stdout 行）
+    ctx.child.emitLine(JSON.stringify({ type: "action_ack", actionId: "a-ack", pv: 1 }));
+    const esc = sup.get(id)?.escalations.find((a) => a.actionId === "a-ack");
+    expect(esc?.ackAt).toBeGreaterThan(0);
+    expect(esc?.decisionAt).toBeGreaterThan(0);
+    sup.shutdown();
+  });
+
+  it("悬挂提醒：escalation 超 remindMs 未裁决 → 一次性提醒入队（不重复轰炸）", async () => {
+    const sup = makeSupervisor({ sweepIntervalMs: 20, escalationRemindMs: 50 });
+    const id = sup.dispatch("{}", { parentSessionId: "parent-remind" });
+    ctx.child.emitLine(
+      JSON.stringify({ type: "suspended", actionId: "a-r", toolName: "bash_run", args: {} })
+    );
+    expect(sup.drainEvents("parent-remind")).toHaveLength(1); // 原始询问事件
+    await new Promise((r) => setTimeout(r, 120));
+    const reminded = sup.drainEvents("parent-remind");
+    expect(reminded).toHaveLength(1);
+    expect((reminded[0].payload as Record<string, unknown>).reminder).toBe(true);
+    expect(sup.get(id)?.escalations[0]?.reminded).toBe(true);
+    // 已提醒过 → sweep 不再入队
+    await new Promise((r) => setTimeout(r, 60));
+    expect(sup.drainEvents("parent-remind")).toHaveLength(0);
+    sup.shutdown();
+  });
+
+  it("answer 无 ack 超时 → deliveryUnconfirmed 诊断留痕（不触发 auto-turn）", async () => {
+    const sup = makeSupervisor({ sweepIntervalMs: 20, answerAckTimeoutMs: 50 });
+    const id = sup.dispatch("{}", { parentSessionId: "parent-acktimeout" });
+    ctx.child.emitLine(
+      JSON.stringify({ type: "suspended", actionId: "a-t", toolName: "bash_run", args: {} })
+    );
+    expect(sup.answer(id, "a-t", "deny")).toBe(true);
+    await new Promise((r) => setTimeout(r, 120));
+    const esc = sup.get(id)?.escalations.find((a) => a.actionId === "a-t");
+    expect(esc?.deliveryUnconfirmed).toBe(true);
+    // 诊断路径不入 auto-turn 队列（防轰炸）
+    expect(sup.drainEvents("parent-acktimeout")).toHaveLength(1); // 仅原始询问
+    sup.shutdown();
+  });
+
+  it("缓冲裁剪：delta 级事件超限从最旧删除，控制面事件永不淘汰", () => {
+    const sup = makeSupervisor();
+    const id = sup.dispatch("{}", { parentSessionId: "parent-trim" });
+    ctx.child.emitLine(
+      JSON.stringify({ type: "suspended", actionId: "a-c", toolName: "bash_run", args: {} })
+    );
+    for (let i = 0; i < 450; i += 1) {
+      ctx.child.emitLine(JSON.stringify({ type: "text_delta", seq: i + 1, delta: "x" }));
+    }
+    const st = sup.get(id);
+    expect(st?.events.length).toBeLessThanOrEqual(400);
+    // suspended（控制面）仍在；最旧的 text_delta 已被裁掉
+    expect(st?.events.some((e) => (e as { type?: string }).type === "suspended")).toBe(true);
+    expect(st?.events.some((e) => (e as { type?: string; seq?: number }).seq === 1)).toBe(false);
+    sup.shutdown();
+  });
+
+  it("协议 stamp 漂移：无 pv 事件照收（前向兼容，留痕不拒收）", () => {
+    const sup = makeSupervisor();
+    const id = sup.dispatch("{}", { parentSessionId: "parent-pv" });
+    ctx.child.emitLine(JSON.stringify({ type: "text_delta", seq: 1, delta: "old-cli" }));
+    expect(sup.get(id)?.events.length).toBe(1);
+    sup.shutdown();
+  });
+
   it("auto-turn 计数：increment 递增，reset 重置", () => {
     const sup = makeSupervisor();
     expect(sup.incrementAutoTurn("sess-1")).toBe(1);

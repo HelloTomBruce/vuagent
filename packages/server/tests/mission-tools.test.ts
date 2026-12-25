@@ -99,6 +99,57 @@ describe("编排工具组（envoy-orchestration-p1-design.md §1）", () => {
     expect(state?.parentSessionId).toBe("parent-1");
   });
 
+  it("list_models：档案清单脱敏（无 apiKey）+ current 标注本会话当前档", async () => {
+    const sup = new MissionSupervisor({ dataDir: ctx.dir, envoyEntry: "/fake/e.js", spawnFn: () => ctx.child });
+    const tools = createMissionOrchestrationTools({
+      supervisor: sup,
+      getSessionModelProfile: async () => "prof-b",
+      listModelProfiles: async () => [
+        { id: "prof-a", name: "A", provider: "openai", model: "gpt-x", apiKey: "sk-secret" },
+        { id: "prof-b", name: "B", provider: "anthropic", model: "claude-x" },
+      ],
+    });
+    const byName = Object.fromEntries(tools.map((t) => [t.name, t]));
+    const result = (await byName["list_models"].execute({
+      ...baseCtx,
+      args: {},
+    })) as { current: string | null; models: Array<{ id: string; current?: boolean }> };
+    expect(result.current).toBe("prof-b");
+    expect(result.models).toHaveLength(2);
+    expect(result.models.find((m) => m.id === "prof-b")?.current).toBe(true);
+    // 脱敏：任何字段不携带 apiKey
+    expect(JSON.stringify(result)).not.toContain("sk-secret");
+  });
+
+  it("dispatch modelProfileId：显式透传 envelope.llm；缺省继承父会话档", async () => {
+    let captured = "";
+    const sup = new MissionSupervisor({
+      dataDir: ctx.dir,
+      envoyEntry: "/fake/e.js",
+      spawnFn: (_cmd, args) => {
+        const idx = args.indexOf("--spec");
+        void readFile(args[idx + 1], "utf8").then((t) => (captured = t));
+        return ctx.child;
+      },
+    });
+    const tools = createMissionOrchestrationTools({
+      supervisor: sup,
+      getSessionModelProfile: async () => "prof-parent",
+    });
+    const dispatch = Object.fromEntries(tools.map((t) => [t.name, t]))["dispatch_mission"];
+    // 显式指定 → 透传
+    await dispatch.execute({ ...baseCtx, args: { prompt: "x", modelProfileId: "prof-explicit" } });
+    await new Promise((r) => setTimeout(r, 20));
+    let env = JSON.parse(captured) as { llm?: { profileId?: string } };
+    expect(env.llm?.profileId).toBe("prof-explicit");
+
+    // 未显式 → 继承父会话档
+    await dispatch.execute({ ...baseCtx, args: { prompt: "y" } });
+    await new Promise((r) => setTimeout(r, 20));
+    env = JSON.parse(captured) as { llm?: { profileId?: string } };
+    expect(env.llm?.profileId).toBe("prof-parent");
+  });
+
   it("dispatch permission 透传 envelope.mission.permission（非法值不写入）", async () => {
     let captured = "";
     const sup = new MissionSupervisor({

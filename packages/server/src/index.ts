@@ -6,6 +6,8 @@ import { resolveDataPaths } from "./storage/paths.js";
 export * from "./core/types.js";
 export * from "./core/action-hub.js";
 export * from "./core/tool-registry.js";
+export * from "./core/permissions.js";
+export { MISSION_TOOL_NAMES } from "./tools/system/mission-tools.js";
 export * from "./core/ui-registry.js";
 export * from "./core/system-prompt.js";
 export * from "./core/stream-orchestrator.js";
