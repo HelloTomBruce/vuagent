@@ -303,3 +303,21 @@ escalation: { onTimeout: deny }
 3. **失败重试语义**：编排器侧重试（envoy 无状态，建议）vs envoy 内部重试。
 4. **跨进程并发上限**：advisory 槽位锁 vs 文档化为部署关注点（P0 建议后者）。
 5. **finops 全局口径**：P0 窗口只计交互面（envoy 由 mission 必填预算兜底）是否可接受；P1 要不要 append-only 共享 ledger 统一（§5.1）。
+
+---
+
+## 修订记录（2026-12-25）
+
+- **resumeOf 已落地**（§9 P0 时标注「随 P1」）：换 modelProfileId 引用原
+  missionId，复用子会话最新 checkpoint 断点继续执行；工作区不一致 / 无
+  checkpoint / 旧行缺 workspacePath 快照 → fail-closed 拒绝。
+- **工具面白名单起步（TASK-165）**：role=envoy 的子 harness 技能/MCP 缺省
+  关闭（envelope.tools 显式 opt-in）、编排工具不注册（嵌套派发禁止）。
+- **stdio 通道（§6 增补）**：出站事件统一 pv 协议 stamp（server 侧版本漂移
+  stderr 留痕）；子进程消费裁决行后回 `action_ack` 回执——「父已放行、子
+  静默等待」从此可检测；stdin 必须构造期传入（attach 对缺省早退即挂死，
+  cli 侧已有回归测试锁定）。
+- **通知载体**：escalate/settled 送达派发方的形态改为 auto-turn prompt
+  prose 行（结构化通知链删除）——见 envoy-event-queue-design.md §5。
+- **监督面**：MissionSupervisor 拆分四模块 + 裁决 ack/悬挂提醒/缓冲裁剪，
+  详见 envoy-orchestration-p1-design.md 修订记录。

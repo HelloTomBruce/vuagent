@@ -91,3 +91,35 @@ DELETE /api/envoy/missions/:id                  级联清理（仅终态）
 4. 设置中心 envoy 命名空间 + supervisor 接线
 5. console 特使面板（tab/角标/主从/六态/详情/完整回放/操作 + showEnvoys）
 6. 端到端集成验证 + 文档收尾
+
+---
+
+## 修订记录（2026-12-25，P1 落地后增补）
+
+本节为增量事实源；上文为当时的定稿记录，不再就地改写。
+
+- **编排工具九件**：`wait_mission` 已被事件队列（auto-turn 自动推送）替代为
+  `check_missions`（按需快照，工具描述明确「不要周期性轮询」）；新增
+  `list_models`（dispatch_mission 的 modelProfileId 取值来源，apiKey 脱敏）与
+  `get_mission_report`。全名单以 `MISSION_TOOL_NAMES` 为权威（role=envoy
+  不注册——嵌套派发结构性禁止）。
+- **dispatch_mission 契约扩展**：`modelProfileId`（缺省继承父会话当前模型）、
+  `resumeOf`（换 modelProfileId 引用原 missionId 从 checkpoint 续跑，已完成
+  工作不重做）。
+- **观测面**：新增 `GET /api/envoy/missions/:id/stream`（NDJSON 事件流，回放
+  缓冲 + 实时订阅，终态后补 [DONE]）；详情页 = 3s 轮询 + 事件流触发器（监听
+  `turn_end`/`aborted`/终态报告行，注意 `turn_finish` 是 ops 遥测平面名字，
+  子进程 stdout 不存在）；「完整回放」独立为 EnvoyReplayDialog 弹窗；
+  `GET /api/sessions` 列表与详情增加 `envoyAlive`（与 `isRunning` 分维度，
+  合并会让「特使在跑」伪装成主 agent 在跑）。
+- **监督面**：MissionSupervisor 拆分四模块（mission-events 契约 /
+  mission-process spawn / mission-mailbox 信箱 / mission-persistence
+  missions.db），facade 公开 API 不变；裁决 `action_ack` 送达闭环 +
+  escalation 悬挂一次性提醒（5min）+ 事件缓冲有界（控制面永不淘汰）+
+  管道事件统一 pv stamp（版本漂移 stderr 留痕）；广播 seq 会话级跨 run
+  单调（修复心跳全量重放致消息重复——详见 event-queue 设计 §5）。
+- **通知载体**：结构化通知链（mission_notification 协议事件等）删除，
+  auto-turn prompt prose 行为唯一通信载体——详见 envoy-event-queue-design.md §5。
+- **权限语义**：`resolveEffectivePermissionMode` 修正——req 未声明 = 继承
+  会话信任档（旧语义 req 缺省 review 导致会话改档 auto 死键）；双声明仍取
+  更严者，fail-closed 保留。

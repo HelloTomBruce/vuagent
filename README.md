@@ -27,7 +27,7 @@ cat mission.json | vuagent envoy run        # exit code 即 mission 语义：0/1
 
 envelope（启动契约）声明的每项预算**必填**（无预算不启动）；审批走策略 DSL（默认 deny，`escalate` 经双向 stdio 回写派发方裁决）；LLM 配置三级来源（信封 BYO > 数据目录档案引用 > env 兜底），console 配置的模型档案与安全地板全部继承且 mission 只能收紧。设计契约详见 [docs/design/envoy-design.md](./docs/design/envoy-design.md)。
 
-**编排（P1）**：console 会话内的 agent 也持有七件套编排工具（`dispatch_mission` / `wait_mission` / `answer_mission` / `pause·resume·cancel_mission`…）——任务拆解后可并行派发多个特使、监控状态、对特使询问**主动答复**（指导语顺管道进入子任务上下文）；人在会话「特使」页签观测全部特使状态与结果（完整回放），并可暂停/取消/删除。设计详见 [docs/design/envoy-orchestration-p1-design.md](./docs/design/envoy-orchestration-p1-design.md)。
+**编排（P1）**：console 会话内的 agent 持有九件编排工具（`dispatch_mission` / `check_missions` / `get_missions` / `list_models` / `get_mission_report` / `answer_mission` / `pause·resume·cancel_mission`）——任务拆解后可并行派发多个特使（`modelProfileId` 缺省继承父会话模型；429/限流失败可 `resumeOf` 换模型从 checkpoint 续跑，已完成工作不重做）、对特使询问**主动答复**（指导语顺管道进入子任务上下文，裁决回执闭环）；特使事件由 server 自动以 prose 通知开新轮次送达主 agent（无需轮询）。人在会话「特使」页签观测全部特使状态与结果（实时详情 + 完整回放），并可暂停/取消/删除；侧栏「特使活跃」徽标与主轮次运行态分维度呈现。子进程工具面白名单起步（技能/MCP 缺省关闭、编排工具不注册——禁止嵌套派发）。设计详见 [docs/design/envoy-orchestration-p1-design.md](./docs/design/envoy-orchestration-p1-design.md)。
 
 ## 定位
 
