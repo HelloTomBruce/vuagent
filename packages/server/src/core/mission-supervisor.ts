@@ -92,7 +92,7 @@ export interface MissionSupervisorOptions {
   spawnFn?: MissionSpawnFn;
   /** 平台注入（测试用）；缺省 process.platform——pause 仅 POSIX */
   platform?: NodeJS.Platform;
-  /** envoy CLI 入口覆盖；缺省 VUAGENT_ENVOY_ENTRY env → monorepo 兄弟包 cli/dist */
+  /** envoy CLI 入口覆盖；缺省 VUAGENT_ENVOY_ENTRY env → 模块解析 @vuagent/cli 包根（布局无关，见 mission-process.ts） */
   envoyEntry?: string;
   /**
    * 事件到达回调（2026-12-24：事件驱动而非轮询——新事件入信箱时立即通知，
@@ -148,7 +148,9 @@ export interface MissionMailbox {
  * **TS 源码**（source-face 发布风格），node 直跑 cli/dist/main.js 会在
  * @vuagent/server → src/index.ts 的 ESM .js 后缀解析上崩（ERR_MODULE_NOT_FOUND，
  * 已在真实 pnpm console 环境复现——特使秒 failed 无 report 的根因）。
- * 顺序：显式 entry（编译产物形态）> VUAGENT_ENVOY_ENTRY > dev tsx 形态 > dist fallback。
+ * 优先级：显式 entry / VUAGENT_ENVOY_ENTRY（同一层的 `??` 备选）> dev tsx 源码形态
+ * > dist 编译产物形态。定位统一走 Node 模块解析（无目录形状假设），
+ * 部署矩阵见 envoy-design.md §5.3。
  */
 interface MissionEntry {
   /** 协议 stamp 漂移已留痕（每 mission 至多告警一次） */

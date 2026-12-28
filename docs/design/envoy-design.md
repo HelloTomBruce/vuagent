@@ -198,6 +198,26 @@ envelope 能覆盖配置中心的键**仅限**：`budget`（min-merge，§9）�
 
 **ops 命令**：backup 按数据目录整体备份，天然覆盖两文件；prune 增加 mission 保留策略（envoy 自治）；export-import 不涉及 missions.db（envoy 侧导入导出留 P2）。
 
+### 5.3 部署布局矩阵与入口解析契约（2026-12-28 增补，0.23.0 事故复盘）
+
+`resolveEnvoyLaunch`（server 侧 spawn envoy 子进程的入口解析）必须在**所有发布形态**下成立。唯一采用机制：**Node 模块解析定位包根**（`createRequire(import.meta.url).resolve("@vuagent/cli/package.json")`；子路径被 exports 收紧时退 bare 入口向上找最近 package.json——通用原语，非布局假设）。monorepo workspace 链接 / npm hoist / npm 嵌套 / pnpm store 对解析链是同一个问题；0.23.0 事故根因正是 `"../../../cli"` 式硬编码走查在嵌套布局下落空，重构后代码中不存在任何目录形状假设。
+
+| 布局 | 形态 | @vuagent/cli 如何进入解析链 |
+|---|---|---|
+| A | monorepo dev | server devDependencies 声明 `@vuagent/cli: workspace:*` → pnpm 链接进 server/node_modules（dev 循环：cli 运行时依赖 server，仅 devDep 反向；发布产物不含 devDeps，零影响） |
+| B | hoist 安装 | 解析链向上命中顶层兄弟 `@vuagent/cli` |
+| C | **嵌套安装**（0.23.0 事故形态） | 解析链向上命中 `<prefix>/lib/node_modules/@vuagent/cli` |
+| D | pnpm store | 解析链沿 store 链向上命中 `node_modules/@vuagent/cli` 符号链接 |
+
+**解析链优先级（契约定案）**：
+
+1. 显式 entry（`envoyEntry` 选项 / `VUAGENT_ENVOY_ENTRY` env）——部署方最后一句话权；
+2. cli 包根内 `src/main.ts` 存在且 tsx 可解析 → **dev 形态 tsx 直跑源码**。tsx 的定位同机制：模块解析 tsx 包根 + 它**自声明的 `bin` 字段**（零 `.bin` 目录探测）。dev 分支优先级必须高于 dist：workspace 的 source-face 发布风格下 node 直跑 dist 会因 server main 指向 src/index.ts 而崩（ERR_MODULE_NOT_FOUND，真实环境复现过——特使秒 failed 无 report 的根因）；
+3. 否则 cli 包根 `dist/main.js` → 编译产物形态；
+4. 全落空 → fail-closed `ENTRY_NOT_FOUND`（错误信息附三条恢复路径）。
+
+**验证面（与布局矩阵一一对应，缺一格即门禁缺口）**：布局 A（真实 monorepo）/ B / C / D（tmp fixture）/ dev 形态 fixture / hollow 包根（fail-closed 分支）参数化单测；`smoke-runtime.mjs` 断言 7 在**装出来的**安装树里真调 `resolveEnvoyLaunch()` 并拉子进程跑 `envoy --help`——两条冒烟以 `npm i -g --install-strategy=nested` 各自钉死一种真实布局（已实测）：`smoke:published` 单根安装 → **布局 C（事故形态）**；`cli:smoke` 六包多根安装 → 布局 B。覆盖边界如实声明：布局 D 的真实安装形态仅由单测 fixture 覆盖（两条门禁都用 npm 安装，pnpm store 布局 D 不会被任何门禁装出来）。教训：发布形态的解析逻辑 typecheck/单测全绿也可能从未被执行过，必须在安装树上真跑；门禁自身的输入（env 变量、安装策略）也要钉死，否则测的是运气。
+
 ---
 
 ## 6. 双向 stdio 通道（机器在环审批）
@@ -303,6 +323,7 @@ escalation: { onTimeout: deny }
 3. **失败重试语义**：编排器侧重试（envoy 无状态，建议）vs envoy 内部重试。
 4. **跨进程并发上限**：advisory 槽位锁 vs 文档化为部署关注点（P0 建议后者）。
 5. **finops 全局口径**：P0 窗口只计交互面（envoy 由 mission 必填预算兜底）是否可接受；P1 要不要 append-only 共享 ledger 统一（§5.1）。
+6. **编排工具组层次归位**（2026-12-28 立项）：dispatch 工具组 + supervisor 住 server 但 spawn 依赖图上层的 cli 入口，运行时控制流成环（server→spawn→cli→import→envoy→import→server）；上移 envoy 包 / 契约加固 / server 内置入口三方向的取舍与建议见 envoy-orchestration-p1-design.md §0.1。
 
 ---
 
@@ -321,3 +342,9 @@ escalation: { onTimeout: deny }
   prose 行（结构化通知链删除）——见 envoy-event-queue-design.md §5。
 - **监督面**：MissionSupervisor 拆分四模块 + 裁决 ack/悬挂提醒/缓冲裁剪，
   详见 envoy-orchestration-p1-design.md 修订记录。
+- **入口解析契约定案（2026-12-28，0.23.0 事故复盘）**：§5.3 新增部署布局
+  矩阵（monorepo / hoist / 嵌套 / pnpm store）与解析链优先级——Node 模块
+  解析成为唯一入口定位机制（零目录形状假设）；验证面 = 五形态参数化单测 +
+  hollow 包根 fail-closed 分支 + smoke-runtime 断言 7 安装树真跑
+  （`--install-strategy=nested` 钉死事故布局，断言前强制清除
+  `VUAGENT_ENVOY_ENTRY` 防门禁架空）。层次归位待拍板项见 §11 第 6 条。

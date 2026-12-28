@@ -1,4 +1,4 @@
-import { mkdtemp, rm, readFile, mkdir } from "node:fs/promises";
+import { mkdtemp, rm, readFile, mkdir, writeFile, realpath, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -493,14 +493,156 @@ describe("MissionSupervisor（envoy-orchestration-p1-design.md §2）", () => {
     delete process.env.VUAGENT_ENVOY_ENTRY;
     try {
       const launch = resolveEnvoyLaunch();
-      expect(launch.cmd).toMatch(/node_modules\/\.bin\/tsx$/);
-      expect(launch.baseArgs[0]).toMatch(/packages\/cli\/src\/main\.ts$/);
+      // tsx 通过模块解析定位包根 + 它自声明的 bin（不再探测 .bin 目录）
+      expect(launch.cmd).toBe(process.execPath);
+      expect(launch.baseArgs[0]).toMatch(/node_modules\/tsx\/dist\/cli\.mjs$/);
+      expect(launch.baseArgs[1]).toMatch(/packages\/cli\/src\/main\.ts$/);
       expect(launch.cwd).toMatch(/packages\/cli$/);
     } finally {
       if (prev === undefined) delete process.env.VUAGENT_ENVOY_ENTRY;
       else process.env.VUAGENT_ENVOY_ENTRY = prev;
     }
   });
+
+  /** 安装树 fixture：按布局摆放 cli（含 dist 入口）与 server（含 dist/core 解析锚点），返回关键路径 */
+  async function makeInstalledTree(root: string, layout: "hoist" | "nested" | "pnpm-store") {
+    const writeCliPkg = async (cliRoot: string) => {
+      await mkdir(path.join(cliRoot, "dist"), { recursive: true });
+      await writeFile(
+        path.join(cliRoot, "package.json"),
+        JSON.stringify({ name: "@vuagent/cli", main: "./dist/main.js" })
+      );
+      await writeFile(path.join(cliRoot, "dist", "main.js"), "// entry");
+    };
+    const makeServerCore = async (serverPkgRoot: string) => {
+      const dir = path.join(serverPkgRoot, "dist", "core");
+      await mkdir(dir, { recursive: true });
+      return dir;
+    };
+    if (layout === "hoist") {
+      const cliRoot = path.join(root, "node_modules", "@vuagent", "cli");
+      await writeCliPkg(cliRoot);
+      return { serverCore: await makeServerCore(path.join(root, "node_modules", "@vuagent", "server")), cliRoot };
+    }
+    if (layout === "nested") {
+      // 0.23.0 事故形态：npm 非 hoist，@vuagent/* 整族嵌进 cli/node_modules/@vuagent/
+      const cliRoot = path.join(root, "node_modules", "@vuagent", "cli");
+      await writeCliPkg(cliRoot);
+      return { serverCore: await makeServerCore(path.join(cliRoot, "node_modules", "@vuagent", "server")), cliRoot };
+    }
+    // pnpm-store：包实体在 .pnpm 虚拟 store，顶层 @vuagent/cli 为符号链接（真实 pnpm 形态）
+    const cliRoot = path.join(
+      root, "node_modules", ".pnpm", "@vuagent+cli@0.23.0", "node_modules", "@vuagent", "cli"
+    );
+    await writeCliPkg(cliRoot);
+    const serverCore = await makeServerCore(
+      path.join(root, "node_modules", ".pnpm", "@vuagent+server@0.23.0", "node_modules", "@vuagent", "server")
+    );
+    const topScope = path.join(root, "node_modules", "@vuagent");
+    await mkdir(topScope, { recursive: true });
+    await symlink(cliRoot, path.join(topScope, "cli"), "dir");
+    return { serverCore, cliRoot };
+  }
+
+  it.each([
+    ["hoist（npm 平铺：server 是 cli 的顶层兄弟）", "hoist"],
+    ["nested（npm 非 hoist：@vuagent/* 嵌进 cli/node_modules，0.23.0 事故形态）", "nested"],
+    ["pnpm-store（.pnpm 虚拟 store + 顶层符号链接）", "pnpm-store"],
+  ] as const)(
+    "resolveEnvoyLaunch：published 安装布局 %s → 解析出可执行入口",
+    async (_label, layout) => {
+      const prev = process.env.VUAGENT_ENVOY_ENTRY;
+      delete process.env.VUAGENT_ENVOY_ENTRY;
+      const root = await mkdtemp(path.join(tmpdir(), "vuagent-envoy-entry-"));
+      try {
+        const { serverCore, cliRoot } = await makeInstalledTree(root, layout);
+        const launch = resolveEnvoyLaunch(
+          undefined,
+          path.join(serverCore, "mission-process.js")
+        );
+        expect(launch.cmd).toBe(process.execPath);
+        const expected = path.join(cliRoot, "dist", "main.js");
+        // macOS tmpdir 是 /var→/private/var 符号链接：模块解析返回 realpath 前缀路径，归一后比对
+        expect(await realpath(launch.baseArgs[0])).toBe(await realpath(expected));
+      } finally {
+        if (prev === undefined) delete process.env.VUAGENT_ENVOY_ENTRY;
+        else process.env.VUAGENT_ENVOY_ENTRY = prev;
+        await rm(root, { recursive: true, force: true });
+      }
+    }
+  );
+  it("resolveEnvoyLaunch：包根有源码 + tsx 按自声明 bin 摆放 → dev 形态（纯模块解析，零 .bin 探测）", async () => {
+    const prev = process.env.VUAGENT_ENVOY_ENTRY;
+    delete process.env.VUAGENT_ENVOY_ENTRY;
+    const root = await mkdtemp(path.join(tmpdir(), "vuagent-envoy-entry-"));
+    try {
+      const cliRoot = path.join(root, "node_modules", "@vuagent", "cli");
+      await mkdir(path.join(cliRoot, "src"), { recursive: true });
+      await writeFile(
+        path.join(cliRoot, "package.json"),
+        JSON.stringify({ name: "@vuagent/cli", main: "./src/main.ts" })
+      );
+      await writeFile(path.join(cliRoot, "src", "main.ts"), "// entry");
+      // tsx 只按它自己 package.json 的 bin 字段被定位——fixture 里无 .bin 目录
+      const tsxRoot = path.join(root, "node_modules", "tsx");
+      await mkdir(path.join(tsxRoot, "dist"), { recursive: true });
+      await writeFile(
+        path.join(tsxRoot, "package.json"),
+        JSON.stringify({ name: "tsx", bin: { tsx: "./dist/cli.mjs" } })
+      );
+      await writeFile(path.join(tsxRoot, "dist", "cli.mjs"), "// cli");
+      const anchor = path.join(root, "pkg", "dist", "core");
+      await mkdir(anchor, { recursive: true });
+      const launch = resolveEnvoyLaunch(undefined, path.join(anchor, "mission-process.js"));
+      // macOS tmpdir 是 /var→/private/var 符号链接：模块解析返回 realpath 前缀路径，归一后比对
+      expect(launch.cmd).toBe(process.execPath);
+      expect(await realpath(launch.baseArgs[0])).toBe(
+        await realpath(path.join(tsxRoot, "dist", "cli.mjs"))
+      );
+      expect(await realpath(launch.baseArgs[1])).toBe(
+        await realpath(path.join(cliRoot, "src", "main.ts"))
+      );
+      expect(await realpath(launch.cwd!)).toBe(await realpath(cliRoot));
+    } finally {
+      if (prev === undefined) delete process.env.VUAGENT_ENVOY_ENTRY;
+      else process.env.VUAGENT_ENVOY_ENTRY = prev;
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("resolveEnvoyLaunch：包根可解析但 src/dist 双缺 → fail-closed ENTRY_NOT_FOUND", async () => {
+    // hollow 包根：解析成功（走 fixture 链，不依赖「解析失败」——那在 vitest 下
+    // 因解析器接管而不可构造），但两个形态分支都落空 → 必须报错而非静默返回。
+    const prev = process.env.VUAGENT_ENVOY_ENTRY;
+    delete process.env.VUAGENT_ENVOY_ENTRY;
+    const root = await mkdtemp(path.join(tmpdir(), "vuagent-envoy-entry-"));
+    try {
+      const cliRoot = path.join(root, "node_modules", "@vuagent", "cli");
+      await mkdir(cliRoot, { recursive: true });
+      await writeFile(
+        path.join(cliRoot, "package.json"),
+        JSON.stringify({ name: "@vuagent/cli" })
+      );
+      const anchor = path.join(root, "pkg", "dist", "core");
+      await mkdir(anchor, { recursive: true });
+      expect(() => resolveEnvoyLaunch(undefined, path.join(anchor, "mission-process.js")))
+        .toThrowError(MissionSupervisorError);
+      try {
+        resolveEnvoyLaunch(undefined, path.join(anchor, "mission-process.js"));
+      } catch (err) {
+        expect((err as MissionSupervisorError).code).toBe("ENTRY_NOT_FOUND");
+      }
+    } finally {
+      if (prev === undefined) delete process.env.VUAGENT_ENVOY_ENTRY;
+      else process.env.VUAGENT_ENVOY_ENTRY = prev;
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  // 注：「createRequire 解析彻底失败」（孤立目录、无任何 node_modules 链）在
+  // vitest 下不可构造——vite-node 对解析失败的兜底会回退到 monorepo 包根
+  // （原生 node 实测抛 MODULE_NOT_FOUND）；故 fail-closed 覆盖采用 hollow 包根
+  // 形态（解析成功但双分支落空），这条防线语义等价。
 
   it("未知 mission：wait/get 操作抛 MISSION_NOT_FOUND", async () => {
     const sup = makeSupervisor();

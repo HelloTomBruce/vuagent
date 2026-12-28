@@ -168,14 +168,18 @@ async function waitUntilResolvable(version) {
 
   // 装到临时 prefix（模拟 `npm i -g`；可见之后再装，仍留重试兜 CDN 分片）。
   // 评审修复：notarget（依赖包 validate 参差）时按 60s 轮询至等待预算耗尽——
-  // 此前 5×15s 的兜底扛不住「入口包先可见、依赖包晚数分钟」的参差，2 分钟假红
-  log("npm i -g --prefix <tmp> ...");
+  // 此前 5×15s 的兜底扛不住「入口包先可见、依赖包晚数分钟」的参差，2 分钟假红。
+  // --install-strategy=nested：单根安装下确定性产出布局 C（0.23.0 事故形态，
+  // @vuagent/* 嵌进 cli/node_modules/@vuagent/，已实测验证）——断言 7 每次都在
+  // 事故布局上真跑，而非碰安装器的运气；本地冒烟（cli:smoke 多根安装）互补钉死布局 B。
+  log("npm i -g --prefix <tmp> --install-strategy=nested ...");
   const installDeadline = Date.now() + Math.max(0, WAIT_MIN) * 60_000;
   let installed = false;
   for (let i = 1; !installed; i++) {
-    const r = npm(["i", "-g", "--prefix", PREFIX, `@vuagent/cli@${version}`], {
-      timeout: 300_000,
-    });
+    const r = npm(
+      ["i", "-g", "--prefix", PREFIX, "--install-strategy=nested", `@vuagent/cli@${version}`],
+      { timeout: 300_000 }
+    );
     if (r.status === 0) {
       installed = true;
       break;

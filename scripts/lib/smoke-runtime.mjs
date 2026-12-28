@@ -12,7 +12,12 @@
  *  3. `/` 与 `/console` 都返回 SPA 入口；
  *  4. 入口引用的 CSS 含 `--va-bg` 令牌 / `.va-console` / 满高布局（样式自足）；
  *  5. 第二实例 exit 3（单实例锁）；
- *  6. SIGINT exit 0 且锁删除（优雅停机）。
+ *  6. SIGINT exit 0 且锁删除（优雅停机）；
+ *  7. envoy 入口解析链：调**装出来的** `@vuagent/server` 的 `resolveEnvoyLaunch()`
+ *     （fromFile 即安装树内 server 模块位置，与生产派发条件逐字一致）→ 解析出
+ *     存在的入口文件 → 真拉子进程跑 `envoy --help`。
+ *     0.23.0 事故回归门禁：npm 全局可能非 hoist（@vuagent/* 嵌进
+ *     cli/node_modules/@vuagent/），硬编码向上找兄弟 cli 落空 → ENTRY_NOT_FOUND。
  *
  * 失败一律抛 SmokeAssertionError；本模块负责杀掉自己拉起的服务子进程
  * （父进程退出不会带走子进程，游离子进程会占端口和锁——踩过同类事故）。
@@ -21,6 +26,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { findMissingMarkers } from "./console-css-markers.mjs";
 
 export class SmokeAssertionError extends Error {}
@@ -40,6 +46,81 @@ function why(r) {
   if (r.error?.code) return `（${r.error.code}）`;
   if (r.signal) return `（signal ${r.signal}）`;
   return "";
+}
+
+/**
+ * 从装出来的 vuagent 可执行文件出发，定位同安装树里的 @vuagent/server 包根。
+ * npm 全局安装不保证 hoist：@vuagent/* 可能是 server 的顶层兄弟，也可能整族
+ * 嵌进 cli/node_modules/@vuagent/（0.23.0 本机实证）——两层都要找，逐级向上走。
+ */
+function locateInstalledServerRoot(binPath) {
+  let dir = path.dirname(fs.realpathSync(binPath));
+  for (let i = 0; i < 10; i++) {
+    for (const candidate of [
+      path.join(dir, "node_modules", "@vuagent", "server"),
+      path.join(dir, "@vuagent", "server"),
+    ]) {
+      if (fs.existsSync(path.join(candidate, "package.json"))) return candidate;
+    }
+    const parent = path.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return null;
+}
+
+/**
+ * 断言 7：envoy 入口解析链（发布形态必测——typecheck/test 全绿也拦不住
+ * 「只在安装布局下触发」的解析 bug，0.23.0 实证）。
+ * 关键设计：调的是**装出来的** mission-process.js，`resolveEnvoyLaunch()` 无参
+ * 调用时 fromFile = 安装树内 server 模块自身位置——与父会话派发时的生产条件
+ * 逐字一致；随后真拉子进程跑 `envoy --help`，证明解析出的入口可执行。
+ */
+async function checkEnvoyEntryLaunch({ bin: binPath, log }) {
+  // 门禁保真（0.23.0 评审发现）：VUAGENT_ENVOY_ENTRY 是解析链第一优先级，
+  // 开发者本机若残留该变量（照旧错误提示设过），本断言会静默测 env 分支而
+  // 非解析链——冒烟进程内强制清掉，测的就是真实解析路径。
+  const prevEntry = process.env.VUAGENT_ENVOY_ENTRY;
+  if (prevEntry !== undefined) {
+    delete process.env.VUAGENT_ENVOY_ENTRY;
+    log("⚠ 检测到 VUAGENT_ENVOY_ENTRY 已设置——冒烟进程内临时清除，断言 7 才能测到真实解析链");
+  }
+  try {
+    const serverRoot = locateInstalledServerRoot(binPath);
+    if (!serverRoot) {
+      throw new SmokeAssertionError(`安装树里找不到 @vuagent/server（bin=${binPath}）`);
+    }
+    let launch;
+    try {
+      const mod = await import(
+        pathToFileURL(path.join(serverRoot, "dist", "core", "mission-process.js")).href
+      );
+      launch = mod.resolveEnvoyLaunch();
+    } catch (err) {
+      throw new SmokeAssertionError(
+        `envoy 入口解析失败（安装布局兜底失效？serverRoot=${serverRoot}）：${err.message}`,
+      );
+    }
+    const entry = launch.baseArgs?.[0];
+    if (!entry || !fs.existsSync(entry)) {
+      throw new SmokeAssertionError(
+        `envoy 入口解析结果不存在：${JSON.stringify(launch)}（serverRoot=${serverRoot}）`,
+      );
+    }
+    const probe = spawnSync(launch.cmd, [...launch.baseArgs, "envoy", "--help"], {
+      encoding: "utf8",
+      timeout: 60_000,
+      ...(launch.cwd ? { cwd: launch.cwd } : {}),
+    });
+    if (probe.status !== 0) {
+      throw new SmokeAssertionError(
+        `envoy 入口子进程退出码 ${probe.status}${why(probe)}：${(probe.stderr || probe.stdout || "").slice(-600)}`,
+      );
+    }
+    log(`✓ envoy 入口解析 + 子进程执行（${path.relative(serverRoot, entry) || entry}）`);
+  } finally {
+    if (prevEntry !== undefined) process.env.VUAGENT_ENVOY_ENTRY = prevEntry;
+  }
 }
 
 /**
@@ -76,6 +157,9 @@ export async function runSmokeRuntime({ bin, home, log }) {
       );
     }
     log("✓ vuagent paths 正常");
+
+    // 1c) envoy 入口解析链（发布形态必测，见函数注释）
+    await checkEnvoyEntryLaunch({ bin, log });
 
     // 2) 起服务（--port 0 → 从启动横幅读实际端口，避免固定端口撞车）
     let output = "";

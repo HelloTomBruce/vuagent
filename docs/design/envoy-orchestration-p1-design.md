@@ -22,6 +22,32 @@
 3. **并发上限进配置中心**：新增 `envoy` 命名空间（`maxConcurrentMissions`，默认 4）；
 4. **answer_mission 可放宽子任务权限**（父对子有主权=委托语义），每条答复落审计。
 
+## 0.1 待拍板（2026-12-28 立项）
+
+**编排工具组与入口解析的层次归位（控制流回环消解）**：
+
+- **问题**：当前 `dispatch_mission` 等编排工具与 `MissionSupervisor` 住在 server（kernel）里，
+  但它们 spawn 的执行体（envoy runner）位于依赖图**上一层**（cli → envoy → server）。
+  运行时控制流因此成环：server ──spawn──▶ cli ──import──▶ envoy ──import──▶ server。
+  进程边界在这里一半是崩溃/资源隔离的产品需求，一半是**绕开库循环依赖（server→envoy→server）
+  的权宜**——代价是 server 面对一个"逻辑上不该知道、物理上又必须找到"的 CLI 入口，
+  入口解析（envoy-design.md §5.3）被迫维护多布局启发式；0.23.0 的 ENTRY_NOT_FOUND
+  正是该错位的第一次显性爆雷。
+- **不能简单修的部分**：server 不能 peerDep `@vuagent/cli`（packages/eval 只用 server
+  不需要 cli，会把安装负担强加给全部库消费者）；也不能直接 import envoy（真循环）。
+  已落地的缓解 = Node 模块解析兜底（布局无关）+ 安装树冒烟门禁（smoke-runtime 断言 7）。
+- **候选方向**（动公开 API 面，均为 breaking，需单独拍板）：
+  1. **编排工具组随 envoy 包上移**：`mission-tools` + supervisor 移入 `packages/envoy`，
+     server 回归纯 kernel（不再 spawn 上层）；console/cli 显式注册工具组。
+     消除回环，代价是包职责重划 + 注册链路改造。
+  2. **维持现状 + 契约加固**：层次不动，把"安装树必须含 @vuagent/cli"写成
+     mission-tools 的显式前置校验（启动期探测并降级为"不注册编排工具"而非运行期报错）。
+     零 breaking，回环仍在但失败面前移。
+  3. **server 内置 envoy 入口**（消灭外部查找）：把最小 envoy 执行器随 server 发布，
+     CLI 壳只做参数面——与"能力包下沉"路线冲突，列出仅为完整性。
+- **建议**：方向 2 短期做（低风险），方向 1 随"能力包下沉"P2 阶段一并评审。
+  拍板前不动任何代码。
+
 ## 1. 编排工具组（父会话系统工具，注册进 tool-registry）
 
 | 工具 | 契约 | 说明 |
@@ -37,7 +63,7 @@
 
 ## 2. MissionSupervisor（server 侧，`core/mission-supervisor.ts`）
 
-- **spawn 池**：子进程 = `envoy run`（P0 形态复用）；入口解析链 `VUAGENT_ENVOY_ENTRY` env → monorepo 兄弟包 `cli/dist/main.js` → 报错；`spawnFn` 可注入（测试替身）。spec 落临时文件。
+- **spawn 池**：子进程 = `envoy run`（P0 形态复用）；入口解析（2026-12-28 定案，详见 envoy-design.md §5.3 部署布局矩阵）：显式 entry（env 选项）→ **Node 模块解析 `@vuagent/cli` 包根**（布局无关，零目录形状假设）→ 包根有 src 且 tsx 可解析则 dev 直跑源码，否则 dist 入口 → fail-closed 报错；`spawnFn` 可注入（测试替身）。spec 落临时文件。
 - **事件缓冲**：stdout NDJSON 逐行解析 → 事件缓冲 + 等待器队列；suspended 事件 → 未决 escalate 表；**stderr 捕获**。
 - **回写**：`answer()` 向子进程 stdin 写 approval-response 行（P0 管道复用）。
 - **状态机**：`running ⇄ paused → completed/failed/budget_exhausted/approval_denied/cancelled`；paused 为 supervisor 侧状态（子进程被 OS 冻结不自知），落 missions.db mission 记录（同属 envoy 平面库，非主库）。
@@ -123,3 +149,11 @@ DELETE /api/envoy/missions/:id                  级联清理（仅终态）
 - **权限语义**：`resolveEffectivePermissionMode` 修正——req 未声明 = 继承
   会话信任档（旧语义 req 缺省 review 导致会话改档 auto 死键）；双声明仍取
   更严者，fail-closed 保留。
+- **入口解析契约定案（2026-12-28，0.23.0 事故复盘）**：npm 全局非 hoist 嵌套安装
+  （`@vuagent/*` 整族嵌进 `cli/node_modules/@vuagent/`）下硬编码兄弟目录走查落空
+  → 派发即 `ENTRY_NOT_FOUND`。重构为**单机制**：全部目录形状假设删除，
+  Node 模块解析定位 `@vuagent/cli` 包根（server 增 devDep workspace 链接支撑
+  monorepo dev 形态；tsx 同机制 + 自声明 bin，零 `.bin` 探测），
+  `resolveEnvoyLaunch` 新增 `resolveFrom` 注入点，布局 monorepo/hoist/nested/
+  pnpm-store/dev-fixture 参数化单测；安装树冒烟门禁（smoke-runtime 断言 7）。
+  §2 入口解析描述同步修订；层次归位（控制流回环消解）立项待拍板，见 §0.1。

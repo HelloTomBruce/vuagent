@@ -13,7 +13,8 @@
  *  3. /console 返回 SPA 入口；
  *  4. 页面引用的 CSS 含 --va-bg 令牌（样式自足性，用户视角版本）；
  *  5. 第二实例拒绝（exit 3）；
- *  6. SIGINT 优雅退出（exit 0 且锁删除）。
+ *  6. SIGINT 优雅退出（exit 0 且锁删除）；
+ *  7. envoy 入口解析链（装出来的 server 解析出可执行入口，0.23.0 嵌套安装回归门禁）。
  * 全过 exit 0，任一失败 exit 1 并打印细节。
  */
 import { spawnSync } from "node:child_process";
@@ -72,9 +73,13 @@ function sh(cmd, args, opts = {}) {
     .map((f) => path.join(PACKS, f));
   if (tarballs.length !== 6) fail(`期望 6 个 tarball，实际 ${tarballs.length}`);
 
-  // 2) 装到临时 prefix（模拟 `npm i -g`）
-  log("npm i -g --prefix <tmp> ...");
-  sh("npm", ["i", "-g", "--prefix", PREFIX, "--cache", NPM_CACHE, ...tarballs]);
+  // 2) 装到临时 prefix（模拟 `npm i -g`）。
+  //    --install-strategy=nested：布局确定性——六包多根安装下根包固定在顶层
+  //    （布局 B：server 与 cli 顶层兄弟），与 smoke:published 的单根安装
+  //    （布局 C：依赖嵌进 cli/node_modules，事故形态）互补，两条门禁合起来
+  //    把两种真实布局都钉死。
+  log("npm i -g --prefix <tmp> --install-strategy=nested ...");
+  sh("npm", ["i", "-g", "--prefix", PREFIX, "--install-strategy=nested", "--cache", NPM_CACHE, ...tarballs]);
 
   const bin = path.join(PREFIX, "bin", "vuagent");
   if (!fs.existsSync(bin)) fail("安装后没有 vuagent 可执行文件");
