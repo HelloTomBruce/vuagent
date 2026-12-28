@@ -498,9 +498,9 @@ function decisionLabel(d: unknown): string {
 .va-envoy__badge--running::before {
   content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%;
   background: var(--va-warning, #b45309); margin-inline-end: 5px; vertical-align: 1px;
-  animation: va-envoy-pulse 1.2s ease-in-out infinite;
+  animation: va-envoy-pulse calc(var(--va-dur-loop, 1.8s) * 2 / 3) ease-in-out infinite; /* 1.2s = 底速 × 2/3（tokens:check 令牌派生口径） */
 }
-.va-envoy__badge--pending { color: #b45309; background: rgba(245,158,11,.18); animation: va-envoy-pulse 1.2s ease-in-out infinite; }
+.va-envoy__badge--pending { color: #b45309; background: rgba(245,158,11,.18); animation: va-envoy-pulse calc(var(--va-dur-loop, 1.8s) * 2 / 3) ease-in-out infinite; /* 1.2s = 底速 × 2/3（tokens:check 令牌派生口径） */ }
 .va-envoy__badge--paused { color: #64748b; background: rgba(100,116,139,.15); }
 .va-envoy__badge--completed { color: #15803d; background: rgba(21,128,61,.12); }
 .va-envoy__badge--failed { color: var(--va-danger, #d5453c); background: rgba(213,69,60,.12); }
@@ -598,7 +598,7 @@ function decisionLabel(d: unknown): string {
 .va-envoy__spin {
   display: inline-block; width: 10px; height: 10px;
   border: 2px solid currentColor; border-top-color: transparent;
-  border-radius: 50%; animation: va-envoy-spin 0.7s linear infinite;
+  border-radius: 50%; animation: va-envoy-spin calc(var(--va-dur-loop, 1.8s) * 0.4) linear infinite; /* ≈0.72s（令牌派生） */
 }
 @keyframes va-envoy-spin { to { transform: rotate(360deg); } }
 .va-envoy__muted { opacity: .6; font-size: 12px; }
