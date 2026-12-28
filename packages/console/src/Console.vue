@@ -1458,7 +1458,7 @@ function quickFillPrompt(text: string) {
             <p v-else-if="configLoading" class="va-settings__tools-loading">{{ t('console.root.configLoading') }}</p>
             <template v-else>
               <div
-                v-for="nsId in ['execution', 'tools', 'finops'] as const"
+                v-for="nsId in ['execution', 'envoy', 'tools', 'finops'] as const"
                 :key="nsId"
                 class="va-settings__config-block"
               >

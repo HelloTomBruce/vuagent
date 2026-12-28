@@ -119,7 +119,7 @@ describe("设置弹窗 #skills 插槽滚动与边距结构", () => {
     }
   });
 
-  it("Console.vue 中 #execution 在单一 .va-settings__section 内挂载 execution/tools/finops 三个命名空间", () => {
+  it("Console.vue 中 #execution 在单一 .va-settings__section 内挂载 execution/envoy/tools/finops 四个命名空间", () => {
     const consoleVuePath = path.resolve(
       path.dirname(fileURLToPath(import.meta.url)),
       "../../Console.vue"
@@ -131,7 +131,7 @@ describe("设置弹窗 #skills 插槽滚动与边距结构", () => {
     expect(end).toBeGreaterThan(start);
     const executionSlot = src.slice(start, end);
     expect(executionSlot).toContain("va-settings__section");
-    expect(executionSlot).toContain("'execution', 'tools', 'finops'");
+    expect(executionSlot).toContain("'execution', 'envoy', 'tools', 'finops'");
     expect(executionSlot).toContain(':embedded="true"');
   });
 });
