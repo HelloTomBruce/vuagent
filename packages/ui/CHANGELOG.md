@@ -1,5 +1,11 @@
 # @vuagent/ui
 
+## 0.23.1
+
+### Patch Changes
+
+- @vuagent/protocol@0.23.1
+
 ## 0.23.0
 
 ### Minor Changes

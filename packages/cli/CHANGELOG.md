@@ -1,5 +1,14 @@
 # @vuagent/cli
 
+## 0.23.1
+
+### Patch Changes
+
+- Updated dependencies [263cb32]
+  - @vuagent/server@0.23.1
+  - @vuagent/envoy@0.23.1
+  - @vuagent/console@0.23.1
+
 ## 0.23.0
 
 ### Minor Changes
