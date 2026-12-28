@@ -1,6 +1,6 @@
 {
   "name": "@vuagent/envoy",
-  "version": "0.23.0",
+  "version": "0.23.1",
   "description": "Vuagent Envoy —— 面向 agent 的 headless harness 契约层（docs/design/envoy-design.md）：mission envelope / envoy report / exit codes / 策略 DSL schema",
   "type": "module",
   "main": "./src/index.ts",
