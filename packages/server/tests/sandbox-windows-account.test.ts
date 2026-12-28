@@ -79,9 +79,9 @@ describe("renderProvisioningScript", () => {
     expect(script).toContain("-Value 0");
   });
 
-  it("密码就地生成（RNG，20 字符——ADSI 无 net.exe LM 限制），DPAPI 落盘，PROVISION_OK 哨兵", () => {
+  it("密码就地生成（RNG，28 字符——24 随机 + 多类后缀，对镜像池策略差异留余量），DPAPI 落盘，PROVISION_OK 哨兵", () => {
     expect(script).toContain("RandomNumberGenerator");
-    expect(script).toContain("Substring(0, 16)");
+    expect(script).toContain("Substring(0, 24)");
     expect(script).toContain("ProtectedData]::Protect");
     expect(script).toContain("$credFile = 'C:\\vuagent-data\\sandbox\\vua_sbx.cred'");
     expect(script).toContain("PROVISION_OK");
