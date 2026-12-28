@@ -10,6 +10,7 @@ const envelopeBudget: MissionBudget = {
   maxRunTokens: 200_000,
   timeoutMs: 1_800_000,
   maxCostUsd: 1.0,
+  escalationTimeoutMs: 0,
 };
 
 describe("resolveEffectiveBudget：预算 min-merge（envoy-design.md §8）", () => {
@@ -20,6 +21,7 @@ describe("resolveEffectiveBudget：预算 min-merge（envoy-design.md §8）", (
       maxRunTokens: 200_000,
       timeoutMs: 600_000,
       maxCostUsd: 1.0,
+      escalationTimeoutMs: 0,
     });
   });
 
@@ -48,6 +50,7 @@ describe("resolveEffectiveBudget：预算 min-merge（envoy-design.md §8）", (
     expect(resolveEffectiveBudget(envelopeBudget, execution)).toEqual({
       ...expected,
       maxCostUsd: 1.0,
+      escalationTimeoutMs: 0,
     });
   });
 
@@ -81,6 +84,7 @@ describe("resolveEffectiveBudget：预算 min-merge（envoy-design.md §8）", (
       maxRunTokens: 200_000,
       timeoutMs: 1_800_000,
       maxCostUsd: 1.0,
+      escalationTimeoutMs: 0,
     });
   });
 });

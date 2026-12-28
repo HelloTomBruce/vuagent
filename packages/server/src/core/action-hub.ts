@@ -5,6 +5,17 @@ export interface ActionResponse {
   reason?: "manual" | "timeout" | "aborted";
   note?: string;
   /**
+   * 预算追加裁决载荷（envoy-budget-softlanding-design §6）：budget_request 询问
+   * approve 时由 answer_mission 经裁决行透传——patch 后的绝对上限（非相对增量）。
+   * 仅 envoy executor 的 budgetGate 消费；其他询问缺省无此字段。
+   */
+  budgetPatch?: {
+    maxSteps?: number;
+    maxRunTokens?: number;
+    timeoutMs?: number;
+    maxCostUsd?: number;
+  };
+  /**
    * @deprecated TASK-089：已由通用交互信封 envelope 取代（预留后始终无消费方，
    * 属安全退役——墓碑字段保留一个兼容周期，新代码请读写 envelope）。
    */

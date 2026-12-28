@@ -112,6 +112,50 @@ export interface HarnessTool<T = Record<string, unknown>> {
 }
 
 /**
+ * envoy 预算软着陆（envoy-budget-softlanding-design.md §4）：预算维度用量快照。
+ * 请求方（envoy executor）据此渲染询问 payload；limit 为 0/undefined 的维度不参与检查。
+ */
+export interface BudgetUsageSnapshot {
+  steps: { used: number; limit: number };
+  runTokens?: { used: number; limit: number };
+  costUsd?: { used: number; limit: number };
+  wallMs: { used: number; limit?: number };
+}
+
+/**
+ * budget_request 裁决结果：approve 携带 patch 后的**绝对上限**（非相对增量，
+ * 校验钳制与 dispatch 的 BUDGET_PARAM 同规则）；deny = 软着陆收尾。
+ */
+export interface BudgetGateDecision {
+  decision: "approve" | "deny";
+  budgetPatch?: Partial<{
+    maxSteps: number;
+    maxRunTokens: number;
+    timeoutMs: number;
+    maxCostUsd: number;
+  }>;
+}
+
+/**
+ * 预算闸门（可选，仅 envoy executor 注入；缺省 = 普通会话零行为变化）：
+ * 任一预算维度越过预警线（80%）时 agent-loop 在步边界调用一次，挂起等待
+ * 派发方裁决（approve = 原地放宽上限续跑 / deny = 软着陆收尾）。挂起语义
+ * （ActionHub 询问 / 超时）由实现方负责；agent-loop 负责 watchdog 暂停顺延、
+ * patch 落地与软着陆注入。
+ *
+ * cost 维度（costUsd/costProvider）收拢在闸门对象内（TASK-175 接口收敛）：
+ * 单独传上限而无数据源的非法组合不再可表示——cost 维度启用当且仅当
+ * costUsd > 0 且 costProvider 已提供。
+ */
+export interface BudgetGate {
+  onRequestBudgetTopUp(usage: BudgetUsageSnapshot): Promise<BudgetGateDecision>;
+  /** cost 硬闸上限（USD）；0/缺省 = cost 维度不参与 */
+  costUsd?: number;
+  /** cost 硬闸数据源（步边界调用，可异步；envoy 从 cost_records SQL 聚合） */
+  costProvider?: () => number | Promise<number>;
+}
+
+/**
  * 单轮执行请求入参
  */
 export interface AgentTurnRequest {
@@ -129,6 +173,13 @@ export interface AgentTurnRequest {
    */
   maxRunTokens?: number;
   timeoutMs?: number;
+  /**
+   * 预算闸门（envoy 预算软着陆，budget-softlanding-design §4）：仅 envoy executor 注入。
+   * 提供后 agent-loop 在步边界检查预算水位（80% 预警 → 询问挂起 → patch 续跑/软着陆）；
+   * cost 维度上限与数据源随闸门对象携带（costUsd/costProvider）。不传时全部
+   * 预算行为与历史逐字节一致。
+   */
+  budgetGate?: BudgetGate;
   /**
    * TASK-058：轮次 ID 单一事实来源。经 hub 开轮时由 spawnRun 生成后传入，
    * 使 hub aborted/ops 事件、loop turn_start/落库 turnId、ops 台账全链路一致；

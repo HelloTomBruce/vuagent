@@ -148,6 +148,12 @@ export class PolicyActionHub extends ActionHub {
             decision: "escalate",
             ...(match.ruleId !== undefined ? { ruleId: match.ruleId } : {}),
             reason: escalateOutcomeReason(response),
+            // 预算追加审计（TASK-177）：budget_request approve 的 patch 值随裁决落账，
+            // 随 EnvoyReport.policyDecisions 落盘——可回放「谁在何时加了多少预算」。
+            // 仅 approved 记录：deny+patch 的审计行（escalate:denied + patch 值）语义误导
+            ...(response.approved && response.budgetPatch
+              ? { budgetPatch: response.budgetPatch }
+              : {}),
           });
         })
         .catch(() => {

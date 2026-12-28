@@ -31,6 +31,8 @@ export interface CostAggregateQuery {
   until: number;
   /** 分组维度；缺省 = 全量单行 */
   groupBy?: "model" | "sessionId";
+  /** 会话过滤（WHERE 下推）：仅统计该 sessionId 的记录——单会话成本查询不再全表分组 */
+  sessionId?: string;
 }
 
 export interface SqlCostAggregateSupport {

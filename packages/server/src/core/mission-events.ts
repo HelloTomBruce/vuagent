@@ -35,6 +35,18 @@ export interface MissionEscalation {
   decisionAt?: number;
   /** 答复指导语（顺管道传入子任务上下文，审计留存） */
   note?: string;
+  /**
+   * 预算追加载荷（envoy-budget-softlanding-design §6）：budget_request 询问
+   * approve 时随裁决回写。审计双路：本字段为内存统筹面（随 supervisor 生命周期）；
+   * 持久化回放面在子进程 PolicyActionHub 审计（policyDecisions.budgetPatch 随
+   * EnvoyReport 落盘，TASK-177）。
+   */
+  budgetPatch?: {
+    maxSteps?: number;
+    maxRunTokens?: number;
+    timeoutMs?: number;
+    maxCostUsd?: number;
+  };
   /** 子进程已确认消费裁决行（action_ack 事件回执） */
   ackAt?: number;
   /** ack 超时仍未确认送达（诊断标记，详情面可见；不触发 auto-turn） */

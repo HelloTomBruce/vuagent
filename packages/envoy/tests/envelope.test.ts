@@ -150,11 +150,13 @@ describe("parseEnvelope：反例（全部 exit 4 出口）", () => {
       maxRunTokens: 100_000,
       timeoutMs: 60_000,
       maxCostUsd: 0.5,
+      escalationTimeoutMs: 600_000, // 预算询问等待上限（合法键，不误伤）
       maxWallhack: 999, // 未知键
     };
     const result = parseEnvelope(raw);
     expect(result.ok).toBe(false);
     if (result.ok) return;
+    expect(result.errors.join(" ")).toContain("maxWallhack");
     expect(result.code).toBe("INVALID_SPEC");
   });
 

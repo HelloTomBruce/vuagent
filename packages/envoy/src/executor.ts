@@ -5,6 +5,9 @@ import {
   createHarnessServer,
   WorkspaceRepository,
   type AgentTurnRequest,
+  type BudgetGate,
+  type BudgetGateDecision,
+  type BudgetUsageSnapshot,
   type IModelDriver,
   type ModelProfileEntity,
 } from "@vuagent/server";
@@ -204,11 +207,6 @@ function byoProfileWithoutMainDb(llm: MissionEnvelope["llm"]): ModelProfileEntit
   };
 }
 
-interface CostRecordLike {
-  sessionId: string;
-  costUsd?: number;
-}
-
 /** 权限三档特权序：read-only(0) < review(1) < auto(2)——地板取更严者 */
 const PERMISSION_ORDER: Record<string, number> = { "read-only": 0, review: 1, auto: 2 };
 
@@ -256,6 +254,9 @@ const POLICY_DISPATCHER_ESCALATE = {
   rules: [{ id: "dispatcher-channel", tools: ["*"], decision: "escalate" as const }],
   escalation: { onTimeout: "deny" as const },
 };
+
+/** 预算软着陆伪工具名（budget-softlanding-design §5）：步边界询问经 ActionHub 挂起 */
+const BUDGET_REQUEST_TOOL = "budget_request";
 
 export function applyReadOnlyTools(registry: {
   list(): Array<{ name: string; writesWorkspace?: boolean }>;
@@ -339,10 +340,29 @@ export async function runMission(opts: RunMissionOptions): Promise<RunMissionRes
     // 旧 DSL deny 规则 → tools.deny（禁止 = 工具面移除，硬于任何档位）
     const policyWarnings: string[] = [];
     const policyDenyTools = compilePolicyDeniesToToolDeny(parsed.policy, policyWarnings);
+    // 配置继承 + 预算 min-merge（前移到 hub 构造前：escalationTimeoutMs 需编进 policy）
+    const execution = layer.config ? await layer.config.resolve("execution") : null;
+    const budget = resolveEffectiveBudget(envelope.mission.budget, execution);
+
     // hub 退化为纯「问派发方」通道：固定全 escalate 策略（档位裁决已上收 kernel，
     // DSL 规则表退役——matchPolicy 不再查任何派发侧规则）
     for (const w of policyWarnings) stderr.write(`envoy: ${w}\n`);
-    const hub = new PolicyActionHub({ policy: POLICY_DISPATCHER_ESCALATE });
+    // 预算询问等待上限（budget-softlanding-design §2）：编进 policy 的 escalation
+    // 通道才真实生效——PolicyActionHub 以 effectiveEscalationTimeoutMs(policy) 覆盖
+    // 调用方 metadata.timeoutMs（Critical 修复：此前经 waitForAction 传入的上限被
+    // 静默丢弃，整条无人值守接线是死链路，suspended 行还在谎报 timeoutMs）。
+    // 0/缺省 = 无超时（要求派发方在环）；工具审批同享此 mission 级兜底。
+    const hub = new PolicyActionHub({
+      policy: {
+        ...POLICY_DISPATCHER_ESCALATE,
+        escalation: {
+          ...POLICY_DISPATCHER_ESCALATE.escalation,
+          ...(budget.escalationTimeoutMs > 0
+            ? { timeoutMs: budget.escalationTimeoutMs }
+            : {}),
+        },
+      },
+    });
 
     const effectiveMcpConfigPath = await resolveMcpConfigPath(
       opts.mcpConfigPath,
@@ -485,9 +505,6 @@ export async function runMission(opts: RunMissionOptions): Promise<RunMissionRes
       pid: process.pid,
     });
 
-    // 5) 配置继承 + 预算 min-merge（无主库 = schema 默认值，CI 裸奔口径）
-    const execution = layer.config ? await layer.config.resolve("execution") : null;
-    const budget = resolveEffectiveBudget(envelope.mission.budget, execution);
 
     // 6) LLM 三级来源 → turn 请求注入（byo=合成档案走 modelOverride；profile=主库 id）
     let modelProfileId: string | undefined;
@@ -508,6 +525,65 @@ export async function runMission(opts: RunMissionOptions): Promise<RunMissionRes
     channel = new StdioChannel({ stdout, stdin: opts.stdin });
     channel.attach(hub);
 
+    // cost 硬闸数据源（budget-softlanding-design §4）：SQL 聚合下推（json_extract，
+    // 不物化全表 JSON）——每步边界一次 O(库内扫描) 的聚合查询，替代逐行 JSON.parse
+    const costProvider = async (): Promise<number> => {
+      try {
+        const rows = await layer.missionsDb.aggregateCostRecords({
+          since: 0,
+          until: Number.MAX_SAFE_INTEGER,
+          sessionId: session.id, // WHERE 下推：O(该会话记录数)，不再全表分组 + JS 过滤
+        });
+        return rows[0] ? Number(rows[0].costUsd.toFixed(6)) : 0;
+      } catch (err) {
+        // fail-open：读取失败按 0 计（cost 维度本轮静默失效）——但留痕可 grep，
+        // 静默降级不无声（评审⑪）
+        stderr.write(
+          `envoy: cost 查询失败，cost 硬闸本轮按 0 计: ${err instanceof Error ? err.message : String(err)}\n`
+        );
+        return 0;
+      }
+    };
+
+    // 7.5) 预算软着陆 gate（envoy-budget-softlanding-design §5）：预算将至时经
+    // ActionHub 发 budget_request 伪工具询问——复用工具审批同一条挂起生命周期
+    // （全 escalate 策略天然命中 → 无超时等待派发方答复 + 审计落账 policyDecisions）。
+    // suspended NDJSON 行在此手写（步边界询问不经 tool-step-executor 事件流），
+    // supervisor 按既有 suspended 解析路径标记 escalation pending → auto-turn 通知。
+    const budgetGate: BudgetGate = {
+      // cost 维度随闸门对象携带（TASK-175 接口收敛：上限与数据源不可拆分传递）
+      ...(budget.maxCostUsd > 0
+        ? { costUsd: budget.maxCostUsd, costProvider }
+        : {}),
+      onRequestBudgetTopUp: async (
+        usage: BudgetUsageSnapshot
+      ): Promise<BudgetGateDecision> => {
+        const actionId = `budget-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        const args = usage as unknown as Record<string, unknown>;
+        // 等待上限经 hub 的 policy 通道生效（见上方构造注释）；metadata 不传
+        // （会被 policy 覆盖）。suspended 行 timeoutMs 与 policy 生效值一致。
+        const askTimeoutMs = budget.escalationTimeoutMs ?? 0;
+        const promise = hub.waitForAction(actionId, {
+          toolName: BUDGET_REQUEST_TOOL,
+          args,
+        });
+        channel?.writeEvent({
+          type: "suspended",
+          actionId,
+          toolName: BUDGET_REQUEST_TOOL,
+          args,
+          timeoutMs: askTimeoutMs,
+        });
+        const response = await promise;
+        if (!response.approved) return { decision: "deny" };
+        return {
+          decision: "approve",
+          ...(response.budgetPatch ? { budgetPatch: response.budgetPatch } : {}),
+        };
+      },
+    };
+
+
     // 8) 开轮（驱动 API 同 eval runner；permission 不传 = 配置中心地板接管）
     let toolCalls = 0;
     const request: AgentTurnRequest = {
@@ -522,6 +598,9 @@ export async function runMission(opts: RunMissionOptions): Promise<RunMissionRes
       maxSteps: budget.maxSteps,
       timeoutMs: budget.timeoutMs,
       maxRunTokens: budget.maxRunTokens,
+      // 预算软着陆（budget-softlanding-design §4/§6）：步边界 80% 预警 → budget_request
+      // 挂起等派发方加预算；cost 硬闸数据源同步注入（此前 maxCostUsd 只进 report 不执行）
+      budgetGate,
     };
 
     const onAbort = () => harness?.executionHub.abort(session.id, "user");
@@ -534,9 +613,21 @@ export async function runMission(opts: RunMissionOptions): Promise<RunMissionRes
         if (e.type === "tool_call_start") toolCalls += 1;
         channel?.writeEvent(ev);
       });
-      await harness.executionHub
-        .waitForDrain(session.id, budget.timeoutMs + 5_000)
-        .catch(() => {});
+      // Critical 修复（drain 死线不随预算挂起顺延）：budgetGate 挂起等裁决可让
+      // 轮次合法活过 budget.timeoutMs 死窗口——此前窗口一过 waitForDrain 返回
+      // false 被吞，executor 读到仍 running 的 turn 误判 failed 并杀进程
+      // （派发方 approve/deny 写进死管道）。改为：drain 超时但轮次仍 running
+      // 时续等（挂起是合法存活；abort/SIGINT 路径 turn 收尾后自然放行）。
+      for (;;) {
+        const drained = await harness.executionHub
+          .waitForDrain(session.id, budget.timeoutMs + 5_000)
+          .catch(() => false);
+        if (drained) break;
+        const sessNow = await harness.sessionRepo.get(session.id);
+        const lastTurn = sessNow?.turns[sessNow.turns.length - 1];
+        if (!lastTurn || lastTurn.status !== "running") break; // 轮次已终态（异常路径）放行
+        stderr.write("envoy: drain 死线已过但轮次仍在 running（预算挂起/长任务），继续等待\n");
+      }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       stderr.write(`envoy: 开轮失败: ${message}\n`);
@@ -593,10 +684,13 @@ export async function runMission(opts: RunMissionOptions): Promise<RunMissionRes
     const telemetry = turn?.telemetry;
     let costUsd = 0;
     try {
-      const costRecords = await layer.missionsDb.list<CostRecordLike>("cost_records");
-      for (const r of costRecords) {
-        if (r.sessionId === session.id && typeof r.costUsd === "number") costUsd += r.costUsd;
-      }
+      // sessionId WHERE 下推（与 costProvider 同口径）：不再全表 list + JS 过滤
+      const costRows = await layer.missionsDb.aggregateCostRecords({
+        since: 0,
+        until: Number.MAX_SAFE_INTEGER,
+        sessionId: session.id,
+      });
+      costUsd = costRows[0] ? Number(costRows[0].costUsd.toFixed(6)) : 0;
     } catch {
       // 成本汇总失败不阻断报告（fail-open，costUsd 保持 0）
     }

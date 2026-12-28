@@ -21,6 +21,7 @@ export * from "./core/config-schema.js";
 export * from "./core/config-resolver.js";
 export * from "./core/mission-supervisor.js";
 export * from "./core/agent-loop.js";
+export * from "./core/budget-gate-controller.js";
 export * from "./core/recovery.js";
 export * from "./core/event-sink.js";
 export * from "./core/pricing-table.js";

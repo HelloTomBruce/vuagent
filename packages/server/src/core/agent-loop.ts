@@ -3,6 +3,11 @@ import type {
   AgentTurnRequest,
   ToolActivationHandle,
 } from "./types.js";
+import {
+  BudgetGateController,
+  TURN_TIMEOUT_MIN_MS,
+  TURN_TIMEOUT_MAX_MS,
+} from "./budget-gate-controller.js";
 import type { WorkspaceRepository } from "../storage/repositories/workspace.repository.js";
 import type { SessionRepository } from "../storage/repositories/session.repository.js";
 import type { CheckpointRepository } from "../storage/repositories/checkpoint.repository.js";
@@ -101,9 +106,7 @@ function buildSnapshotReplayMap(
   return map.size > 0 ? map : undefined;
 }
 
-/** 整轮看门狗超时钳制边界（TASK-048）：请求级覆盖同样受钳 */
-const TURN_TIMEOUT_MIN_MS = 30_000;
-const TURN_TIMEOUT_MAX_MS = 3_600_000;
+/** 整轮看门狗超时钳制边界（TASK-048）：MIN/MAX 由 budget-gate-controller 导出（请求级覆盖同样受钳） */
 const TURN_TIMEOUT_DEFAULT_MS = 600_000;
 
 /** execution / tools / references 命名空间 schema（模块级常量：CONFIG_SCHEMA 静态不可变） */
@@ -111,6 +114,7 @@ const EXECUTION_NS = getNamespaceSchema("execution")!;
 const TOOLS_NS = getNamespaceSchema("tools")!;
 const PROMPT_NS = getNamespaceSchema("prompt")!;
 const REFERENCES_NS = getNamespaceSchema("references")!;
+
 
 /**
  * 能力驱动的推理档位解析（保守策略，能力运行时 P1）。
@@ -367,6 +371,28 @@ export class AgentLoop {
     // TASK-058：turnId 单一事实来源——hub spawnRun 生成后经 req.turnId 传入，
     // 直接调用方（无 hub）缺省时回落自生成，全链路（事件/落库/ops 台账）一致
     const turnId = req.turnId ?? `turn-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+
+    // envoy 预算软着陆（budget-softlanding-design §4，TASK-176）：预算影子上限与
+    // 步边界检查收进 BudgetGateController；loop 只持有 watchdog 句柄与消息注入所有权。
+    const budgetCtl = new BudgetGateController({
+      gate: req.budgetGate,
+      maxSteps: maxStepsLimit,
+      maxRunTokens,
+      timeoutMs: turnTimeoutMs,
+      startAt,
+      sessionId: session.id,
+      turnId,
+      emitTopUpApproved: (detail) => {
+        this.ops.emit({
+          type: "warn",
+          at: Date.now(),
+          code: "BUDGET_TOP_UP_APPROVED",
+          sessionId: session.id,
+          turnId,
+          detail,
+        });
+      },
+    });
     const turnNumber = session.turns.length + 1;
     const telemetry = new TelemetryLedger(turnId, turnNumber);
 
@@ -950,12 +976,30 @@ export class AgentLoop {
     // 看门狗禁用（turnTimeoutMs=0）时不设定时器、runSignal 只挂客户端 abort。
     const watchdogController = new AbortController();
     let watchdogFired = false;
-    const watchdogTimer = watchdogDisabled
-      ? null
-      : setTimeout(() => {
-          watchdogFired = true;
-          watchdogController.abort();
-        }, turnTimeoutMs);
+    // budgetGate 挂起协调（budget-softlanding-design §4 拍板②）：看门狗改 deadline 驱动——
+    // 预算询问 await 期间 clearTimeout 暂停（挂起等答复不算超时），恢复后按剩余重启；
+    // 批准 timeoutMs patch 时按新上限重算。gate 缺省路径 restart 恒等价原 setTimeout。
+    let watchdogDeadline = watchdogDisabled ? 0 : Date.now() + turnTimeoutMs;
+    const fireWatchdog = (): void => {
+      watchdogFired = true;
+      watchdogController.abort();
+    };
+    let watchdogTimer = watchdogDisabled ? null : setTimeout(fireWatchdog, turnTimeoutMs);
+    /** 暂停看门狗（预算询问挂起期间）：返回剩余毫秒（未启用返回 0） */
+    const pauseWatchdog = (): number => {
+      if (watchdogDisabled || !watchdogTimer) return 0;
+      const remaining = Math.max(0, watchdogDeadline - Date.now());
+      clearTimeout(watchdogTimer);
+      watchdogTimer = null;
+      return remaining;
+    };
+    /** 重启看门狗：remainingMs>0 按剩余重启；<=0（未启用/异常）按当前预算上限重启 */
+    const resumeWatchdog = (remainingMs: number): void => {
+      if (watchdogDisabled) return;
+      const wait = remainingMs > 0 ? remainingMs : Math.max(1, budgetCtl.wallBudgetMs);
+      watchdogDeadline = Date.now() + wait;
+      watchdogTimer = setTimeout(fireWatchdog, wait);
+    };
     // TASK-060：AbortSignal.any 原生组合（替代已废弃的 combineAbortSignals）
     const runSignal = !watchdogDisabled
       ? abortSignal
@@ -964,7 +1008,7 @@ export class AgentLoop {
       : (abortSignal ?? watchdogController.signal);
     const abortMessage = () =>
       tokenBudgetFired
-        ? `本轮累计 token 消耗（${runTokensUsed}）已达预算上限（${maxRunTokens}），已自动中止并保留已完成进度`
+        ? `本轮累计 token 消耗（${runTokensUsed}）已达预算上限（${budgetCtl.runTokensBudget}），已自动中止并保留已完成进度`
         : watchdogFired
         ? `本轮执行已超时（看门狗上限 ${turnTimeoutSeconds}s），已自动中止并保留已完成进度`
         : "Agent execution was aborted by client";
@@ -1057,7 +1101,7 @@ export class AgentLoop {
       };
 
       // 4. 进入 ReAct 核心回环
-      while (currentStep < maxStepsLimit) {
+      while (currentStep < budgetCtl.maxStepsBudget) {
         if (runSignal.aborted) {
           // R5 修复：成因经 mapAbortCause 集中映射（token 预算 > watchdog > signal.reason=new_task > user），
           // hub abort(kind) 透传的 preempt 不再被误记为 TURN_ABORTED
@@ -1076,6 +1120,17 @@ export class AgentLoop {
         }
 
         currentStep++;
+
+        // envoy 预算软着陆（budget-softlanding-design §3/§4，TASK-176）：
+        // 步边界预算水位检查收进 BudgetGateController——预警挂起/patch/软着陆
+        // 全部在控制器内；loop 只负责把收尾提醒注入 messages。不传 gate 时无操作。
+        const softLandingText = await budgetCtl.checkStepBoundary({
+          currentStep,
+          runTokensUsed,
+          isAborted: () => runSignal.aborted,
+          hooks: { pauseWatchdog, resumeWatchdog, persistProgress },
+        });
+        if (softLandingText) messages.push({ role: "user", content: softLandingText });
 
         // 先构造本步的 toolsDefinition（保前缀缓存：基础集合用轮次起点快照 + 字典序，
         // 轮内经 tool_search 新激活的工具追加在末尾），再据此计算工具定义 Token 开销并扣除预算
@@ -1218,7 +1273,7 @@ export class AgentLoop {
             // 单轮 token 预算熔断：计费口径（输入+输出）跨步累计，超限即经看门狗通道中止
             //（mapAbortCause 按 tokenBudgetFired 优先分流成因，保留已完成进度落库）
             runTokensUsed += chunk.usage.promptTokens + chunk.usage.completionTokens;
-            if (maxRunTokens > 0 && runTokensUsed >= maxRunTokens && !tokenBudgetFired) {
+            if (budgetCtl.runTokensBudget > 0 && runTokensUsed >= budgetCtl.runTokensBudget && !tokenBudgetFired) {
               tokenBudgetFired = true;
               watchdogController.abort();
             }
@@ -1353,7 +1408,7 @@ export class AgentLoop {
         if (pendingToolCalls.size === 0) {
           // 显式终态协议（enforced）：自然停机同样过交付断言——无实质产出的空跑
           // 不放行，注入纠偏指令继续执行；步数耗尽/中止信号在即则兜底放行
-          if (finishTaskMode === "enforced" && !runSignal.aborted && currentStep < maxStepsLimit) {
+          if (finishTaskMode === "enforced" && !runSignal.aborted && currentStep < budgetCtl.maxStepsBudget) {
             const verdict = (this.services.deliverableAssertion ?? defaultDeliverableAssertion)({
               args: {},
               content: accumulatedContent,
@@ -1717,7 +1772,7 @@ export class AgentLoop {
       // TASK-048：看门狗触发的异常统一改为超时口径（卡在模型流/工具执行内部时
       // 异常从深处冒出，loop-top 检查来不及拦），成因区分不丢；token 预算熔断同口径优先
       const msg = tokenBudgetFired
-        ? `本轮累计 token 消耗（${runTokensUsed}）已达预算上限（${maxRunTokens}）：${rawMsg}`
+        ? `本轮累计 token 消耗（${runTokensUsed}）已达预算上限（${budgetCtl.runTokensBudget}）：${rawMsg}`
         : watchdogFired
         ? `本轮执行已超时（看门狗上限 ${turnTimeoutSeconds}s）：${rawMsg}`
         : runSignal.aborted && err instanceof Error && /abort/i.test(rawMsg)

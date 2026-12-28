@@ -209,7 +209,12 @@ describe("runMission 集成（P0 主形态）", () => {
 
     // Mission B：resumeOf=A + 换模型（byo 不同 model）+ 继续指令
     const driverB = new EnvoyMockDriver([
-      [{ type: "tool_call", id: "c1", name: "finish_task", arguments: { summary: "B 续跑完成" } }],
+      [
+        // text 步供货 accumulatedContent：交付断言（防空跑最小守卫）要求非空正文/卡片，
+        // 纯 finish_task 单步会被驳回空转（预算软着陆 gate 会把空转拦成挂起询问）
+        { type: "text", text: "基于断点上下文核实现状，继续完成收尾" },
+        { type: "tool_call", id: "c1", name: "finish_task", arguments: { summary: "B 续跑完成" } },
+      ],
     ]);
     const specB = JSON.parse(makeSpec({
       prompt: "继续完成上述任务（换模型续跑）",
@@ -379,7 +384,12 @@ describe("runMission 集成（P0 主形态）", () => {
       mainDbPath: ctx.mainDbPath,
       stdout: ctx.stdout,
       stderr: ctx.stderr,
-      modelDriver: new EnvoyMockDriver([[{ type: "tool_call", id: "c1", name: "finish_task", arguments: { summary: "done" } }]]),
+      modelDriver: new EnvoyMockDriver([
+        [
+          { type: "text", text: "任务已完成，直接收尾" },
+          { type: "tool_call", id: "c1", name: "finish_task", arguments: { summary: "done" } },
+        ],
+      ]),
     });
     expect(result.exitCode).toBe(0);
     const layer = createEnvoyDataLayer({ dataDir: ctx.dataDir });
@@ -404,7 +414,12 @@ describe("runMission 集成（P0 主形态）", () => {
       },
       tools: { deny: ["read_file"] },
     });
-    const driver = new EnvoyMockDriver([[{ type: "tool_call", id: "c1", name: "finish_task", arguments: { summary: "done" } }]]);
+    const driver = new EnvoyMockDriver([
+      [
+        { type: "text", text: "禁止工具已被移除，改用直接收尾" },
+        { type: "tool_call", id: "c1", name: "finish_task", arguments: { summary: "done" } },
+      ],
+    ]);
     const result = await runMission({
       specText: spec,
       dataDir: ctx.dataDir,
@@ -468,4 +483,183 @@ describe("权限三档（2026-12-24 派发时设定）", () => {
     applyReadOnlyTools(registry);
     expect(removed.sort()).toEqual(["bash_run", "fs_write"]);
   });
+
+  // ── 预算软着陆（budget-softlanding-design §5，TASK-170/173）──────────────
+
+  it("budget_request：步数越 80% → 挂起询问 → approve+budget 原地放宽续跑", async () => {
+    const driver = new EnvoyMockDriver([
+      [{ type: "tool_call", id: "c1", name: "bash_run", arguments: { command: "echo one" } }],
+      [{ type: "tool_call", id: "c2", name: "bash_run", arguments: { command: "echo two" } }],
+      [{ type: "tool_call", id: "c3", name: "bash_run", arguments: { command: "echo three" } }],
+      // 第 4 步边界：4 >= 0.8*5 → gate 挂起询问；approve patch 后本步及后续继续
+      [{ type: "tool_call", id: "c4", name: "bash_run", arguments: { command: "echo four" } }],
+      [{ type: "tool_call", id: "c5", name: "finish_task", arguments: { summary: "加预算后完成" } }],
+    ]);
+    const stdin = new PassThrough();
+    const spec = JSON.stringify({
+      specVersion: "1",
+      mission: {
+        prompt: "步数预算软着陆",
+        workspace: ctx.workspace,
+        title: "budget-landing",
+        permission: "auto",
+        budget: { maxSteps: 5, maxRunTokens: 100_000, timeoutMs: 60_000, maxCostUsd: 1 },
+      },
+    });
+    const run = runMission({
+      specText: spec,
+      dataDir: ctx.dataDir,
+      mainDbPath: ctx.mainDbPath,
+      stdout: ctx.stdout,
+      stderr: ctx.stderr,
+      stdin,
+      modelDriver: driver,
+    });
+
+    // 派发方在环：等 budget_request 挂起行出现后回写 approve + budget patch
+    await vi_waitFor(() => ctx.stdoutLines.join("").includes('"budget_request"'));
+    const suspendedLine = ctx.stdoutLines
+      .join("")
+      .split("\n")
+      .reverse()
+      .find((l) => l.includes('"budget_request"'));
+    const suspendedId = suspendedLine
+      ? (JSON.parse(suspendedLine) as { actionId: string }).actionId
+      : "";
+    expect(suspendedId).not.toBe("");
+    stdin.write(
+      `${JSON.stringify({
+        type: "approval-response",
+        actionId: suspendedId,
+        decision: "approve",
+        budget: { maxSteps: 8 },
+      })}\n`
+    );
+
+    const result = await run;
+    expect(result.exitCode).toBe(0);
+    const { events, report } = parseStdout();
+    expect(report.ok).toBe(true);
+    if (!report.ok) return;
+    // patch 生效：5 步上限放宽到 8，跑满脚本显式收尾（非 truncated）
+    expect(report.report.status).toBe("completed");
+    expect(report.report.finishReason).toBe("explicit");
+    expect(report.report.summary).toBe("加预算后完成");
+    // 手写 suspended 行透出（toolName=budget_request，usage 快照随 args）
+    const suspended = events.find(
+      (e) => (e as { toolName?: string }).toolName === "budget_request"
+    ) as { actionId?: string; args?: Record<string, unknown> } | undefined;
+    expect(suspended).toBeDefined();
+    expect((suspended?.args as { steps?: { used?: number } }).steps?.used).toBe(4);
+    // 审计：询问经 hub 全 escalate 策略落账（白得的审计面）
+    const budgetDecision = (report.report.policyDecisions ?? []).find(
+      (d) => d.tool === "budget_request" && String(d.reason).includes("approved")
+    );
+    expect(budgetDecision).toBeDefined();
+    // 预算追加审计持久化（TASK-177）：patch 值随 policyDecisions 落盘可回放
+    expect(budgetDecision?.budgetPatch).toEqual({ maxSteps: 8 });
+  });
+
+  it("budget_request deny：软着陆收尾落 completed + finish_task 摘要（非硬截断）", async () => {
+    const driver = new EnvoyMockDriver([
+      [{ type: "tool_call", id: "c1", name: "bash_run", arguments: { command: "echo one" } }],
+      [{ type: "tool_call", id: "c2", name: "bash_run", arguments: { command: "echo two" } }],
+      [{ type: "tool_call", id: "c3", name: "bash_run", arguments: { command: "echo three" } }],
+      // 第 4 步边界挂起 → deny → 剩余 2 步软着陆窗内显式收尾
+      [{ type: "tool_call", id: "c4", name: "finish_task", arguments: { summary: "拒绝追加，用已有发现收尾" } }],
+    ]);
+    const stdin = new PassThrough();
+    const spec = JSON.stringify({
+      specVersion: "1",
+      mission: {
+        prompt: "预算拒绝软着陆",
+        workspace: ctx.workspace,
+        title: "budget-deny",
+        permission: "auto",
+        budget: { maxSteps: 5, maxRunTokens: 100_000, timeoutMs: 60_000, maxCostUsd: 1 },
+      },
+    });
+    const run = runMission({
+      specText: spec,
+      dataDir: ctx.dataDir,
+      mainDbPath: ctx.mainDbPath,
+      stdout: ctx.stdout,
+      stderr: ctx.stderr,
+      stdin,
+      modelDriver: driver,
+    });
+
+    await vi_waitFor(() => ctx.stdoutLines.join("").includes('"budget_request"'));
+    const suspendedLine = ctx.stdoutLines
+      .join("")
+      .split("\n")
+      .reverse()
+      .find((l) => l.includes('"budget_request"'));
+    const suspendedId = suspendedLine
+      ? (JSON.parse(suspendedLine) as { actionId: string }).actionId
+      : "";
+    stdin.write(
+      `${JSON.stringify({ type: "approval-response", actionId: suspendedId, decision: "deny" })}\n`
+    );
+
+    const result = await run;
+    expect(result.exitCode).toBe(0);
+    const { report } = parseStdout();
+    expect(report.ok).toBe(true);
+    if (!report.ok) return;
+    // deny 软着陆：显式收尾落 completed + 完整摘要（对比旧行为的 budget_exhausted + 空摘要）
+    expect(report.report.status).toBe("completed");
+    expect(report.report.finishReason).toBe("explicit");
+    expect(report.report.summary).toBe("拒绝追加，用已有发现收尾");
+  });
+
+  it("budget.escalationTimeoutMs：无人答复超时按 deny 软着陆（无人值守兜底，policy 通道生效）", async () => {
+    const driver = new EnvoyMockDriver([
+      [{ type: "tool_call", id: "c1", name: "bash_run", arguments: { command: "echo one" } }],
+      [{ type: "tool_call", id: "c2", name: "bash_run", arguments: { command: "echo two" } }],
+      [{ type: "tool_call", id: "c3", name: "bash_run", arguments: { command: "echo three" } }],
+      // 第 4 步边界挂起 → 无人答复 → 200ms 超时按 deny → 软着陆窗内显式收尾
+      [{ type: "tool_call", id: "c4", name: "finish_task", arguments: { summary: "无人值守超时，软着陆收尾" } }],
+    ]);
+    const stdin = new PassThrough(); // 无人值守：永不回写裁决
+    const spec = JSON.stringify({
+      specVersion: "1",
+      mission: {
+        prompt: "无人值守预算询问",
+        workspace: ctx.workspace,
+        title: "budget-timeout",
+        permission: "auto",
+        budget: {
+          maxSteps: 5,
+          maxRunTokens: 100_000,
+          timeoutMs: 60_000,
+          maxCostUsd: 1,
+          escalationTimeoutMs: 200, // 200ms 无人值守兜底
+        },
+      },
+    });
+    const result = await runMission({
+      specText: spec,
+      dataDir: ctx.dataDir,
+      mainDbPath: ctx.mainDbPath,
+      stdout: ctx.stdout,
+      stderr: ctx.stderr,
+      stdin,
+      modelDriver: driver,
+    });
+    expect(result.exitCode).toBe(0);
+    const { report } = parseStdout();
+    expect(report.ok).toBe(true);
+    if (!report.ok) return;
+    // 超时按 deny：软着陆收尾落 completed + 摘要（非 budget_exhausted/悬挂）
+    expect(report.report.status).toBe("completed");
+    expect(report.report.finishReason).toBe("explicit");
+    expect(report.report.summary).toBe("无人值守超时，软着陆收尾");
+    // 审计：超时路径落账（escalate:timeout 可达性钉——policy 通道真实生效）
+    expect(
+      (report.report.policyDecisions ?? []).some(
+        (d) => d.tool === "budget_request" && String(d.reason).includes("timeout")
+      )
+    ).toBe(true);
+  }, 30_000);
 });

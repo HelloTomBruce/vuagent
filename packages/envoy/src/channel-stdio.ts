@@ -18,6 +18,16 @@ export interface ApprovalResponseLine {
   actionId: string;
   decision: "approve" | "deny";
   note?: string;
+  /**
+   * 预算追加载荷（envoy-budget-softlanding-design §6）：仅 budget_request 询问
+   * 的 approve 裁决携带——patch 后的绝对上限，经 ActionResponse.budgetPatch 到达 budgetGate。
+   */
+  budget?: {
+    maxSteps?: number;
+    maxRunTokens?: number;
+    timeoutMs?: number;
+    maxCostUsd?: number;
+  };
 }
 
 function isApprovalResponse(value: unknown): value is ApprovalResponseLine {
@@ -102,6 +112,7 @@ export class StdioChannel {
       approved: parsed.decision === "approve",
       reason: "manual",
       note: parsed.note ?? `dispatcher:${parsed.decision}`,
+      ...(parsed.budget ? { budgetPatch: parsed.budget } : {}),
     };
     hub.resolveAction(parsed.actionId, payload);
     // 裁决回执（2026-12-25）：父侧 answer() 写入后只能盲等——此事件让 supervisor

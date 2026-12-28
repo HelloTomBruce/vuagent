@@ -1,5 +1,6 @@
 import { Type } from "@sinclair/typebox";
 import type { HarnessTool, ToolExecutionContext } from "../../core/types.js";
+import type { ActionResponse } from "../../core/action-hub.js";
 import type {
   MissionSupervisor,
   MissionSupervisorError,
@@ -80,6 +81,11 @@ function compileBudget(budget: Record<string, unknown> | undefined): Record<stri
     if (typeof tokens === "number" && Number.isFinite(tokens) && tokens >= 1_000) {
       out.maxRunTokens = tokens;
     }
+    // escalationTimeoutMs：0 是合法语义（无超时），独立于「v>0 才生效」的默认值填充链
+    const escTimeout = budget.escalationTimeoutMs;
+    if (typeof escTimeout === "number" && Number.isFinite(escTimeout) && escTimeout >= 0) {
+      out.escalationTimeoutMs = escTimeout;
+    }
   }
   return out;
 }
@@ -132,7 +138,9 @@ const PROMPT_PARAM = Type.String({
   maxLength: 100_000,
   description:
     "特使的任务指令（自包含：目标、边界、完成标准）。特使看不到本会话上下文，" +
-    "需要的背景必须写全（仓库路径、约束、期望产出）。",
+    "需要的背景必须写全（仓库路径、约束、期望产出）。" +
+    "结论契约：完成标准里要求特使把中间发现持续落盘（产物文件），" +
+    "并用 finish_task 的 summary 写全结论与产物路径——预算截断时这是唯一可回收的产出。",
 });
 const TITLE_PARAM = Type.Optional(
   Type.String({ maxLength: 120, description: "观测面显示用标题" })
@@ -145,10 +153,21 @@ const BUDGET_PARAM = Type.Optional(
     {
       maxSteps: Type.Optional(Type.Integer({ minimum: 1, maximum: 1000 })),
       maxRunTokens: Type.Optional(Type.Integer({ minimum: 1000 })),
-      timeoutMs: Type.Optional(Type.Integer({ minimum: 10_000, maximum: 86_400_000 })),
+      // 对齐 kernel watchdog 钳制（30s..1h）：schema 广告值 = 运行时生效值
+      timeoutMs: Type.Optional(Type.Integer({ minimum: 30_000, maximum: 3_600_000 })),
       maxCostUsd: Type.Optional(Type.Number({ exclusiveMinimum: 0 })),
+      // 预算询问等待上限（毫秒）：0 = 无超时（要求派发方在环）；
+      // 显式设置时超时按 deny 软着陆（无人值守兜底出口）
+      escalationTimeoutMs: Type.Optional(Type.Integer({ minimum: 0, maximum: 86_400_000 })),
     },
-    { description: "预算（必填项缺省由 harness 填充保守默认；子任务硬闸）" }
+    {
+      description:
+        "预算（子任务硬闸）。必填项缺省值：maxSteps=30、timeoutMs=1800000（30 分钟）、" +
+        "maxCostUsd=2；maxRunTokens 未传 = 走设置链（0=不限）。timeoutMs 生效域 30s..1h（kernel 钳制）。" +
+        "预计步数/耗时/成本超过默认值的任务（批量检查、多方案探索等）务必显式传入更大上限。" +
+        "预算用到约 80% 时特使会询问追加：approve 携带 budget 原地续跑，deny 优雅收尾；" +
+        "硬线兜底才截断（截断后仍可 resumeOf 断点续跑）"
+    }
   )
 );
 /** 权限三档（与 kernel permissionMode 同值域；派发时设定，特使级生效） */
@@ -213,16 +232,19 @@ export function createMissionOrchestrationTools(deps: MissionToolsDeps): Harness
       "适合可并行的独立子任务（调研、批量检查、多方案探索）。" +
       "派发后事件由系统自动推送（无需轮询）；可用 check_missions 按需查看，" +
       "询问用 answer_mission 答复（note 携带指导语写进特使上下文）。" +
+      "预算软着陆：特使预算用到约 80% 时会发预算询问（budget_request）——" +
+      "answer_mission approve 携带 budget（patch 后绝对上限）原地续跑，" +
+      "或 deny 让它立即优雅收尾（completed + 完整结论摘要），硬线兜底才截断。" +
       "权限三档（permission，缺省 review）：高频只读调研场景用 auto 免逐工具审批；" +
       "敏感操作场景用 review；read-only 只留读取面。" +
       "模型（modelProfileId，缺省继承父会话当前模型）——特使与派发方同款模型。"+
-      "续跑（resumeOf）：特使因 429/限流等失败时，换 modelProfileId 并引用原 missionId，" +
-      "从 checkpoint 断点继续执行、已完成工作不重做。"+
+      "续跑（resumeOf）：特使因 429/限流/预算耗尽/超时等中断时，换 modelProfileId（可选）" +
+      "并引用原 missionId，从 checkpoint 断点继续执行、已完成工作不重做。"+
       "策略提示：未命中白名单动作的兜底行为二选一——①permission 档位（推荐，" +
       'auto=自动放行 / review=询问派发方，显式声明时覆盖 policy 里的 ["*"] 兜底规则）；' +
       '②policy 兜底规则（未声明 permission 时生效）。' +
       "commandPrefix 按 | / && / ; / 换行 分段校验每段首词；" +
-      "无人值守场景可用 escalation.timeoutMs 设等待上限。",
+      "无人值守场景可用 budget.escalationTimeoutMs 设预算询问等待上限（超时按 deny 软着陆）。",
     parameters: Type.Object({
       prompt: PROMPT_PARAM,
       title: TITLE_PARAM,
@@ -333,9 +355,11 @@ export function createMissionOrchestrationTools(deps: MissionToolsDeps): Harness
         ...box,
         hint:
           box.pendingAnswers.length > 0
-            ? "有特使在询问：逐个 answer_mission 裁决（note 可携带指导语）"
+            ? box.pendingAnswers.some((p) => p.tool === "budget_request")
+              ? "有特使预算询问：answer_mission approve 携带 budget（patch 后绝对上限）原地续跑，或 deny 优雅收尾"
+              : "有特使在询问：逐个 answer_mission 裁决（note 可携带指导语）"
             : box.newlySettled.length > 0
-              ? "有特使完成：report 摘要在各自条目中"
+              ? "有特使完成：report 摘要在各自条目中；摘要不够用时 get_mission_report 拿完整结论与产物路径（不要查数据库）"
               : "暂无新事件。不要继续轮询本工具：特使有新事件时系统会自动开新轮次通知你。现在请继续主任务或正常收尾（finish_task）。",
       };
     },
@@ -377,7 +401,9 @@ export function createMissionOrchestrationTools(deps: MissionToolsDeps): Harness
     description:
       "读取单个特使的完整结论报告（结论契约消费面）：status/finishReason/summary/artifacts 产物清单/" +
       "metrics/error。内存命中瞬时返回；server 重启等场景回落 missions.db（持久真值）。" +
-      "用于通知摘要不够用、需要完整结论与产物路径时——替代手工查询数据库。",
+      "用于通知摘要不够用、需要完整结论与产物路径时——替代手工查询数据库。" +
+      "预算耗尽的特使 summary 可能为空（截断前未走收尾）——此时不要翻库，" +
+      "优先 resumeOf 断点续跑让它补交总结；产物文件（artifacts）通常仍有效。",
     parameters: Type.Object({
       missionId: MISSION_ID_PARAM,
     }),
@@ -401,13 +427,30 @@ export function createMissionOrchestrationTools(deps: MissionToolsDeps): Harness
     name: "answer_mission",
     description:
       "答复特使的询问：approve 放行 / deny 拒绝；note 会写进特使上下文（传递指导语）。" +
-      "答复后用 check_missions 继续统筹。",
+      "预算询问（budget_request，询问内容含已用/限额明细）二选一：approve 携带 budget " +
+      "（patch 后的绝对上限）让特使原地续跑——已完成工作零浪费；deny 让它立即优雅收尾" +
+      "（产出 completed + 完整结论摘要）。答复后用 check_missions 继续统筹。",
     parameters: Type.Object({
       missionId: MISSION_ID_PARAM,
       actionId: Type.String({ description: "询问的 actionId（check_missions 返回）" }),
       decision: Type.Union([Type.Literal("approve"), Type.Literal("deny")]),
       note: Type.Optional(
         Type.String({ maxLength: 2_000, description: "指导语（写进特使上下文）" })
+      ),
+      budget: Type.Optional(
+        Type.Object(
+          {
+            maxSteps: Type.Optional(Type.Integer({ minimum: 1, maximum: 1_000 })),
+            maxRunTokens: Type.Optional(Type.Integer({ minimum: 1_000 })),
+            timeoutMs: Type.Optional(Type.Integer({ minimum: 10_000, maximum: 86_400_000 })),
+            maxCostUsd: Type.Optional(Type.Number({ exclusiveMinimum: 0 })),
+          },
+          {
+            description:
+              "预算追加载荷（仅 budget_request 询问）：patch 后的绝对上限（非相对增量），" +
+              "approve 时携带；deny 时无需此参数",
+          }
+        )
       ),
     }),
     riskLevel: "medium",
@@ -420,15 +463,28 @@ export function createMissionOrchestrationTools(deps: MissionToolsDeps): Harness
         actionId?: string;
         decision?: "approve" | "deny";
         note?: string;
+        budget?: Record<string, unknown>;
       };
       if (!args.missionId || !args.actionId || !args.decision) {
         return errResult(new Error("missionId / actionId / decision 必填"));
+      }
+      // budget 载荷仅预算询问可携带（防误用——非预算询问带 budget 语义不明，fail-fast）
+      if (args.budget) {
+        const escalation = deps.supervisor
+          .get(args.missionId)
+          ?.escalations.find((a) => a.actionId === args.actionId && !a.resolved);
+        if (escalation && escalation.tool !== "budget_request") {
+          return errResult(
+            new Error("budget 参数仅用于预算询问（budget_request）；工具审批请只用 decision/note")
+          );
+        }
       }
       const ok = deps.supervisor.answer(
         args.missionId,
         args.actionId,
         args.decision,
-        args.note
+        args.note,
+        args.budget as ActionResponse["budgetPatch"] | undefined
       );
       return ok
         ? { answered: true, decision: args.decision, hint: "check_missions 继续统筹" }

@@ -150,4 +150,72 @@ describe("auto-turn 通信生产链路（startOrAttachTurn）", () => {
     await harness.close();
     await rm(root, { recursive: true, force: true });
   }, 30_000);
+
+  // ── 预算软着陆文案（budget-softlanding-design §8）─────────────────────────
+
+  it("escalation budget_request：usage 明细 + approve/deny 二选一行动指引", () => {
+    const lines = formatMissionEventLines([
+      {
+        seq: 9,
+        missionId: "m-b1",
+        kind: "escalation",
+        payload: {
+          tool: "budget_request",
+          args: {
+            steps: { used: 24, limit: 30 },
+            runTokens: { used: 120_000, limit: 150_000 },
+            costUsd: { used: 1.6, limit: 2 },
+          },
+        },
+        at: 1,
+      },
+    ]);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("特使 m-b1 有预算询问待裁决");
+    expect(lines[0]).toContain("已用 24/30 步");
+    expect(lines[0]).toContain("tokens 120000/150000");
+    expect(lines[0]).toContain("$1.60/$2.00");
+    expect(lines[0]).toContain("approve 并携带 budget");
+    expect(lines[0]).toContain("deny");
+  });
+
+  it("escalation budget_request：{usage} 包裹形态同样渲染", () => {
+    const lines = formatMissionEventLines([
+      {
+        seq: 10,
+        missionId: "m-b1b",
+        kind: "escalation",
+        payload: {
+          tool: "budget_request",
+          args: { usage: { steps: { used: 24, limit: 30 } } },
+        },
+        at: 1,
+      },
+    ]);
+    expect(lines[0]).toContain("已用 24/30 步");
+  });
+
+  it("settled budget_exhausted：兜底行动指引（resumeOf + get_mission_report）", () => {
+    const lines = formatMissionEventLines([
+      { missionId: "m-b2", kind: "settled", payload: { status: "budget_exhausted" } },
+    ]);
+    expect(lines[0]).toContain("预算耗尽");
+    expect(lines[0]).toContain("resumeOf");
+    expect(lines[0]).toContain("get_mission_report");
+  });
+
+  it("settled budget_exhausted 带限流错误：限流提示优先（不叠加预算兜底）", () => {
+    const lines = formatMissionEventLines([
+      {
+        missionId: "m-b3",
+        kind: "settled",
+        payload: {
+          status: "budget_exhausted",
+          error: { code: "MODEL_RATE_LIMIT", message: "HTTP 429 rate limited" },
+        },
+      },
+    ]);
+    expect(lines[0]).toContain("resumeOf 换 modelProfileId");
+    expect(lines[0]).not.toContain("get_mission_report");
+  });
 });

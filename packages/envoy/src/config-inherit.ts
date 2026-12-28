@@ -15,6 +15,8 @@ export interface EffectiveBudget {
   maxRunTokens: number;
   timeoutMs: number;
   maxCostUsd: number;
+  /** 预算询问等待上限（毫秒）；0 = 无超时（要求派发方在环）。envelope 直传，无配置对应项 */
+  escalationTimeoutMs: number;
 }
 
 /** 配置中心语义：0 = 无上限（该项以 envelope 值生效）；负数/非数视为未配置 */
@@ -49,6 +51,7 @@ export function resolveEffectiveBudget(
     maxRunTokens,
     timeoutMs: mergeMin(envelopeBudget.timeoutMs, configuredLimit(execution, "turnTimeoutMs")),
     maxCostUsd: envelopeBudget.maxCostUsd,
+    escalationTimeoutMs: envelopeBudget.escalationTimeoutMs ?? 0,
   };
 }
 

@@ -217,10 +217,13 @@ export class SQLiteStorageDriver implements IStorageDriver {
       WHERE collection = 'cost_records'
         AND COALESCE(json_extract(data, '$.finishedAt'), 0) >= ?
         AND COALESCE(json_extract(data, '$.finishedAt'), 0) < ?
+        ${query.sessionId ? "AND json_extract(data, '$.sessionId') = ?" : ""}
         ${sessionNotNull}
       GROUP BY key
     `);
-    const rows = stmt.all(query.since, query.until) as Array<{
+    const bindArgs: Array<number | string> = [query.since, query.until];
+    if (query.sessionId) bindArgs.push(query.sessionId);
+    const rows = stmt.all(...bindArgs) as Array<{
       key: string;
       tokens: number;
       costUsd: number;

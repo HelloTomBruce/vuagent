@@ -52,6 +52,22 @@ export const PolicyDecisionRecordSchema = Type.Object(
     ]),
     ruleId: Type.Optional(Type.String({ maxLength: 128 })),
     reason: Type.Optional(Type.String({ maxLength: 1_000 })),
+    /**
+     * 预算追加载荷（budget-softlanding-design §6，TASK-177 审计持久化）：
+     * budget_request 询问 approve 时随裁决落账——report/policyDecisions 可回放
+     * 「谁在何时给特使加了多少预算」（patch 后的绝对上限）。
+     */
+    budgetPatch: Type.Optional(
+      Type.Object(
+        {
+          maxSteps: Type.Optional(Type.Integer({ minimum: 1 })),
+          maxRunTokens: Type.Optional(Type.Integer({ minimum: 1_000 })),
+          timeoutMs: Type.Optional(Type.Integer({ minimum: 1_000 })),
+          maxCostUsd: Type.Optional(Type.Number({ exclusiveMinimum: 0 })),
+        },
+        { additionalProperties: false }
+      )
+    ),
   },
   { additionalProperties: false }
 );

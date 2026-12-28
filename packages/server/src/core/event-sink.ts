@@ -50,6 +50,8 @@ export type HarnessOpsCode =
   // TASK-101 实验面
   | "TURN_RESUMED"
   | "MODEL_PARTIAL_REPAIR"
+  // envoy 预算软着陆（budget-softlanding-design §4）：budget_request 批准原地放宽
+  | "BUDGET_TOP_UP_APPROVED"
   // 模型自管上下文（TASK-106）
   | "CONTEXT_ARCHIVED"
   | "CONTEXT_RECALL"

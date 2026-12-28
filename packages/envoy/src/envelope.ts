@@ -35,6 +35,12 @@ const BudgetSchema = Type.Object(
     ),
     /** 整轮看门狗超时；与 execution.turnTimeoutMs 取 min */
     timeoutMs: Type.Integer({ minimum: 1_000, maximum: 86_400_000 }),
+    /**
+     * 预算询问等待上限（毫秒；无人值守兜底出口，budget-softlanding-design §2/§6）。
+     * 可缺省：未传 = 无超时（与工具审批同口径，要求派发方在环）；超时按 deny
+     * 软着陆收尾（产出 completed + 完整结论摘要，非硬截断）。
+     */
+    escalationTimeoutMs: Type.Optional(Type.Integer({ minimum: 0, maximum: 86_400_000 })),
     /** 成本硬闸（美元）。0/缺省不允许——无预算不启动。 */
     maxCostUsd: Type.Number({ exclusiveMinimum: 0, maximum: 1_000_000 }),
   },

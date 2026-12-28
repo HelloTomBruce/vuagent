@@ -338,4 +338,72 @@ describe("编排工具组（envoy-orchestration-p1-design.md §1）", () => {
     void pt;
     expect(received).toBe('{"x":1}\n');
   });
+
+  // ── 预算软着陆：answer_mission budget 载荷（budget-softlanding-design §6）──
+
+  it("answer_mission budget 误用于工具审批询问 → fail-fast 拒绝", async () => {
+    const id = ctx.supervisor.dispatch("{}", { parentSessionId: "parent-1" });
+    ctx.child.emitLine(
+      JSON.stringify({ type: "suspended", actionId: "a-tool", toolName: "bash_run", args: { command: "x" } })
+    );
+    const out = (await ctx.tools.answer_mission.execute({
+      ...baseCtx,
+      args: { missionId: id, actionId: "a-tool", decision: "approve", budget: { maxSteps: 50 } },
+    })) as { isError?: boolean; error?: string };
+    expect(out.isError).toBe(true);
+    expect(out.error).toContain("budget_request");
+    // 未写出任何裁决行（fail-fast 在回写前拦截）
+    expect(ctx.child.written).toHaveLength(0);
+  });
+
+  it("answer_mission budget_request approve+budget：载荷透传裁决行", async () => {
+    const id = ctx.supervisor.dispatch("{}", { parentSessionId: "parent-1" });
+    ctx.child.emitLine(
+      JSON.stringify({
+        type: "suspended",
+        actionId: "a-budget",
+        toolName: "budget_request",
+        args: { steps: { used: 24, limit: 30 } },
+      })
+    );
+    const out = (await ctx.tools.answer_mission.execute({
+      ...baseCtx,
+      args: {
+        missionId: id,
+        actionId: "a-budget",
+        decision: "approve",
+        budget: { maxSteps: 50, maxCostUsd: 4 },
+      },
+    })) as { answered: boolean };
+    expect(out.answered).toBe(true);
+    expect(ctx.child.written).toHaveLength(1);
+    const line = JSON.parse(ctx.child.written[0]) as {
+      decision: string;
+      budget?: Record<string, unknown>;
+    };
+    expect(line.decision).toBe("approve");
+    expect(line.budget).toEqual({ maxSteps: 50, maxCostUsd: 4 });
+    // 审计：escalation 留痕 patch 载荷
+    const escalation = ctx.supervisor.get(id)?.escalations.find((a) => a.actionId === "a-budget");
+    expect(escalation?.budgetPatch).toEqual({ maxSteps: 50, maxCostUsd: 4 });
+  });
+
+  it("check_missions hint：预算询问分支给 approve/deny 指引", async () => {
+    ctx.supervisor.dispatch("{}", { parentSessionId: "parent-1" });
+    ctx.child.emitLine(
+      JSON.stringify({
+        type: "suspended",
+        actionId: "a-hint",
+        toolName: "budget_request",
+        args: { steps: { used: 24, limit: 30 } },
+      })
+    );
+    const out = (await ctx.tools.check_missions.execute({ ...baseCtx, args: {} })) as {
+      pendingAnswers: Array<{ tool?: string }>;
+      hint: string;
+    };
+    expect(out.pendingAnswers).toHaveLength(1);
+    expect(out.hint).toContain("携带 budget");
+    expect(out.hint).toContain("deny");
+  });
 });

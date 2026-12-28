@@ -19,6 +19,7 @@ import {
   type MissionChildHandle,
   type MissionSpawnFn,
 } from "./mission-process.js";
+import type { ActionResponse } from "./action-hub.js";
 import { MissionMailHub, type MissionMailEntry } from "./mission-mailbox.js";
 import { MissionStore } from "./mission-persistence.js";
 
@@ -610,12 +611,13 @@ export class MissionSupervisor {
       .sort((a, b) => b.startedAt - a.startedAt);
   }
 
-  /** 回写裁决（note 顺管道传入子任务上下文） */
+  /** 回写裁决（note 顺管道传入子任务上下文；budgetPatch 仅 budget_request 询问携带） */
   answer(
     missionId: string,
     actionId: string,
     decision: "approve" | "deny",
-    note?: string
+    note?: string,
+    budgetPatch?: ActionResponse["budgetPatch"]
   ): boolean {
     const entry = this.entries.get(missionId);
     if (!entry) return false;
@@ -629,12 +631,14 @@ export class MissionSupervisor {
         actionId,
         decision,
         ...(note ? { note } : {}),
+        ...(budgetPatch ? { budget: budgetPatch } : {}),
       })
     );
     escalation.resolved = true;
     escalation.decision = decision;
     escalation.decisionAt = Date.now();
     if (note) escalation.note = note;
+    if (budgetPatch) escalation.budgetPatch = budgetPatch;
     this.wakeAll(entry);
     return true;
   }
