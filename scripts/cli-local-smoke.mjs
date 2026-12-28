@@ -35,8 +35,7 @@ const PKGS = [
   "packages/server",
   "packages/ui",
   "packages/cli",
-  "apps/console",
-];
+  "apps/console", "packages/envoy"];
 
 const log = (msg) => console.log(`[cli:smoke] ${msg}`);
 
@@ -63,7 +62,7 @@ function sh(cmd, args, opts = {}) {
   fs.mkdirSync(PACKS, { recursive: true });
 
   // 1) 构建 + 打包（pack 会触发 prepublishOnly 里的 build）
-  log("构建 + 打包 5 个包 ...");
+  log("构建 + 打包 6 个包 ...");
   for (const pkg of PKGS) {
     sh("pnpm", ["pack", "--pack-destination", PACKS], { cwd: path.join(ROOT, pkg) });
   }
@@ -71,7 +70,7 @@ function sh(cmd, args, opts = {}) {
     .readdirSync(PACKS)
     .filter((f) => f.endsWith(".tgz"))
     .map((f) => path.join(PACKS, f));
-  if (tarballs.length !== 5) fail(`期望 5 个 tarball，实际 ${tarballs.length}`);
+  if (tarballs.length !== 6) fail(`期望 6 个 tarball，实际 ${tarballs.length}`);
 
   // 2) 装到临时 prefix（模拟 `npm i -g`）
   log("npm i -g --prefix <tmp> ...");

@@ -93,7 +93,7 @@ src/
 
 ## 边界与已知限制
 
-- 零运行时依赖（`dependencies: {}`）；依赖 `@vuagent/server`（peer 形态，进程内组装）
+- npm 公开发布（0.22 起随 cli 转正）：运行时依赖 `@sinclair/typebox` + `@vuagent/server`（进程内组装内核）；`main/exports` 指向 `src`（TS 源码直跑风格），发布时经 `publishConfig` 覆盖为 `dist`
 - skills 按名收紧未支持（诚实拒绝，仅 `["*"]`）
 - `maxCostUsd` 记录不熔断（定价集成待接）
 - redirect 不分段校验（`commandPrefix` 只覆盖显式管道段）

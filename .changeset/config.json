@@ -4,11 +4,12 @@
   "commit": false,
   "fixed": [
     [
+      "@vuagent/cli",
+      "@vuagent/console",
+      "@vuagent/envoy",
       "@vuagent/protocol",
       "@vuagent/server",
-      "@vuagent/ui",
-      "@vuagent/cli",
-      "@vuagent/console"
+      "@vuagent/ui"
     ]
   ],
   "linked": [],
