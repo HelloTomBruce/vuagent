@@ -7,6 +7,8 @@ export type MockStep =
       id: string;
       name: string;
       arguments: Record<string, unknown>;
+      /** 同一步多工具调用时的并行键（pendingToolCalls 以 index 为键）；缺省 0 */
+      index?: number;
     };
 
 export interface MockScript {
@@ -44,11 +46,12 @@ export class MockDriver implements IModelDriver {
         }
       } else if (step.type === "tool_call") {
         const jsonStr = JSON.stringify(step.arguments);
+        const index = step.index ?? 0;
         // 先产出头部
         yield {
           type: "tool_call_delta",
           toolCall: {
-            index: 0,
+            index,
             id: step.id,
             name: step.name,
             argumentsDelta: "",
@@ -61,7 +64,7 @@ export class MockDriver implements IModelDriver {
           yield {
             type: "tool_call_delta",
             toolCall: {
-              index: 0,
+              index,
               argumentsDelta: slice,
             },
           };

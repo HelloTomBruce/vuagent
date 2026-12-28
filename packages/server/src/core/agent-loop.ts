@@ -1449,6 +1449,39 @@ export class AgentLoop {
           finishCall !== undefined &&
           (snapshotDisabledNames.has(FINISH_TASK_TOOL_NAME) ||
             finishCfgNow?.enabled === false);
+        // 计划镜像前置同步（任务面板刷新回退修复）：ui_agent_plan 的调用参数即计划
+        // 真值（工具执行只是渲染回执）。同步收尾（plan 更新与 finish_task 同批）时，
+        // 并行批次的结果事件可能被收束吞掉、事件流镜像（trackPlanEvents）漏最后一次
+        // 更新 → 终态落库停在中间态、刷新后计划回退。此处直接从参数流镜像，不依赖
+        // 结果事件；事件流镜像保留（幂等同值，覆盖参数解析失败的场景）。
+        for (const planCall of callsArray) {
+          if (planCall.name !== "ui_agent_plan") continue;
+          // 未执行的声明不镜像：执行链早败的 plan 调用不得污染落库/面板
+          // （事件流镜像只在 status=done 更新，无此面）。对齐执行链三道闸：
+          // ①轮首禁用快照（tools.deny/轮中实时禁用）；②未注册（模型幻觉调用）；
+          // ③live 配置禁用（用户轮中关掉工具，与 finishCfgNow 同源的实时读取）
+          if (snapshotDisabledNames.has(planCall.name)) continue;
+          if (!this.services.toolRegistry.get(planCall.name)) continue;
+          const liveCfg = await this.services.toolConfigRepo.get(planCall.name);
+          if (liveCfg?.enabled === false) continue;
+          try {
+            const parsed = JSON.parse(planCall.argumentsStr || "{}");
+            const steps = Array.isArray(parsed.steps) ? parsed.steps : undefined;
+            if (!steps) continue;
+            // ④schema 校验（与执行链 validateParams 同闸）：模型吐非法 steps
+            // （status 枚举错/缺 id）时工具早败，垃圾声明不得进镜像落库
+            if (!this.services.toolRegistry.validateParams(planCall.name, parsed).ok) continue;
+            latestPlan = {
+              title:
+                typeof parsed.title === "string" && parsed.title
+                  ? parsed.title
+                  : t("s.agentLoop.planTitleFallback"),
+              steps: steps as NonNullable<TurnFinalState["plan"]>["steps"],
+            };
+          } catch {
+            // 模型输出半截/畸形 JSON 时跳过本调用——事件流镜像（执行成功才更新）兜底
+          }
+        }
         if (finishTaskMode === "enforced" && finishCall && !finishDisabled) {
           let parsedFinish: { summary?: string; deliverables?: unknown } = {};
           try {
