@@ -65,7 +65,7 @@ export function useChatStream(options: ChatStreamOptions, copy: VaCopyFn = ident
   // ---- 可复用 hooks（TASK-113）----
   const registry = useSessionRunRegistry(options.getActiveSessionId);
   const gauge = useContextGauge(options.getActiveSessionId, t);
-  const plan = useAgentPlanState();
+  const plan = useAgentPlanState(options.getActiveSessionId);
 
   // 活跃会话运行态：registry 是单一事实源，isRunning 为派生值——
   // 会话记帐（sessionRunningMap）与激活会话（activeSessionId）任一变化自动跟随，
@@ -96,7 +96,8 @@ export function useChatStream(options: ChatStreamOptions, copy: VaCopyFn = ident
 
   function resetTurns() {
     chatTurns.value = [];
-    plan.reset();
+    // 只清当前视图桶：后台会话（多会话并行跑）的计划桶不能被新建聊天误清
+    plan.reset(options.getActiveSessionId());
     gauge.reset();
   }
 
@@ -132,7 +133,7 @@ export function useChatStream(options: ChatStreamOptions, copy: VaCopyFn = ident
             applyStreamEvent(
               turn,
               { type: "text_delta", delta: text } as HarnessStreamEvent,
-              { isActiveSession: isActiveSession(targetSessionId) },
+              { isActiveSession: isActiveSession(targetSessionId), sessionId: targetSessionId },
               { setPlanSteps: plan.setPlanSteps },
               t,
               { interactionLevelOf: options.interactionLevelOf }
@@ -152,7 +153,7 @@ export function useChatStream(options: ChatStreamOptions, copy: VaCopyFn = ident
     applyStreamEvent(
       turn,
       event,
-      { isActiveSession: isActiveSession(targetSessionId) },
+      { isActiveSession: isActiveSession(targetSessionId), sessionId: targetSessionId },
       {
         setPlanSteps: plan.setPlanSteps,
       },
@@ -462,6 +463,8 @@ export function useChatStream(options: ChatStreamOptions, copy: VaCopyFn = ident
     getCachedTurns: registry.getCachedTurns,
     sessionRunningMap: registry.sessionRunningMap,
     resetTurns,
+    /** 计划面板分桶入口（会话切换清桶 / 历史水合按会话写桶——useSessions 消费） */
+    plan,
     sendPrompt,
     ensurePersistentStream,
     detachPersistentStream,

@@ -15,13 +15,22 @@ import type { ActionCard, TurnView, PlanStep } from "../types";
 import { identityCopy, type VaCopyFn } from "../locale.js";
 
 export interface StreamEventContext {
-  /** 该事件是否属于当前激活会话 */
-  isActiveSession: boolean;
+  /** 事件归属会话（缺省/未指定时视为激活会话——与 useSessionRunRegistry 口径一致） */
+  sessionId?: string;
+  /**
+   * 激活性标记：reducer 的 ui_agent_plan 已改为「写归属会话桶」不再消费本字段
+   * （隔离由 sink 分桶保证）；保留是为调用方语义完整与后续消费者（如 HITL 呈现门）。
+   */
+  isActiveSession?: boolean;
 }
 
 export interface ReducerSink {
-  /** ui_agent_plan / ui_agent_plan 工具结果：全量同步任务计划（仅激活会话时回调） */
-  setPlanSteps: (steps: PlanStep[]) => void;
+  /**
+   * ui_agent_plan（事件 / 工具结果两条路径）：全量同步任务计划到**归属会话桶**。
+   * 契约（会话分桶架构）：激活与后台会话的计划都会回调、sessionId 由调用方透传
+   * （缺省回落激活会话桶）——可见性隔离由消费方「只读激活桶」保证，数据层不丢事实。
+   */
+  setPlanSteps: (steps: PlanStep[], sessionId?: string) => void;
 }
 
 function ensureCards(turn: TurnView): NonNullable<TurnView["cards"]> {
@@ -114,7 +123,9 @@ export function applyUiComponentResult(
      * 否则批准后的危险命令在刷新前看不到任何输出（评审 Required 修复）。
      */
     ignoreSuspensionEcho?: boolean;
-  }
+  },
+  /** 会话上下文（会话隔离：ui_agent_plan 工具结果同事件路径门控 + 分桶透传） */
+  ctx?: StreamEventContext
 ): void {
   const result = data as UiComponentRenderResult | null | undefined;
   if (!result || typeof result !== "object" || !result.component) return;
@@ -141,8 +152,10 @@ export function applyUiComponentResult(
 
   switch (result.component) {
     case "ui_agent_plan":
+      // 会话分桶：工具结果与事件路径同语义——写归属会话桶（面板只读激活桶）；
+      // 缺 ctx（旧直调形态）时由 sink 回落激活会话桶
       if (Array.isArray(props.steps)) {
-        sink.setPlanSteps(props.steps as PlanStep[]);
+        sink.setPlanSteps(props.steps as PlanStep[], ctx?.sessionId);
       }
       // 计划呈现归 DockedPlanBar/planSteps 专属通道——调用链卡在结果到达后移除。
       // 更新纪律（工具描述要求每步完成即重发）下不移除会堆积 N 张调用链卡，
@@ -256,10 +269,10 @@ export function applyStreamEvent(
       break;
 
     case "ui_agent_plan":
+      // 会话分桶：后台会话的计划写各自的桶（面板只读激活桶，天然隔离）——
+      // 切回时桶里是最新计划，不再依赖「切回后等到下次更新才重现」
       if (event.steps && Array.isArray(event.steps)) {
-        if (ctx.isActiveSession) {
-          sink.setPlanSteps(event.steps);
-        }
+        sink.setPlanSteps(event.steps, ctx.sessionId);
       }
       break;
 
@@ -470,12 +483,12 @@ export function applyStreamEvent(
           applyUiComponentResult(turn, projected, event.toolCallId, sink, {
             keepCallCard: projected.props?.status === "error",
             ignoreSuspensionEcho: engineProjected,
-          });
+          }, ctx);
           break;
         }
       }
       // 契约 UI 工具：{component, props} → 卡片分发
-      applyUiComponentResult(turn, event.data, event.toolCallId, sink);
+      applyUiComponentResult(turn, event.data, event.toolCallId, sink, undefined, ctx);
       break;
     }
   }

@@ -97,6 +97,26 @@ describe("useSessions · 刷新与中断状态恢复", () => {
     expect(asst.abortedReason).toBe("process_restart");
   });
 
+  // 计划面板水合（会话分桶 last-wins）：多轮会话刷新后显示**最新一轮**的 plan，
+  // 且只补空桶（不覆盖实时快照）——回归钉：首写胜出会让最旧一轮压住新计划
+  it("多轮会话水合：计划取最新一轮（last-wins），切走切回桶保留", async () => {
+    const { chat, sessions } = setup();
+    mocks.getSessionDetail.mockResolvedValue({
+      id: "s-plan",
+      isRunning: false,
+      turns: [
+        { id: "turn-old", prompt: "旧任务", content: "旧计划产出", status: "done", cards: [], createdAt: 1,
+          plan: { title: "旧计划", steps: [{ id: "old-1", title: "旧步骤", status: "done" }] } },
+        { id: "turn-new", prompt: "新任务", content: "新计划产出", status: "done", cards: [], createdAt: 2,
+          plan: { title: "新计划", steps: [{ id: "new-1", title: "新步骤", status: "done" }] } },
+      ],
+    });
+
+    await sessions.selectSession(sessItem("s-plan"));
+    expect(chat.plan.hasSteps("s-plan")).toBe(true);
+    expect(chat.planSteps.value.map((s) => s.id)).toEqual(["new-1"]);
+  });
+
   it("历史轮次的 abortedReason=user 如实恢复（回归：此前误读 copy 函数导致徽标丢失）", async () => {
     const { chat, sessions } = setup();
     mocks.getSessionDetail.mockResolvedValue({

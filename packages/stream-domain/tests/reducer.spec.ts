@@ -10,8 +10,10 @@ function makeTurn(): TurnView {
 }
 
 function makeSink() {
-  const calls: PlanStep[][] = [];
-  const sink: ReducerSink = { setPlanSteps: (steps) => calls.push(steps) };
+  const calls: Array<{ steps: PlanStep[]; sessionId?: string }> = [];
+  const sink: ReducerSink = {
+    setPlanSteps: (steps, sessionId) => calls.push({ steps, sessionId }),
+  };
   return { calls, sink };
 }
 
@@ -80,25 +82,63 @@ describe("applyStreamEvent", () => {
     expect(turn.content).toContain("boom");
   });
 
-  it("ui_agent_plan 仅激活会话时同步计划", () => {
+  it("ui_agent_plan 写归属会话桶（后台会话也上抛，sessionId 透传）", () => {
     const turn = makeTurn();
     const active = makeSink();
     applyStreamEvent(
       turn,
       { type: "ui_agent_plan", title: "p", steps: [{ id: "s1", title: "a", status: "pending" }] },
-      { isActiveSession: true },
+      { isActiveSession: true, sessionId: "sess-a" },
       active.sink
     );
-    expect(active.calls).toHaveLength(1);
+    expect(active.calls).toEqual([
+      { steps: [{ id: "s1", title: "a", status: "pending" }], sessionId: "sess-a" },
+    ]);
 
+    // 后台会话的计划写自己的桶（面板只读激活桶，隔离由分桶保证）——
+    // 切回时桶里即最新计划，不依赖「切回后等下次更新才重现」
     const idle = makeSink();
     applyStreamEvent(
       turn,
       { type: "ui_agent_plan", title: "p", steps: [{ id: "s2", title: "b", status: "pending" }] },
-      { isActiveSession: false },
+      { isActiveSession: false, sessionId: "sess-bg" },
       idle.sink
     );
-    expect(idle.calls).toHaveLength(0);
+    expect(idle.calls).toEqual([
+      { steps: [{ id: "s2", title: "b", status: "pending" }], sessionId: "sess-bg" },
+    ]);
+  });
+
+  // 会话分桶：工具结果与事件路径同语义——写归属会话桶（面板只读激活桶）
+  it("ui_agent_plan 工具结果路径：写归属会话桶（sessionId 透传）", () => {
+    const turn = makeTurn();
+    const idle = makeSink();
+    applyUiComponentResult(
+      turn,
+      { component: "ui_agent_plan", props: { steps: [{ id: "s1", title: "a", status: "pending" }] } },
+      "call-idle",
+      idle.sink,
+      undefined,
+      { isActiveSession: false, sessionId: "sess-bg" }
+    );
+    expect(idle.calls).toEqual([
+      { steps: [{ id: "s1", title: "a", status: "pending" }], sessionId: "sess-bg" },
+    ]);
+
+    const active = makeSink();
+    applyUiComponentResult(
+      turn,
+      { component: "ui_agent_plan", props: { steps: [{ id: "s2", title: "b", status: "running" }] } },
+      "call-active",
+      active.sink,
+      undefined,
+      { isActiveSession: true, sessionId: "sess-active" }
+    );
+    expect(active.calls).toEqual([
+      { steps: [{ id: "s2", title: "b", status: "running" }], sessionId: "sess-active" },
+    ]);
+    // 卡片治理不变：调用链卡仍被移除（计划走专属通道）
+    expect(turn.cards?.some((c) => c.id === "call-call-active")).toBe(false);
   });
 
   it("suspended 生成审批卡片并按 actionId 去重", () => {
@@ -515,7 +555,9 @@ describe("applyUiComponentResult — UI 工具结果 → 卡片分发", () => {
     );
     expect(turn.cards).toHaveLength(0);
     expect(calls).toHaveLength(1);
-    expect(calls[0][0].title).toBe("步骤一");
+    expect(calls[0].steps[0].title).toBe("步骤一");
+    // 无 ctx（旧调用形态，仅测试直调存在）：维持旧行为——不过门控、sessionId 缺省
+    expect(calls[0].sessionId).toBeUndefined();
   });
 
   it("ui_file_tree / ui_trajectory 统一落 ui 卡片（props 原样透传给 registry 适配器）", () => {

@@ -16,7 +16,7 @@ import { rebuildBlocksFromHistory } from "../stream/blocks.js";
 import type { ConfirmOptions } from "@vuagent/ui";
 import type { ChatStreamApi } from "./useChatStream";
 import type { ScrollToBottomOptions } from "@vuagent/ui";
-import type { TurnView, SessionItem } from "../types";
+import type { TurnView, SessionItem, PlanStep } from "../types";
 
 export interface SessionsOptions {
   chat: ChatStreamApi;
@@ -117,7 +117,9 @@ export function useSessions(options: SessionsOptions, copy: VaCopyFn = identityC
     options.isNewChat.value = false;
     // 权限模式随会话恢复，避免跨会话互相影响
     options.activePermission.value = session.permission || "review";
-    chat.planSteps.value = [];
+    // 计划面板按会话分桶：桶保留离开时的实时快照（切回即恢复，不依赖下次计划
+    // 更新才重现）；历史水合只在桶空时补——进行中轮次的 plan 未落库，不能拿
+    // 空水合覆盖实时快照
     // 先归零上下文仪表，随后由历史 telemetry 水合（或运行时 usage 事件覆盖），
     // 避免残留上一个会话的数值
     chat.contextUsed.value = 0;
@@ -142,6 +144,8 @@ export function useSessions(options: SessionsOptions, copy: VaCopyFn = identityC
       // 过期响应守卫：等待期间用户已切到其他会话，丢弃本次迟到结果
       if (requestSeq !== selectRequestSeq || activeSessionId.value !== session.id) return;
       if (detail) {
+        // 计划面板水合收集器：last-wins 记录最新一轮的 plan，循环外统一落桶
+        let hydratedPlanSteps: PlanStep[] | undefined;
         const unpacked: TurnView[] = [];
 
         if (detail.turns && detail.turns.length > 0) {
@@ -297,8 +301,10 @@ export function useSessions(options: SessionsOptions, copy: VaCopyFn = identityC
                 timestamp: turn.completedAt || turn.createdAt || Date.now(),
               });
 
+              // last-wins：记录最新一轮的 plan，循环外统一落桶（首写胜出会让
+              // 最旧一轮的过期计划压住新计划）
               if (turn.plan?.steps) {
-                chat.planSteps.value = turn.plan.steps;
+                hydratedPlanSteps = turn.plan.steps;
               }
             }
           }
@@ -333,6 +339,11 @@ export function useSessions(options: SessionsOptions, copy: VaCopyFn = identityC
         } else {
           // 无需显式归 false：运行中会话被 LRU 淘汰豁免（cacheTurns 跳过 running），
           // 走到这里 map 必然非 true，派生 isRunning 天然为 false
+          // 计划面板水合：只补空桶（不覆盖实时快照），取最新一轮的 plan（last-wins）
+          if (hydratedPlanSteps && !chat.plan.hasSteps(session.id)) {
+            chat.plan.setPlanSteps(hydratedPlanSteps, session.id);
+          }
+
           if (unpacked.length === 0) {
             unpacked.push({
               id: `turn-seed-${session.id}`,
