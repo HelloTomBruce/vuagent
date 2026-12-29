@@ -546,7 +546,7 @@
     {
       "name": "tokens",
       "title": "Design Tokens & Base Canvas",
-      "description": "Vuagent 亮暗双主题设计令牌（--va-*）与可选画布基准样式，支持 [data-theme=\"dark\"] 与 .dark。",
+      "description": "Vuagent 亮暗双主题设计令牌（--va-*）、主题（skin）覆盖层与可选画布基准样式，支持 [data-theme=\"dark\"] 与 .dark。",
       "type": "registry:style"
     },
     {

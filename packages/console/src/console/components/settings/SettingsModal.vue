@@ -8,7 +8,6 @@
  *   后续新增设置页只需扩展 types.ts 的 SETTINGS_TABS + 在父级补一个同名插槽
  * - 布局适配（宽面板 + 双栏接管 va-dlg__body）见 console.css 的 .va-settings__dlg-body / :has 规则
  */
-import { Cpu, Gauge, MessageSquareText, MousePointerClick, Plug, Settings as SettingsIcon, ShieldCheck, Sparkles, Wrench } from "@lucide/vue";
 import { useConsoleCopy } from "../../locale";
 import { type Component } from "vue";
 import { VaDialog } from "@vuagent/ui";
@@ -35,6 +34,7 @@ const { t } = useConsoleCopy();
 /** nav 图标按 id 附着：描述表本身保持纯数据，便于 node 环境单测 */
 const TAB_ICONS: Record<SettingsTab, Component> = {
   models: Cpu,
+  appearance: Palette,
   interaction: MousePointerClick,
   tools: Wrench,
   skills: Sparkles,

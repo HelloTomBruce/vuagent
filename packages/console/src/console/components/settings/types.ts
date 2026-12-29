@@ -8,6 +8,7 @@ import type { InteractionSettings } from "../../composables/useInteractionSettin
 /** 设置弹窗左导航 tab 标识；新增设置页时扩展此联合类型 + SETTINGS_TABS */
 export type SettingsTab =
   | "models"
+  | "appearance"
   | "interaction"
   | "tools"
   | "skills"
@@ -28,6 +29,7 @@ export interface SettingsTabDescriptor {
 /** 设置弹窗左导航描述表（顺序即渲染顺序；title/description 存 i18n 键，消费方 t() 解析——非 setup 模块不持有实例） */
 export const SETTINGS_TABS: SettingsTabDescriptor[] = [
   { id: "models", title: "console.settings.tabs.models.title", description: "console.settings.tabs.models.description" },
+  { id: "appearance", title: "console.settings.tabs.appearance.title", description: "console.settings.tabs.appearance.description" },
   { id: "interaction", title: "console.settings.tabs.interaction.title", description: "console.settings.tabs.interaction.description" },
   { id: "tools", title: "console.settings.tabs.tools.title", description: "console.settings.tabs.tools.description" },
   { id: "skills", title: "console.settings.tabs.skills.title", description: "console.settings.tabs.skills.description" },

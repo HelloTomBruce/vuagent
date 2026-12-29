@@ -546,5 +546,9 @@ export type { TurnListProps, TurnListEvents, TurnItem } from "./components/turn-
 export { VaTurnRail } from "./components/turn-rail";
 export type { TurnRailProps, TurnRailEvents, TurnRailItem } from "./components/turn-rail";
 
+/* 主题（Skin）元数据：宿主渲染主题选择器卡片用；样式层在 styles/skins.css（@vuagent/ui/skins.css） */
+export { SKINS, DEFAULT_SKIN, isSkinId, skinDescriptorOf } from "./skins";
+export type { SkinId, SkinDescriptor } from "./skins";
+
 
 

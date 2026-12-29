@@ -1,14 +1,16 @@
 // @vitest-environment happy-dom
 /**
- * useTheme（宿主主题三态切换）单元测试
- * 覆盖：默认跟随系统、持久化偏好恢复、坏值回退、setPreference 持久化 + DOM 同步、
- * system 态 matchMedia change 实时跟随、非 system 态不受系统切换影响、DOM 同步
- * （data-theme + color-scheme）。matchMedia 用可控假实现注入，storage 用内存实现。
+ * useTheme（宿主主题状态：模式 × 主题两维）单元测试
+ * 覆盖：模式三态（默认跟随系统、持久化恢复、坏值回退、setPreference 持久化 + DOM 同步、
+ * system 态 matchMedia change 实时跟随）、主题维（skin 持久化/白名单/data-skin 写删/
+ * theme-color meta 跟随/FOUC 脚本一致性）。matchMedia 用可控假实现注入，storage 用内存实现。
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_SKIN, SKINS } from "@vuagent/ui";
 import {
+  SKIN_STORAGE_KEY,
   THEME_STORAGE_KEY,
   createThemeStore,
 } from "../composables/useTheme";
@@ -170,5 +172,86 @@ describe("useTheme", () => {
     }
     // 防漂移：两个宿主壳的主题引导脚本必须完全相同
     expect(scripts[0]).toBe(scripts[1]);
+  });
+});
+
+describe("useTheme · 主题维（skin）", () => {
+  it("默认 calm：不写 data-skin 属性（tokens.css 即 Calm，保持默认 DOM 与历史一致）", () => {
+    const media = makeMedia(false);
+    const { store } = mount(media);
+
+    expect(store.skin.value).toBe("calm");
+    expect(document.documentElement.dataset.skin).toBeUndefined();
+  });
+
+  it("setSkin 写 data-skin 并持久化；切回 calm 删除属性", () => {
+    const media = makeMedia(false);
+    const { store, storage } = mount(media);
+
+    store.setSkin("porcelain");
+    expect(document.documentElement.dataset.skin).toBe("porcelain");
+    expect(storage.getItem(SKIN_STORAGE_KEY)).toBe("porcelain");
+
+    store.setSkin("calm");
+    expect(document.documentElement.dataset.skin).toBeUndefined();
+    expect(storage.getItem(SKIN_STORAGE_KEY)).toBe("calm");
+  });
+
+  it("持久化 skin 恢复；坏值回退 calm", () => {
+    const media = makeMedia(false);
+    const { store } = mount(media, makeStorage({ [SKIN_STORAGE_KEY]: "ink" }));
+    expect(store.skin.value).toBe("ink");
+    expect(document.documentElement.dataset.skin).toBe("ink");
+
+    const { store: fallback } = mount(makeMedia(false), makeStorage({ [SKIN_STORAGE_KEY]: "neon" }));
+    expect(fallback.skin.value).toBe("calm");
+    expect(document.documentElement.dataset.skin).toBeUndefined();
+  });
+
+  it("白名单外 setSkin 静默忽略（防御宿主误传）", () => {
+    const media = makeMedia(false);
+    const { store, storage } = mount(media);
+
+    store.setSkin("neon" as never);
+    expect(store.skin.value).toBe("calm");
+    // mount 时 watchEffect 幂等持久化已写入默认值，拒绝后不得变为非法值
+    expect(storage.getItem(SKIN_STORAGE_KEY)).toBe("calm");
+    expect(document.documentElement.dataset.skin).toBeUndefined();
+  });
+
+  it("theme-color meta 跟随 skin × mode 的 accent（SKINS 元数据）", () => {
+    document.head.innerHTML = '<meta name="theme-color" content="#c2410c">';
+    const { store } = mount(makeMedia(false));
+
+    store.setSkin("porcelain");
+    const meta = document.querySelector('meta[name="theme-color"]');
+    expect(meta?.getAttribute("content")).toBe("#2563eb");
+
+    store.setPreference("dark");
+    expect(meta?.getAttribute("content")).toBe("#6d9df6");
+  });
+
+  it("FOUC 内联脚本与 useTheme 的 skin 解析规则一致（防漂移守卫）", () => {
+    // 与模式维守卫同一方法论：两壳各有一份内联脚本，任一侧单改（skin 白名单/
+    // storage key）都会造成首帧主题与运行态分叉。白名单遍历 SKINS 非默认主题——
+    // 未来新增皮肤时两壳脚本若漏改，此处即红（而非等到真机首帧闪错主题）。
+    // calm 不在白名单——tokens.css 即 Calm，无持久化值时不得写 data-skin 属性。
+    const expectedSkins = SKINS.filter((s) => s.id !== DEFAULT_SKIN).map((s) => s.id);
+    const shells = [
+      resolve(process.cwd(), "../../apps/console/index.html"),
+      resolve(process.cwd(), "../../apps/playground/index.html"),
+    ];
+    for (const file of shells) {
+      const html = readFileSync(file, "utf8");
+      const m = /<script>([\s\S]*?)<\/script>/.exec(html);
+      expect(m, `${file} 缺内联主题脚本`).toBeTruthy();
+      const script = m![1];
+      expect(script).toContain(`localStorage.getItem("${SKIN_STORAGE_KEY}")`);
+      for (const id of expectedSkins) {
+        expect(script, `${file} FOUC 白名单缺皮肤 "${id}"（新增皮肤须同步两壳内联脚本）`).toContain(`"${id}"`);
+      }
+      expect(script).toContain("dataset.skin");
+      expect(script).not.toContain('"calm"');
+    }
   });
 });

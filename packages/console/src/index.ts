@@ -14,6 +14,9 @@
 // （0.7.0 首发事故：生产壳只调 mountConsole，未引 tokens/shell → --va-* 全空、
 //  body margin 8px、100% 高度链断裂。）
 import "@vuagent/ui/tokens.css";
+// 主题（skin）覆盖层：必须在 tokens.css 之后（亮色覆盖依赖同特异性后来居上，
+// 见 skins.css 头注释的选择器方案）
+import "@vuagent/ui/skins.css";
 import "./styles/shell.css";
 import { createApp, computed, type App as VueApp } from "vue";
 import { registerCardComponent, VA_LOCALE_KEY, zhCN as uiZhCN, enUS as uiEnUS } from "@vuagent/ui";
@@ -27,8 +30,8 @@ import { defaultConsoleCopy } from "./console/locale";
 
 export { default as Console } from "./Console.vue";
 /** 主题状态（dev 壳 apps/playground 的主题切换复用；生产壳由 console 内部自用） */
-export { useTheme } from "./console/composables/useTheme";
-export type { ThemePreference } from "./console/composables/useTheme";
+export { useTheme, SKIN_STORAGE_KEY } from "./console/composables/useTheme";
+export type { ThemePreference, SkinId } from "./console/composables/useTheme";
 
 /**
  * 业务场景组件注册（Generative UI）：模型输出对应 component 时由 CardRenderer

@@ -5,6 +5,7 @@
  * - 数据层为 useInteractionSettings 模块级单例（与 AssistantTurn / CardRenderer 消费同一份），
  *   变更经 watch 自动持久化 localStorage，刷新页面后保持
  */
+import { computed } from "vue";
 import { useInteractionSettings } from "../../composables/useInteractionSettings";
 import { requestDesktopNotificationPermission } from "../../composables/useDesktopNotifications";
 import { useConsoleCopy } from "../../locale";
@@ -18,11 +19,13 @@ const { settings, updateSetting } = useInteractionSettings();
 const { t } = useConsoleCopy();
 const localeStore = useLocaleStore();
 
-/** 语言选项标签：语言名固定原生写法（国际惯例：语言名不随界面语言翻译），不进目录 */
-const localeOptions = [
+/** 语言选项标签：语言名固定原生写法（国际惯例：语言名不随界面语言翻译），不进目录。
+ *  computed 包装：语言名虽不翻译，但 options 数组若 setup 期一次性求值，
+ *  VaSegmentedControl 的 label 引用与选中回显会随面板重渲染出现陈旧快照风险 */
+const localeOptions = computed(() => [
   { value: "zh-CN" as LocalePreference, label: "中文" }, // va-i18n-allow: 语言名固定原生写法，不随界面语言翻译
   { value: "en-US" as LocalePreference, label: "English" },
-];
+]);
 
 /**
  * 桌面通知开关特殊路径：开启 = 用户手势上下文里向浏览器申请权限，

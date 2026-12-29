@@ -1,0 +1,251 @@
+/* ============================================================
+   Vuagent skins —— 主题（完整视觉性格）令牌覆盖层
+   与 tokens.css 的关系：tokens.css = Calm 默认（:root 亮 + [data-theme="dark"] 暗），
+   本文件按 data-skin 属性覆盖 L1 令牌的「性格维度」：色板 / 圆角档 / 阴影与边框性格 /
+   光影氛围 / stage / glass。模式（亮/暗）与主题两维正交，可自由组合。
+
+   加载顺序契约：必须在 tokens.css 之后加载（亮色覆盖依赖同特异性后来居上）。
+
+   选择器方案（特异性推演，勿改档位）：
+   - 亮覆盖 [data-skin="x"]:not([data-theme="dark"]):not(.dark)  → (0,3,0)，
+     仅亮模式命中（压过 :root 的 (0,1,0)，且暗模式下不匹配）；
+   - 暗覆盖 [data-theme="dark"][data-skin="x"] / .dark[data-skin="x"] → (0,2,0)，
+     压过 tokens.css 暗块 (0,1,0)；
+   - 选择器不锚 html 标签：任意子树（如设置弹窗的主题卡预览）可挂
+     data-skin + data-theme 做活体预览——预览即真实渲染。
+   - Calm 不需要规则（tokens.css 即 Calm），宿主也不写 data-skin="calm"。
+
+   覆盖范围（性格维度，刻意不覆盖）：间距 / 字号字重 / 控件高度 / z-index / 动效节奏 /
+   模糊档位 / 字体栈不动（密度与排版是另一正交轴）；status 语义色（success/warning/
+   danger/info）与 grad-info 保持共享基线——语义色各主题下必须可辨识。
+
+   对比度契约：每主题 × 模式的 accent-contrast 对其 accent ≥ 4.5:1（设计期已校：
+   porcelain 暗 6.2:1 / sakura 亮 5.2:1 / sakura 暗 8.0:1 / ink 两 mode 均 > 18:1）。
+   ============================================================ */
+
+/* ---------- Porcelain 冷白瓷蓝：冷白瓷 × 玻璃拟态，blur 档位主场 ---------- */
+
+[data-skin="porcelain"]:not([data-theme="dark"]):not(.dark) {
+  --va-bg: #f3f5f8;
+  --va-bg-subtle: #e9edf2;
+  --va-card: #ffffff;
+  --va-ink: #141821;
+  --va-ink-2: #38404d;
+  --va-muted: #647082;
+  --va-edge: rgba(20, 24, 33, 0.12);
+  --va-edge-strong: rgba(20, 24, 33, 0.22);
+  --va-accent: #2563eb;
+  --va-accent-hover: #1d4ed8;
+  --va-accent-soft: rgba(37, 99, 235, 0.09);
+  --va-accent-border: rgba(37, 99, 235, 0.18);
+  --va-accent-contrast: #ffffff;
+  --va-scrim: rgba(20, 24, 33, 0.45);
+  --va-skel-bg: rgba(100, 112, 130, 0.28);
+  --va-skel-hl: rgba(255, 255, 255, 0.55);
+  --va-shadow-1: 0 1px 2px rgba(20, 24, 33, 0.06);
+  --va-shadow-2: 0 4px 12px rgba(20, 24, 33, 0.08);
+  --va-shadow-3: 0 12px 32px rgba(20, 24, 33, 0.12);
+  --va-shadow-4: 0 30px 80px rgba(20, 24, 33, 0.16);
+  --va-shadow-accent: 0 4px 12px rgba(37, 99, 235, 0.08);
+  --va-shadow-accent-hover: 0 6px 16px rgba(37, 99, 235, 0.12);
+  --va-glow-accent: 0 0 0 1px rgba(37, 99, 235, 0.35), 0 8px 32px rgba(37, 99, 235, 0.22);
+  --va-glow-soft: 0 0 32px rgba(20, 24, 33, 0.08);
+  --va-grad-accent-from: #2563eb;
+  --va-grad-accent-to: #1a7f4b;
+  --va-stage: #e9edf2;
+  --va-stage-raised: #ffffff;
+  --va-surface-glass: rgba(255, 255, 255, 0.72);
+  --va-surface-raised: #ffffff;
+}
+
+[data-theme="dark"][data-skin="porcelain"],
+.dark[data-skin="porcelain"] {
+  --va-bg: #0f1319;
+  --va-bg-subtle: #161b23;
+  --va-card: #1a2029;
+  --va-ink: #e7ecf2;
+  --va-ink-2: #b7c1cd;
+  --va-muted: #8592a3;
+  --va-edge: rgba(231, 236, 242, 0.13);
+  --va-edge-strong: rgba(231, 236, 242, 0.24);
+  --va-accent: #6d9df6;
+  --va-accent-hover: #8bb3f8;
+  --va-accent-soft: rgba(109, 157, 246, 0.15);
+  --va-accent-border: rgba(109, 157, 246, 0.25);
+  --va-accent-contrast: #0e1626;
+  --va-scrim: rgba(0, 0, 0, 0.6);
+  --va-skel-bg: rgba(255, 255, 255, 0.09);
+  --va-skel-hl: rgba(255, 255, 255, 0.22);
+  --va-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --va-shadow-2: 0 4px 12px rgba(0, 0, 0, 0.35);
+  --va-shadow-3: 0 12px 32px rgba(0, 0, 0, 0.45);
+  --va-shadow-4: 0 30px 80px rgba(0, 0, 0, 0.5);
+  --va-shadow-accent: 0 4px 12px rgba(109, 157, 246, 0.14);
+  --va-shadow-accent-hover: 0 6px 16px rgba(109, 157, 246, 0.2);
+  --va-glow-accent: 0 0 0 1px rgba(109, 157, 246, 0.35), 0 8px 32px rgba(109, 157, 246, 0.22);
+  --va-glow-soft: 0 0 32px rgba(231, 236, 242, 0.06);
+  --va-grad-accent-from: #6d9df6;
+  --va-grad-accent-to: #4cc38a;
+  --va-stage: #0f1319;
+  --va-stage-raised: #1a2029;
+  --va-surface-glass: rgba(26, 32, 41, 0.66);
+  --va-surface-raised: #1a2029;
+}
+
+/* ---------- Ink 报纸黑白：直角微圆 · 墨线边框代阴影 · accent 亮暗黑白反转 ---------- */
+
+[data-skin="ink"]:not([data-theme="dark"]):not(.dark) {
+  --va-bg: #fafaf9;
+  --va-bg-subtle: #f0f0ee;
+  --va-card: #ffffff;
+  --va-ink: #111110;
+  --va-ink-2: #3d3d3b;
+  --va-muted: #6b6b68;
+  --va-edge: rgba(17, 17, 16, 0.28);
+  --va-edge-strong: rgba(17, 17, 16, 0.7);
+  --va-accent: #111110;
+  --va-accent-hover: #000000;
+  --va-accent-soft: rgba(17, 17, 16, 0.06);
+  --va-accent-border: rgba(17, 17, 16, 0.5);
+  --va-accent-contrast: #ffffff;
+  --va-scrim: rgba(17, 17, 16, 0.5);
+  --va-skel-bg: rgba(107, 107, 104, 0.28);
+  --va-skel-hl: rgba(255, 255, 255, 0.6);
+  --va-radius-2xs: 2px;
+  --va-radius-xs: 2px;
+  --va-radius-s: 3px;
+  --va-radius-m: 4px;
+  --va-radius-l: 6px;
+  --va-shadow-1: 0 1px 2px rgba(17, 17, 16, 0.05);
+  --va-shadow-2: 0 2px 8px rgba(17, 17, 16, 0.06);
+  --va-shadow-3: 0 6px 16px rgba(17, 17, 16, 0.08);
+  --va-shadow-4: 0 12px 32px rgba(17, 17, 16, 0.1);
+  --va-shadow-accent: 0 1px 3px rgba(17, 17, 16, 0.06);
+  --va-shadow-accent-hover: 0 2px 6px rgba(17, 17, 16, 0.08);
+  --va-glow-accent: 0 0 0 1px rgba(17, 17, 16, 0.85);
+  --va-glow-soft: 0 0 24px rgba(17, 17, 16, 0.05);
+  --va-grad-accent-from: #111110;
+  --va-grad-accent-to: #6b6b68;
+  --va-stage: #f0f0ee;
+  --va-stage-raised: #ffffff;
+  --va-surface-glass: rgba(255, 255, 255, 0.85);
+  --va-surface-raised: #ffffff;
+}
+
+[data-theme="dark"][data-skin="ink"],
+.dark[data-skin="ink"] {
+  --va-bg: #0c0c0b;
+  --va-bg-subtle: #151514;
+  --va-card: #1a1a19;
+  --va-ink: #f2f2ef;
+  --va-ink-2: #c8c8c3;
+  --va-muted: #93938d;
+  --va-edge: rgba(242, 242, 239, 0.22);
+  --va-edge-strong: rgba(242, 242, 239, 0.6);
+  --va-accent: #f2f2ef;
+  --va-accent-hover: #ffffff;
+  --va-accent-soft: rgba(242, 242, 239, 0.08);
+  --va-accent-border: rgba(242, 242, 239, 0.4);
+  --va-accent-contrast: #111110;
+  --va-scrim: rgba(0, 0, 0, 0.65);
+  --va-skel-bg: rgba(255, 255, 255, 0.1);
+  --va-skel-hl: rgba(255, 255, 255, 0.24);
+  --va-radius-2xs: 2px;
+  --va-radius-xs: 2px;
+  --va-radius-s: 3px;
+  --va-radius-m: 4px;
+  --va-radius-l: 6px;
+  --va-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.25);
+  --va-shadow-2: 0 2px 8px rgba(0, 0, 0, 0.3);
+  --va-shadow-3: 0 6px 16px rgba(0, 0, 0, 0.4);
+  --va-shadow-4: 0 12px 32px rgba(0, 0, 0, 0.45);
+  --va-shadow-accent: 0 1px 3px rgba(0, 0, 0, 0.3);
+  --va-shadow-accent-hover: 0 2px 6px rgba(0, 0, 0, 0.35);
+  --va-glow-accent: 0 0 0 1px rgba(242, 242, 239, 0.6);
+  --va-glow-soft: 0 0 24px rgba(242, 242, 239, 0.05);
+  --va-grad-accent-from: #f2f2ef;
+  --va-grad-accent-to: #93938d;
+  --va-stage: #0c0c0b;
+  --va-stage-raised: #141413;
+  --va-surface-glass: rgba(26, 26, 25, 0.78);
+  --va-surface-raised: #1a1a19;
+}
+
+/* ---------- Sakura 奶油粉：大圆角 · 宽幅软影 · 低饱和玫瑰 ---------- */
+
+[data-skin="sakura"]:not([data-theme="dark"]):not(.dark) {
+  --va-bg: #faf5f1;
+  --va-bg-subtle: #f3eae4;
+  --va-card: #fffcfa;
+  --va-ink: #33231f;
+  --va-ink-2: #5d453e;
+  --va-muted: #8d7369;
+  --va-edge: rgba(51, 35, 31, 0.11);
+  --va-edge-strong: rgba(51, 35, 31, 0.2);
+  --va-accent: #b04a68;
+  --va-accent-hover: #963c56;
+  --va-accent-soft: rgba(176, 74, 104, 0.1);
+  --va-accent-border: rgba(176, 74, 104, 0.18);
+  --va-accent-contrast: #ffffff;
+  --va-scrim: rgba(51, 35, 31, 0.45);
+  --va-skel-bg: rgba(141, 115, 105, 0.28);
+  --va-skel-hl: rgba(255, 255, 255, 0.55);
+  --va-radius-2xs: 6px;
+  --va-radius-xs: 8px;
+  --va-radius-s: 12px;
+  --va-radius-m: 16px;
+  --va-radius-l: 22px;
+  --va-shadow-1: 0 1px 3px rgba(51, 35, 31, 0.05);
+  --va-shadow-2: 0 6px 16px rgba(51, 35, 31, 0.07);
+  --va-shadow-3: 0 14px 36px rgba(51, 35, 31, 0.1);
+  --va-shadow-4: 0 28px 70px rgba(51, 35, 31, 0.12);
+  --va-shadow-accent: 0 6px 16px rgba(176, 74, 104, 0.08);
+  --va-shadow-accent-hover: 0 8px 20px rgba(176, 74, 104, 0.12);
+  --va-glow-accent: 0 0 0 1px rgba(176, 74, 104, 0.35), 0 8px 32px rgba(176, 74, 104, 0.2);
+  --va-glow-soft: 0 0 32px rgba(51, 35, 31, 0.07);
+  --va-grad-accent-from: #b04a68;
+  --va-grad-accent-to: #d98aa2;
+  --va-stage: #f3eae4;
+  --va-stage-raised: #fffcfa;
+  --va-surface-glass: rgba(255, 252, 250, 0.72);
+  --va-surface-raised: #fffcfa;
+}
+
+[data-theme="dark"][data-skin="sakura"],
+.dark[data-skin="sakura"] {
+  --va-bg: #1e171a;
+  --va-bg-subtle: #261e22;
+  --va-card: #2b2227;
+  --va-ink: #f5eef0;
+  --va-ink-2: #d3c3c9;
+  --va-muted: #a08d94;
+  --va-edge: rgba(245, 238, 240, 0.13);
+  --va-edge-strong: rgba(245, 238, 240, 0.24);
+  --va-accent: #e79aad;
+  --va-accent-hover: #efb4c3;
+  --va-accent-soft: rgba(231, 154, 173, 0.14);
+  --va-accent-border: rgba(231, 154, 173, 0.24);
+  --va-accent-contrast: #2b1219;
+  --va-scrim: rgba(0, 0, 0, 0.6);
+  --va-skel-bg: rgba(255, 255, 255, 0.09);
+  --va-skel-hl: rgba(255, 255, 255, 0.22);
+  --va-radius-2xs: 6px;
+  --va-radius-xs: 8px;
+  --va-radius-s: 12px;
+  --va-radius-m: 16px;
+  --va-radius-l: 22px;
+  --va-shadow-1: 0 1px 3px rgba(0, 0, 0, 0.25);
+  --va-shadow-2: 0 6px 16px rgba(0, 0, 0, 0.3);
+  --va-shadow-3: 0 14px 36px rgba(0, 0, 0, 0.4);
+  --va-shadow-4: 0 28px 70px rgba(0, 0, 0, 0.45);
+  --va-shadow-accent: 0 6px 16px rgba(231, 154, 173, 0.14);
+  --va-shadow-accent-hover: 0 8px 20px rgba(231, 154, 173, 0.2);
+  --va-glow-accent: 0 0 0 1px rgba(231, 154, 173, 0.35), 0 8px 32px rgba(231, 154, 173, 0.22);
+  --va-glow-soft: 0 0 32px rgba(245, 238, 240, 0.06);
+  --va-grad-accent-from: #e79aad;
+  --va-grad-accent-to: #d9b2c4;
+  --va-stage: #1e171a;
+  --va-stage-raised: #251d21;
+  --va-surface-glass: rgba(43, 34, 39, 0.68);
+  --va-surface-raised: #2b2227;
+}

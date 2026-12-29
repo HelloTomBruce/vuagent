@@ -22,6 +22,8 @@
           var root = document.documentElement;
           root.dataset.theme = theme;
           root.style.colorScheme = theme;
+          var skin = localStorage.getItem("vuagent:skin");
+          if (skin === "porcelain" || skin === "ink" || skin === "sakura") root.dataset.skin = skin;
         } catch (e) {
           /* storage 不可用等场景：维持亮色默认 */
         }

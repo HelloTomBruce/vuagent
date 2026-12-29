@@ -23,6 +23,7 @@ import { DockedPlanBar } from "@vuagent/workbench-ui";
 import TextPromptHost from "./console/components/TextPromptHost.vue";
 import SettingsModal from "./console/components/settings/SettingsModal.vue";
 import ModelProfilesPanel from "./console/components/settings/ModelProfilesPanel.vue";
+import AppearancePanel from "./console/components/settings/AppearancePanel.vue";
 import InteractionPanel from "./console/components/settings/InteractionPanel.vue";
 import ToolsPanel from "./console/components/settings/ToolsPanel.vue";
 import McpPanel from "./console/components/settings/McpPanel.vue";
@@ -1331,6 +1332,9 @@ function quickFillPrompt(text: string) {
           @verify-capabilities="verifyCapabilities"
         />
       </template>
+      <template #appearance>
+        <AppearancePanel />
+      </template>
       <template #interaction>
         <InteractionPanel />
       </template>
@@ -1433,3 +1437,5 @@ function quickFillPrompt(text: string) {
 </template>
 
 <style src="./console/styles/console.css"></style>
+<!-- 外观设置域样式（按域拆分第一步；经入口聚合进产物，check:console-css 按聚合产物校验） -->
+<style src="./console/styles/appearance.css"></style>

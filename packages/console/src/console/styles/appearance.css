@@ -1,0 +1,191 @@
+/* ==========================================================================
+   外观设置页（模式 × 主题选择）
+   主题卡活体预览：卡内容器直接挂 data-skin + data-theme（skins.css 的选择器
+   不锚 html，任意子树可换肤）——预览即真实渲染，零贴图。所有取值走 --va-* 令牌。
+   ========================================================================== */
+.va-appearance__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--va-s5, 16px);
+}
+
+.va-appearance__card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--va-s3, 8px);
+  text-align: left;
+  font: inherit;
+  padding: var(--va-s4, 12px);
+  border: 1.5px solid var(--va-edge, rgba(26, 25, 23, 0.12));
+  border-radius: var(--va-radius-l, 16px);
+  background: var(--va-card, #ffffff);
+  color: inherit;
+  cursor: pointer;
+  transition:
+    border-color var(--va-dur-2, 200ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    box-shadow var(--va-dur-2, 200ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.va-appearance__card:hover {
+  border-color: var(--va-edge-strong, rgba(26, 25, 23, 0.22));
+}
+
+.va-appearance__card--on {
+  border-color: var(--va-accent, #c2410c);
+  box-shadow: var(--va-glow-accent, 0 0 0 1px rgba(194, 65, 12, 0.35), 0 8px 32px rgba(194, 65, 12, 0.22));
+}
+
+.va-appearance__card:focus-visible {
+  outline: 2px solid var(--va-accent, #c2410c);
+  outline-offset: 2px;
+}
+
+.va-appearance__tick {
+  position: absolute;
+  /* 选中徽标落卡内右上角（浮在预览条顶栏空白处），不再悬出卡外 */
+  top: var(--va-s3, 8px);
+  right: var(--va-s4, 12px);
+  width: 20px;
+  height: 20px;
+  border-radius: var(--va-radius-pill, 999px);
+  background: var(--va-accent, #c2410c);
+  color: var(--va-accent-contrast, #ffffff);
+  font-size: var(--va-fs-2xs, 10px);
+  font-weight: var(--va-fw-bold, 700);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* 活体预览条：结构镜像会话屏（顶栏/气泡/输入行），全部消费所在 data-skin 作用域令牌 */
+.va-appearance__tp {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--va-edge, rgba(26, 25, 23, 0.12));
+  border-radius: var(--va-radius-m, 10px);
+  overflow: hidden;
+  background: var(--va-bg, #f7f6f2);
+}
+
+.va-appearance__tp-top {
+  display: flex;
+  align-items: center;
+  gap: var(--va-s2, 4px);
+  height: 22px;
+  padding: 0 var(--va-s3h, 6px);
+  background: var(--va-bg-subtle, #efede7);
+  border-bottom: 1px solid var(--va-edge, rgba(26, 25, 23, 0.12));
+}
+
+.va-appearance__tp-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--va-radius-pill, 999px);
+  background: var(--va-accent, #c2410c);
+}
+
+.va-appearance__tp-name {
+  font-size: 9px;
+  font-weight: var(--va-fw-semibold, 600);
+  color: var(--va-ink, #1a1917);
+}
+
+.va-appearance__tp-body {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 9px;
+  flex: 1;
+}
+
+.va-appearance__tp-u {
+  align-self: flex-end;
+  width: 62%;
+  height: 14px;
+  border-radius: var(--va-radius-s, 8px) var(--va-radius-s, 8px) var(--va-radius-2xs, 2px) var(--va-radius-s, 8px);
+  background: var(--va-accent, #c2410c);
+}
+
+.va-appearance__tp-a {
+  align-self: flex-start;
+  width: 52%;
+  height: 14px;
+  border-radius: var(--va-radius-2xs, 2px) var(--va-radius-s, 8px) var(--va-radius-s, 8px) var(--va-radius-s, 8px);
+  background: var(--va-card, #ffffff);
+  border: 1px solid var(--va-edge, rgba(26, 25, 23, 0.12));
+}
+
+.va-appearance__tp-cmp {
+  display: flex;
+  gap: 5px;
+  padding: 6px 9px;
+  border-top: 1px solid var(--va-edge, rgba(26, 25, 23, 0.12));
+  background: var(--va-bg-subtle, #efede7);
+}
+
+.va-appearance__tp-in {
+  flex: 1;
+  height: 15px;
+  border-radius: var(--va-radius-xs, 4px);
+  border: 1px solid var(--va-edge-strong, rgba(26, 25, 23, 0.22));
+  background: var(--va-card, #ffffff);
+}
+
+.va-appearance__tp-go {
+  width: 38px;
+  height: 15px;
+  border-radius: var(--va-radius-xs, 4px);
+  background: var(--va-accent, #c2410c);
+}
+
+.va-appearance__meta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.va-appearance__name {
+  font-size: var(--va-fs-md, 13px);
+  font-weight: var(--va-fw-semibold, 600);
+  color: var(--va-ink, #1a1917);
+  display: flex;
+  align-items: center;
+  gap: var(--va-s2, 4px);
+}
+
+.va-appearance__cur {
+  font-size: var(--va-fs-2xs, 10px);
+  font-weight: var(--va-fw-semibold, 600);
+  color: var(--va-accent, #c2410c);
+  background: var(--va-accent-soft, rgba(194, 65, 12, 0.1));
+  border: 1px solid var(--va-accent-border, rgba(194, 65, 12, 0.16));
+  padding: 0 var(--va-s3h, 6px);
+  border-radius: var(--va-radius-pill, 999px);
+}
+
+.va-appearance__desc {
+  font-size: var(--va-fs-xs, 11px);
+  color: var(--va-muted, #6f6d66);
+  line-height: var(--va-lh-normal, 1.5);
+}
+
+.va-appearance__sw {
+  display: flex;
+  align-items: center;
+  gap: var(--va-s2, 4px);
+  margin-top: 2px;
+}
+
+.va-appearance__swdot {
+  width: 14px;
+  height: 14px;
+  border-radius: var(--va-radius-pill, 999px);
+  border: 1px solid var(--va-edge, rgba(26, 25, 23, 0.12));
+}
+
+.va-appearance__swlabel {
+  font-size: var(--va-fs-2xs, 10px);
+  color: var(--va-muted, #6f6d66);
+  margin-right: var(--va-s3h, 6px);
+}

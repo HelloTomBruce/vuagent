@@ -408,26 +408,28 @@ for (const c of components) {
   console.log(`✓ registry/${c.slug}.json（${files.length} 个文件${depNote.length ? ` · 依赖 ${depNote.join(", ")}` : ""}）`);
 }
 
-/* 独立样式包条目：为 shadcn-vue 单文件拷贝通道补齐亮暗双主题 tokens 与可选基础画布样式 */
+/* 独立样式包条目：为 shadcn-vue 单文件拷贝通道补齐亮暗双主题 tokens、主题（skin）覆盖层与可选基础画布样式 */
 const tokensCss = fs.readFileSync(path.join(UI_SRC, "styles/tokens.css"), "utf8");
 const baseCss = fs.readFileSync(path.join(UI_SRC, "styles/base.css"), "utf8");
+const skinsCss = fs.readFileSync(path.join(UI_SRC, "styles/skins.css"), "utf8");
 const tokensItem = {
   $schema: "https://shadcn-vue.com/schema/registry-item.json",
   name: "tokens",
   title: "Design Tokens & Base Canvas",
-  description: "Vuagent 亮暗双主题设计令牌（--va-*）与可选画布基准样式，支持 [data-theme=\"dark\"] 与 .dark。",
+  description: "Vuagent 亮暗双主题设计令牌（--va-*）、主题（skin）覆盖层与可选画布基准样式，支持 [data-theme=\"dark\"] 与 .dark。",
   type: "registry:style",
   dependencies: [],
   registryDependencies: [],
-  docs: "在应用入口引入 `styles/va-tokens.css`（及可选 `styles/va-base.css`），在根节点切换 `data-theme=\"dark\"` 或 `.dark` 即可。",
+  docs: "在应用入口引入 `styles/va-tokens.css`（及可选 `styles/va-skins.css`、`styles/va-base.css`）：tokens.css 在前、skins.css 在后，根节点切换 `data-theme=\"dark\"`/`.dark` 与 `data-skin=\"porcelain|ink|sakura\"` 即可（Calm 默认无需属性）。",
   files: [
     { path: "styles/va-tokens.css", type: "registry:file", target: "styles/va-tokens.css", content: tokensCss },
+    { path: "styles/va-skins.css", type: "registry:file", target: "styles/va-skins.css", content: skinsCss },
     { path: "styles/va-base.css", type: "registry:file", target: "styles/va-base.css", content: baseCss },
   ],
 };
 fs.writeFileSync(path.join(OUT_DIR, "tokens.json"), `${JSON.stringify(tokensItem, null, 2)}\n`);
 items.push({ name: tokensItem.name, title: tokensItem.title, description: tokensItem.description, type: tokensItem.type });
-console.log("✓ registry/tokens.json（2 个文件）");
+console.log("✓ registry/tokens.json（3 个文件）");
 
 /* i18n 共享条目（i18n-plan §3.1）：locale 目录独立分发，组件条目经 registryDependencies 引用。
  * 不做每组件内联（zh/en 两份全量目录 ~48KB，×80 条目将膨胀数 MB）；单条目分发零膨胀。 */
