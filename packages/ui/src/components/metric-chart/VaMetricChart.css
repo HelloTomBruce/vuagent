@@ -6,7 +6,7 @@
 .va-metric-chart {
   padding: 16px;
   background: var(--va-card, #ffffff);
-  border-radius: 8px;
+  border-radius: var(--va-radius-s, 8px);
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -68,7 +68,7 @@
   width: 100%;
   max-width: 24px;
   background: var(--va-accent, #c2410c);
-  border-radius: 3px 3px 0 0;
+  border-radius: var(--va-radius-2xs, 2px) var(--va-radius-2xs, 2px) 0 0;
   min-height: 4px;
   transition: height var(--va-dur-3, 300ms) var(--va-ease-out-quart, cubic-bezier(0.22, 1, 0.36, 1)), opacity var(--va-dur-2, 200ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1));
   opacity: 0.85;

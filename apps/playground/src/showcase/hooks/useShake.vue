@@ -13,5 +13,5 @@ const { shake } = useShake();
 
 <style scoped>
 .col { display: grid; gap: 10px; justify-items: start; }
-.box { padding: 12px 16px; border-radius: 8px; background: var(--va-card, #fff); border: 1px solid var(--va-edge, rgba(26, 25, 23, 0.12)); font-size: 13px; }
+.box { padding: 12px 16px; border-radius: var(--va-radius-s, 8px); background: var(--va-card, #fff); border: 1px solid var(--va-edge, rgba(26, 25, 23, 0.12)); font-size: 13px; }
 </style>

@@ -247,7 +247,7 @@
   width: 14px;
   height: 14px;
   border: 1px solid var(--va-edge-strong, rgba(26, 25, 23, 0.22));
-  border-radius: 3px;
+  border-radius: var(--va-radius-xs, 4px);
   background: var(--va-card, #ffffff);
   position: relative;
   transition: background var(--va-dur-1, 120ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1)), border-color var(--va-dur-1, 120ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1));

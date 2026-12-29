@@ -26,7 +26,7 @@
 .va-bdc__swatch {
   width: 10px;
   height: 10px;
-  border-radius: 3px;
+  border-radius: var(--va-radius-2xs, 2px);
 }
 
 .va-bdc__label {

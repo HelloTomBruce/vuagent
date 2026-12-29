@@ -86,7 +86,7 @@ const demos = computed<Record<string, Component>>(() =>
   font-size: 12px;
   color: var(--va-muted, #6f6d66);
   background: var(--va-bg-subtle, #efede7);
-  border-radius: 999px;
+  border-radius: var(--va-radius-pill, 999px);
   padding: 1px 8px;
 }
 
@@ -100,7 +100,7 @@ const demos = computed<Record<string, Component>>(() =>
   font-size: 11.5px;
   color: var(--va-accent, #c2410c);
   background: var(--va-bg-subtle, #efede7);
-  border-radius: 4px;
+  border-radius: var(--va-radius-xs, 4px);
   padding: 4px 8px;
   overflow-x: auto;
   white-space: nowrap;

@@ -43,7 +43,7 @@ function append() {
 
 <style scoped>
 .wrap { display: grid; gap: 10px; }
-.demo-scroll { border: 1px solid var(--va-edge, rgba(26, 25, 23, 0.12)); border-radius: 8px; padding: 10px; }
+.demo-scroll { border: 1px solid var(--va-edge, rgba(26, 25, 23, 0.12)); border-radius: var(--va-radius-s, 8px); padding: 10px; }
 .demo-line { margin: 0 0 6px; font: 12px/1.6 var(--va-font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); color: var(--va-muted, #6f6d66); }
 .bar { display: flex; align-items: center; gap: 10px; }
 .hint { font-size: 12px; color: var(--va-muted, #6f6d66); }

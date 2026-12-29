@@ -13,5 +13,5 @@ import { VaGradientFloor, VaGradientText } from "@vuagent/ui";
 
 <style scoped>
 .col { display: grid; gap: 16px; }
-.floor { position: relative; height: 180px; overflow: hidden; border-radius: 8px; }
+.floor { position: relative; height: 180px; overflow: hidden; border-radius: var(--va-radius-s, 8px); }
 </style>

@@ -20,7 +20,13 @@
  * 4. 时长字面量（动效档位纪律）：transition/animation 的 <time> 必须经 --va-*
  *    令牌（var/calc 派生）给出——裸写字面量绕过动效档位，档位迁移与宿主调速
  *    静默失效。豁免：0s/0ms、var() fallback、插画装饰循环白名单、delay 长手；
- * 5. fail-closed 守卫：tokens.css 解析为空、或实际校验数为 0 时按失败退出，
+ * 5. 圆角字面量（圆角档位纪律）：border-radius 系声明的长度字面量必须经
+ *    --va-radius-* 令牌给出——多主题（皮肤 radius 性格）下裸写圆角静默失真。
+ *    豁免：0 直角、百分数圆形几何、var() fallback；
+ * 6. accent 家族字面色（换肤不变式）：accent 系令牌的色值字面量禁止在 var()
+ *    fallback 之外出现——换肤时该处静默保留旧色相。令牌定义文件与深色锁定面
+ *    （终端 ANSI 色板按深底校准，见 ALLOWLIST）豁免；
+ * 7. fail-closed 守卫：tokens.css 解析为空、或实际校验数为 0 时按失败退出，
  *    守卫自身失效不得绿灯。
  *
  * 扫描范围：packages/ui/src、packages/console/src、apps/playground/src、apps/console/src 的 .css 与 .vue <style> 块
@@ -36,8 +42,11 @@ import {
   extractVarRefs,
   findBareTokenRefs,
   findBareTimeLiterals,
+  findBareRadiusLiterals,
+  findAccentColorLiterals,
   extractStyleBlocks,
   extractKeyframes,
+  lineAtRaw,
   normalize,
 } from "./lib/css-tokens-lib.mjs";
 
@@ -60,6 +69,16 @@ function listFiles(dir, exts) {
   }
   return out;
 }
+
+/** 令牌定义文件：accent 字面值即契约本体（豁免 accent 字面色检查；皮肤令牌文件加入此集合） */
+const TOKEN_DEFINITION_FILES = new Set([
+  "packages/ui/src/styles/tokens.css",
+  "packages/ui/src/styles/skins.css",
+]);
+/** 深色锁定面豁免：终端惯例深底、ANSI 色板按深底校准，色值字面即契约（不随主题翻转） */
+const ACCENT_DARK_LOCKED_ALLOWLIST = new Set([
+  "packages/ui/src/components/terminal-log/VaTerminalLog.css",
+]);
 
 /** 扫描单元：{ file, css, lineOffset }。.vue 取 <style> 块（逐块一个单元，行号回映射原文件） */
 function collectUnits(dir) {
@@ -84,7 +103,17 @@ function main() {
   const warnings = [];
   const bareProblems = [];
   const timeProblems = [];
+  const radiusProblems = [];
+  const accentProblems = [];
   let checked = 0;
+
+  // accent 家族集合（亮+暗取值，小写归一），供字面色检查
+  const accentHexes = new Set(
+    ["--va-accent", "--va-accent-hover"]
+      .flatMap((n) => [light[n], dark[n]])
+      .filter(Boolean)
+      .map((v) => v.toLowerCase())
+  );
 
   // fail-closed：tokens.css 解析为空（路径改错/结构重排）必须红灯
   if (Object.keys(light).length === 0) {
@@ -96,7 +125,9 @@ function main() {
 
   for (const dir of SCAN_DIRS) {
     for (const unit of collectUnits(dir)) {
-      const rel = path.relative(ROOT, unit.file);
+      // 归一为 POSIX 相对路径：ALLOWLIST/TOKEN_DEFINITION_FILES 按字面匹配，
+      // win32 下 path.relative 会给反斜杠导致豁免失配（统一 / 分隔）
+      const rel = path.relative(ROOT, unit.file).split(path.sep).join("/");
       const stripped = stripComments(unit.css);
       const { refs, unmatched } = extractVarRefs(stripped.text);
 
@@ -139,6 +170,26 @@ function main() {
           `${rel}:${line}  ${hit.prop}: ${hit.value}  裸时长 ${hit.literal}——` +
             `须经 --va-* 令牌（var/calc 派生）给出`
         );
+      }
+
+      // 圆角字面量门禁（圆角档位纪律）：border-radius 系长度须经 --va-radius-* 给出
+      // （行号经 lineAtRaw 精确回映射：注释折叠会使剥离坐标与原始行号错位）
+      for (const hit of findBareRadiusLiterals(unit.css)) {
+        const line = unit.lineOffset + lineAtRaw(unit.css, stripped.map, hit.offset);
+        radiusProblems.push(
+          `${rel}:${line}  ${hit.prop}: ${hit.value}  裸圆角 ${hit.literal}——` +
+            `须经 --va-radius-* 令牌（var/calc 派生）给出`
+        );
+      }
+
+      // accent 家族字面色门禁（换肤不变式）：令牌定义文件与深色锁定面豁免
+      if (!TOKEN_DEFINITION_FILES.has(rel) && !ACCENT_DARK_LOCKED_ALLOWLIST.has(rel)) {
+        for (const hit of findAccentColorLiterals(unit.css, accentHexes)) {
+          const line = unit.lineOffset + lineAtRaw(unit.css, stripped.map, hit.offset);
+          accentProblems.push(
+            `${rel}:${line}  accent 系字面色 ${hit.literal}——须经 --va-accent* 令牌给出`
+          );
+        }
       }
 
       for (const [name, body] of Object.entries(extractKeyframes(unit.css))) {
@@ -186,10 +237,28 @@ function main() {
     for (const p of problems) console.error("  " + p);
   }
 
-  if (problems.length || bareProblems.length || timeProblems.length) process.exit(1);
+  if (radiusProblems.length) {
+    console.error(`✗ 圆角字面量（${radiusProblems.length} 处，绕过圆角档位）：`);
+    for (const p of radiusProblems) console.error("  " + p);
+  }
+
+  if (accentProblems.length) {
+    console.error(`✗ accent 家族字面色（${accentProblems.length} 处，换肤静默保留旧色相）：`);
+    for (const p of accentProblems) console.error("  " + p);
+  }
+
+  if (
+    problems.length ||
+    bareProblems.length ||
+    timeProblems.length ||
+    radiusProblems.length ||
+    accentProblems.length
+  )
+    process.exit(1);
   console.log(
     `✓ tokens 校验通过：${checked} 处 fallback 一致、全局令牌裸引用 0 处、` +
-      `动效时长字面量 0 处、${[...keyframesIndex.keys()].length} 个 @keyframes 同名一致性通过`
+      `动效时长字面量 0 处、裸圆角 0 处、accent 字面色 0 处、` +
+      `${[...keyframesIndex.keys()].length} 个 @keyframes 同名一致性通过`
   );
 }
 

@@ -18,7 +18,7 @@
   bottom: 14px;
   width: 2px;
   background: var(--va-edge, rgba(26, 25, 23, 0.12));
-  border-radius: 1px;
+  border-radius: var(--va-radius-2xs, 2px);
 }
 
 .va-ckpt__item {

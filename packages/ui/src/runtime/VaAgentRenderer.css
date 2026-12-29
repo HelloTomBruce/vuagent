@@ -7,7 +7,7 @@
   position: relative;
   margin: 12px 0;
   padding: 14px 16px; /* 卡内容与状态边框的呼吸间距（自绘框组件如审批卡得到外圈空气，依赖外框的组件如计划卡内容不再贴边） */
-  border-radius: 10px;
+  border-radius: var(--va-radius-m, 10px);
   background: var(--va-card, #ffffff);
   border: 1px solid var(--va-edge, rgba(26, 25, 23, 0.12));
   box-shadow: 0 1px 3px rgba(26, 25, 23, 0.04);
@@ -44,7 +44,7 @@
   font-size: 11px;
   line-height: 1;
   padding: 3px 6px;
-  border-radius: 4px;
+  border-radius: var(--va-radius-xs, 4px);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   pointer-events: none;
   z-index: 2;
@@ -95,7 +95,7 @@
   padding: var(--va-s4h, 10px);
   background: var(--va-card, #ffffff);
   border: 1px solid var(--va-edge, rgba(26, 25, 23, 0.12));
-  border-radius: 6px;
+  border-radius: var(--va-radius-xs, 4px);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: var(--va-fs-sm, 12px);
   line-height: 1.5;

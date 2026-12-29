@@ -184,7 +184,7 @@ router.afterEach((to) => {
   width: 100%;
   padding: 6px 8px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--va-radius-xs, 4px);
   background: transparent;
   font: inherit;
   font-size: 12.5px;

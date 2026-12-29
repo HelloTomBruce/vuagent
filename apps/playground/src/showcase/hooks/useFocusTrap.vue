@@ -31,7 +31,7 @@ async function toggle() {
 
 <style scoped>
 .col { display: grid; gap: 10px; justify-items: start; }
-.panel { display: grid; gap: 8px; padding: 14px; border-radius: 10px; border: 1px dashed var(--va-edge, rgba(26, 25, 23, 0.12)); background: var(--va-card, #fff); font-size: 12.5px; }
+.panel { display: grid; gap: 8px; padding: 14px; border-radius: var(--va-radius-m, 10px); border: 1px dashed var(--va-edge, rgba(26, 25, 23, 0.12)); background: var(--va-card, #fff); font-size: 12.5px; }
 .panel--on { border-color: var(--va-accent, #c2410c); border-style: solid; }
 .panel p { margin: 0; }
 </style>

@@ -238,7 +238,7 @@ function submitRows() {
   width: 100%;
   padding: 5px 8px;
   border: 1px solid var(--va-edge, rgba(26, 25, 23, 0.12));
-  border-radius: 6px;
+  border-radius: var(--va-radius-xs, 4px);
   font-size: 12.5px;
   background: transparent;
 }
@@ -280,7 +280,7 @@ function submitRows() {
   gap: 4px;
   padding: 8px 12px;
   border: 1px solid var(--va-danger, #d5453c);
-  border-radius: 6px;
+  border-radius: var(--va-radius-xs, 4px);
   background: rgba(213, 69, 60, 0.08);
 }
 .va-data-table__error {
@@ -298,7 +298,7 @@ function submitRows() {
   color: var(--va-accent, #c2410c);
   padding: 5px 10px;
   border: 1px dashed var(--va-edge, rgba(26, 25, 23, 0.12));
-  border-radius: 6px;
+  border-radius: var(--va-radius-xs, 4px);
   background: transparent;
   color: var(--va-accent, #c2410c);
   font-size: 12px;

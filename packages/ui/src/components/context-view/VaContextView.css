@@ -187,7 +187,7 @@
   top: 6px;
   bottom: 6px;
   width: 2px;
-  border-radius: 2px;
+  border-radius: var(--va-radius-2xs, 2px);
   background: var(--_accent);
 }
 .va-ctxv__row[data-muted] { opacity: 0.62; }
@@ -196,7 +196,7 @@
 .va-ctxv__dot {
   width: 7px;
   height: 7px;
-  border-radius: 2px;
+  border-radius: var(--va-radius-2xs, 2px);
   flex-shrink: 0;
   background: var(--_edge);
 }
@@ -298,7 +298,7 @@
   gap: var(--va-s3, 8px);
   padding: 4px;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--va-radius-xs, 4px);
   background: none;
   color: var(--_ink);
   font: inherit;

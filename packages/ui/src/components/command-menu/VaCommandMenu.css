@@ -27,7 +27,7 @@
   font-size: var(--va-fs-xs, 11px);
   color: var(--va-muted, #6f6d66);
   border: 1px solid var(--va-edge, rgba(26, 25, 23, 0.12));
-  border-radius: 5px;
+  border-radius: var(--va-radius-xs, 4px);
   padding: 1px 5px;
   background: var(--va-bg-subtle, #efede7);
 }

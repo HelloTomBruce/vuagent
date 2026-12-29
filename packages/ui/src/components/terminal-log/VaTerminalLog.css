@@ -132,7 +132,7 @@
 .va-term .va-term__row:hover .va-term__copy,
 .va-term .va-term__copy:focus-visible { opacity: 1; }
 .va-term .va-term__copy:hover { color: #f0eee9; }
-.va-term .va-term__copy:focus-visible { outline: 1px solid var(--va-accent, #c2410c); border-radius: 3px; }
+.va-term .va-term__copy:focus-visible { outline: 1px solid var(--va-accent, #c2410c); border-radius: var(--va-radius-xs, 4px); }
 
 @media (prefers-reduced-motion: reduce) {
   .va-term .va-term__copy { transition: none; }

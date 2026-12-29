@@ -20,7 +20,7 @@ const spot = useSpotlight();
   display: grid;
   place-items: center;
   height: 140px;
-  border-radius: 10px;
+  border-radius: var(--va-radius-m, 10px);
   border: 1px solid var(--va-edge, rgba(26, 25, 23, 0.12));
   font-size: 12.5px;
   background:

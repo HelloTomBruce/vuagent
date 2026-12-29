@@ -12,7 +12,7 @@ import { VaGridBackground } from "@vuagent/ui";
 </template>
 
 <style scoped>
-.box { position: relative; height: 180px; overflow: hidden; border-radius: 8px; }
+.box { position: relative; height: 180px; overflow: hidden; border-radius: var(--va-radius-s, 8px); }
 /* 占满宿主容器：网格线与 slot 内容都在组件内部渲染 */
 .fill { height: 100%; }
 .label {

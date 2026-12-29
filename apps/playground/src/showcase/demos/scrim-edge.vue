@@ -21,7 +21,7 @@ import { VaScrimEdge } from "@vuagent/ui";
 .box {
   position: relative;
   max-width: 380px;
-  border-radius: 8px;
+  border-radius: var(--va-radius-s, 8px);
   overflow: hidden;
   /* 深底才能看出遮罩渐隐（--va-scrim 是深色遮罩色） */
   background: #1a1917;

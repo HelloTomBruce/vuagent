@@ -147,7 +147,7 @@ function close(): void {
 .va-envoy-replay__turn-meta { font-size: 11px; opacity: .6; margin-bottom: 6px; }
 .va-envoy-replay__prompt {
   font-size: 12.5px; font-weight: 600; white-space: pre-wrap;
-  padding: 6px 10px; border-radius: 6px;
+  padding: 6px 10px; border-radius: var(--va-radius-xs, 4px);
   background: var(--va-bg-subtle, #efede7); margin-bottom: 6px;
 }
 .va-envoy-replay__thought summary {
@@ -156,7 +156,7 @@ function close(): void {
 .va-envoy-replay__thought-body {
   font-size: 12px; white-space: pre-wrap; opacity: .7;
   margin: 4px 0 6px; padding: 6px 10px;
-  background: var(--va-bg-subtle, #efede7); border-radius: 6px;
+  background: var(--va-bg-subtle, #efede7); border-radius: var(--va-radius-xs, 4px);
   max-height: 200px; overflow-y: auto;
 }
 .va-envoy-replay__content { font-size: 13px; white-space: pre-wrap; line-height: 1.6; }

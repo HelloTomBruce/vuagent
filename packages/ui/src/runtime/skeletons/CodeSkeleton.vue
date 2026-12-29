@@ -28,7 +28,7 @@ const { t } = useVaCopy();
   flex-direction: column;
   gap: 12px;
   background: var(--va-bg-subtle, #efede7);
-  border-radius: 8px;
+  border-radius: var(--va-radius-s, 8px);
 }
 .va-agent-skel-code-bar {
   display: flex;

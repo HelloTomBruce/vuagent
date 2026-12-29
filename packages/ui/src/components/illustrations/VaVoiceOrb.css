@@ -46,7 +46,7 @@
 .va-orb__bar {
   width: 8%;
   height: 26%;
-  border-radius: 999px;
+  border-radius: var(--va-radius-pill, 999px);
   background: rgba(255, 255, 255, 0.92);
 }
 

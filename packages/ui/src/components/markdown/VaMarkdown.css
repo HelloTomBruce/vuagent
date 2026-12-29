@@ -163,7 +163,7 @@
   vertical-align: -2px;
   margin-left: 2px;
   background: var(--va-accent, #c2410c);
-  border-radius: 1px;
+  border-radius: var(--va-radius-2xs, 2px);
   animation: va-stream-caret calc(var(--va-dur-loop, 1.8s) * 5 / 9) cubic-bezier(0.4, 0, 0.6, 1) infinite; /* 1s = 底速 × 5/9 */
 }
 

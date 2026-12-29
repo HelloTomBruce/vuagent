@@ -260,7 +260,7 @@ function handleRefresh() {
   font-size: 11px;
   font-weight: 600;
   padding: 2px 7px;
-  border-radius: 4px;
+  border-radius: var(--va-radius-xs, 4px);
 }
 
 .va-deploy-card__status {
@@ -341,7 +341,7 @@ function handleRefresh() {
   justify-content: space-between;
   background: var(--va-bg-subtle, #efede7);
   border: 1px solid var(--va-edge-subtle, rgba(26, 25, 23, 0.05));
-  border-radius: 4px;
+  border-radius: var(--va-radius-xs, 4px);
   padding: 4px 8px;
   font-size: 12px;
   font-family: var(--va-font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
@@ -362,7 +362,7 @@ function handleRefresh() {
   height: 20px;
   background: none;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--va-radius-xs, 4px);
   cursor: pointer;
   color: var(--va-muted, #6f6d66);
 }
@@ -377,7 +377,7 @@ function handleRefresh() {
   font-size: 11px;
   padding: 6px 10px;
   background: var(--va-bg-subtle, #efede7);
-  border-radius: 4px;
+  border-radius: var(--va-radius-xs, 4px);
   color: var(--va-ink-2, #43413c);
 }
 
@@ -412,7 +412,7 @@ function handleRefresh() {
   gap: 5px;
   font-size: 11px;
   padding: 3px 8px;
-  border-radius: 4px;
+  border-radius: var(--va-radius-xs, 4px);
   background: var(--va-bg-subtle, #efede7);
   border: 1px solid var(--va-edge, rgba(26, 25, 23, 0.12));
   color: var(--va-ink-2, #43413c);

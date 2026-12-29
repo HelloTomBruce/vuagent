@@ -36,7 +36,7 @@ const { floatingStyle, actualPlacement } = useFloating({
 
 <style scoped>
 .wrap { position: relative; min-height: 120px; }
-.anchor { padding: 8px 12px; border-radius: 8px; border: 1px solid var(--va-edge, rgba(26, 25, 23, 0.12)); background: var(--va-card, #fff); font: inherit; font-size: 12.5px; cursor: pointer; }
-.floating { position: absolute; padding: 8px 12px; border-radius: 8px; background: var(--va-card, #fff); border: 1px solid var(--va-edge, rgba(26, 25, 23, 0.12)); box-shadow: 0 6px 18px rgba(26, 25, 23, 0.1); font-size: 12px; }
+.anchor { padding: 8px 12px; border-radius: var(--va-radius-s, 8px); border: 1px solid var(--va-edge, rgba(26, 25, 23, 0.12)); background: var(--va-card, #fff); font: inherit; font-size: 12.5px; cursor: pointer; }
+.floating { position: absolute; padding: 8px 12px; border-radius: var(--va-radius-s, 8px); background: var(--va-card, #fff); border: 1px solid var(--va-edge, rgba(26, 25, 23, 0.12)); box-shadow: 0 6px 18px rgba(26, 25, 23, 0.1); font-size: 12px; }
 .btn { margin-top: 8px; }
 </style>

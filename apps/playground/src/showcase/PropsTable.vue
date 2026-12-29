@@ -51,7 +51,7 @@ defineProps<{ props: ComponentPropMeta[] }>();
 .props code {
   font-size: 11.5px;
   background: var(--va-bg-subtle, #efede7);
-  border-radius: 4px;
+  border-radius: var(--va-radius-xs, 4px);
   padding: 1px 4px;
   white-space: nowrap;
 }

@@ -91,7 +91,7 @@
   transform: translateY(-50%);
   width: 10px;
   height: 10px;
-  border-radius: 2px;
+  border-radius: var(--va-radius-2xs, 2px);
 }
 .va-traj__block[data-lane="input"] { background: color-mix(in srgb, var(--va-ink, #1a1917) 80%, transparent); }
 .va-traj__block[data-lane="model"] { background: color-mix(in srgb, #7c6fb0 75%, transparent); }

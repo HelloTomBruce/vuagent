@@ -468,7 +468,7 @@ function decisionLabel(d: unknown): string {
 .va-envoy__row {
   display: flex; align-items: center; gap: 8px;
   height: 32px; padding: 0 10px; /* 固定高度：hover ops(20px) 不撑行 */
-  cursor: pointer; border-radius: 8px;
+  cursor: pointer; border-radius: var(--va-radius-s, 8px);
 }
 .va-envoy__row + .va-envoy__row { margin-top: 2px; }
 .va-envoy__row:hover { background: var(--va-bg-subtle, #efede7); }
@@ -484,7 +484,7 @@ function decisionLabel(d: unknown): string {
 .va-envoy__row:focus-within .va-envoy__row-meta { display: none; }
 .va-envoy__op {
   display: inline-flex; align-items: center; justify-content: center;
-  width: 20px; height: 20px; border: none; border-radius: 6px;
+  width: 20px; height: 20px; border: none; border-radius: var(--va-radius-xs, 4px);
   background: transparent; color: inherit; opacity: .65; cursor: pointer; padding: 0;
 }
 .va-envoy__op:hover:not(:disabled) { opacity: 1; background: var(--va-bg-subtle, #efede7); }
@@ -492,7 +492,7 @@ function decisionLabel(d: unknown): string {
 .va-envoy__op:disabled { opacity: .4; cursor: default; }
 
 /* ── 状态徽标 ── */
-.va-envoy__badge { font-size: 11px; padding: 1px 8px; border-radius: 999px; white-space: nowrap; }
+.va-envoy__badge { font-size: 11px; padding: 1px 8px; border-radius: var(--va-radius-pill, 999px); white-space: nowrap; }
 .va-envoy__badge--running { color: var(--va-text, #57534e); background: var(--va-bg-subtle, #efede7); }
 /* 运行中语义对齐全局（VaSessionTree dot--run）：琥珀呼吸点，非蓝 */
 .va-envoy__badge--running::before {
@@ -515,7 +515,7 @@ function decisionLabel(d: unknown): string {
 .va-envoy__head-time { font-size: 11px; opacity: .55; }
 .va-envoy__replay-btn {
   display: inline-flex; align-items: center; gap: 4px;
-  font-size: 12px; padding: 2px 8px; border-radius: 6px;
+  font-size: 12px; padding: 2px 8px; border-radius: var(--va-radius-xs, 4px);
   border: 1px solid var(--va-edge, rgba(26, 25, 23, 0.12));
   background: transparent; color: inherit; cursor: pointer;
   opacity: .75;
@@ -527,17 +527,17 @@ function decisionLabel(d: unknown): string {
 .va-envoy__result { margin-bottom: 10px; }
 .va-envoy__summary {
   white-space: pre-wrap; font-size: 13px; line-height: 1.55; margin: 0;
-  padding: 10px 12px; border-radius: 8px;
+  padding: 10px 12px; border-radius: var(--va-radius-s, 8px);
   background: var(--va-bg-subtle, #efede7);
 }
 .va-envoy__artifacts { margin-top: 8px; display: flex; flex-direction: column; gap: 2px; }
 .va-envoy__artifact {
   display: flex; align-items: center; gap: 8px;
-  padding: 3px 8px; border-radius: 6px; background: var(--va-card, #ffffff);
+  padding: 3px 8px; border-radius: var(--va-radius-xs, 4px); background: var(--va-card, #ffffff);
   min-width: 0;
 }
 .va-envoy__artifact-kind {
-  flex: none; font-size: 10px; padding: 0 6px; border-radius: 999px;
+  flex: none; font-size: 10px; padding: 0 6px; border-radius: var(--va-radius-pill, 999px);
   background: var(--va-bg-subtle, #efede7); opacity: .7;
 }
 .va-envoy__artifact-path {
@@ -560,14 +560,14 @@ function decisionLabel(d: unknown): string {
 /* 元信息 chips：预算（中性）+ 实测（强调），一行扫读 */
 .va-envoy__chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
 .va-envoy__chip {
-  font-size: 11px; padding: 2px 8px; border-radius: 999px; white-space: nowrap;
+  font-size: 11px; padding: 2px 8px; border-radius: var(--va-radius-pill, 999px); white-space: nowrap;
   background: var(--va-bg-subtle, #efede7); opacity: .8;
 }
 
 
 /* 未决询问卡（唯一高亮块） */
 .va-envoy__ask {
-  border: 1px solid rgba(245,158,11,.5); border-radius: 8px; padding: 10px 12px;
+  border: 1px solid rgba(245,158,11,.5); border-radius: var(--va-radius-s, 8px); padding: 10px 12px;
   background: rgba(245,158,11,.08); margin-bottom: 12px;
 }
 .va-envoy__ask-tool { margin: 0 0 4px; font-size: 13px; font-weight: 600; }
@@ -579,10 +579,10 @@ function decisionLabel(d: unknown): string {
 .va-envoy__audit .va-envoy__sec-title { margin-bottom: 6px; }
 .va-envoy__audit-row {
   display: flex; align-items: baseline; gap: 8px; font-size: 12px;
-  padding: 3px 6px; border-radius: 6px; min-width: 0;
+  padding: 3px 6px; border-radius: var(--va-radius-xs, 4px); min-width: 0;
 }
 .va-envoy__audit-row:hover { background: var(--va-bg-subtle, #efede7); }
-.va-envoy__decision { font-size: 11px; padding: 0 7px; border-radius: 999px; white-space: nowrap; }
+.va-envoy__decision { font-size: 11px; padding: 0 7px; border-radius: var(--va-radius-pill, 999px); white-space: nowrap; }
 .va-envoy__decision--approve { color: #15803d; background: rgba(21,128,61,.12); }
 .va-envoy__decision--deny { color: var(--va-danger, #d5453c); background: rgba(213,69,60,.12); }
 .va-envoy__decision--other { color: #6b7280; background: rgba(107,114,128,.14); }

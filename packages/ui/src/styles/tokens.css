@@ -27,6 +27,8 @@
   --va-accent: #c2410c;
   --va-accent-hover: #9a3412;
   --va-accent-soft: rgba(194, 65, 12, 0.1);
+  /* accent 面描边：accent 底上的 hairline（随 accent 派生，组件勿裸写色值） */
+  --va-accent-border: rgba(194, 65, 12, 0.16);
   --va-success: #1a7f4b;
   --va-warning: #b45309;
   --va-danger: #d5453c;
@@ -47,7 +49,12 @@
   --va-skel-bg: rgba(128, 128, 128, 0.28);
   --va-skel-hl: rgba(255, 255, 255, 0.55);
 
-  /* ---- 圆角 ---- */
+  /* ---- 圆角 ----
+     微圆角档（2xs/xs）：此前 2-5px 无档可依，组件只能裸写字面值（2026-12 审计
+     60+ 处离群值就近吸附：数据点/细杆/装饰吸附 2xs，交互控件吸附 xs，6px→xs，
+     12px→m；圆形几何 50% 与 0 直角是几何意图，不令牌化，由圆角门禁豁免）。 */
+  --va-radius-2xs: 2px;
+  --va-radius-xs: 4px;
   --va-radius-s: 8px;
   --va-radius-m: 10px;
   --va-radius-l: 16px;
@@ -111,6 +118,10 @@
   --va-shadow-3: 0 12px 32px rgba(26, 25, 23, 0.12);
   /* 舞台级深投影：hero/聚光卡等大表面（几何同暗色档，透明度自 shadow-3 加深） */
   --va-shadow-4: 0 30px 80px rgba(26, 25, 23, 0.16);
+  /* accent 染色投影：accent 面的柔光投影（EmptyHero 徽标），随 accent 派生，
+     组件勿裸写 accent 色相字面值（accent 字面色门禁） */
+  --va-shadow-accent: 0 4px 12px rgba(194, 65, 12, 0.08);
+  --va-shadow-accent-hover: 0 6px 16px rgba(194, 65, 12, 0.12);
 
   /* ---- 动效 ----
      基础四档用于状态迁移：dur-1/2/3 hover/按压等微交互与浮层进出，
@@ -196,6 +207,7 @@
   --va-accent: #e8925e;
   --va-accent-hover: #f0a87d;
   --va-accent-soft: rgba(232, 146, 94, 0.14);
+  --va-accent-border: rgba(232, 146, 94, 0.22);
   --va-success: #4cc38a;
   --va-warning: #e5a53a;
   --va-danger: #f07168;
@@ -215,6 +227,10 @@
   --va-shadow-3: 0 12px 32px rgba(0, 0, 0, 0.45);
   /* 舞台级深投影（落地页「追光」已验证值） */
   --va-shadow-4: 0 30px 80px rgba(0, 0, 0, 0.45);
+
+  /* accent 染色投影（暗色：自暗色 accent 派生，alpha 略升补偿深底） */
+  --va-shadow-accent: 0 4px 12px rgba(232, 146, 94, 0.12);
+  --va-shadow-accent-hover: 0 6px 16px rgba(232, 146, 94, 0.18);
 
   /* 暗色专属：骨架屏用白色叠加，与深色卡片可辨 */
   --va-skel-bg: rgba(255, 255, 255, 0.09);

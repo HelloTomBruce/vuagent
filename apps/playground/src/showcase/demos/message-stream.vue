@@ -36,5 +36,5 @@ function append() {
 
 <style scoped>
 .wrap { display: grid; gap: 10px; }
-.demo-stream { border: 1px solid var(--va-edge, rgba(26, 25, 23, 0.12)); border-radius: 8px; }
+.demo-stream { border: 1px solid var(--va-edge, rgba(26, 25, 23, 0.12)); border-radius: var(--va-radius-s, 8px); }
 </style>

@@ -114,7 +114,7 @@ const results = computed(() => {
   font-size: 12px;
   color: var(--va-muted, #6f6d66);
   background: var(--va-bg-subtle, #efede7);
-  border-radius: 999px;
+  border-radius: var(--va-radius-pill, 999px);
   padding: 1px 8px;
 }
 

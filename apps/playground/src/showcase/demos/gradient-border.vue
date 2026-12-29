@@ -19,7 +19,7 @@ import { VaGradientBorder } from "@vuagent/ui";
   display: grid;
   place-items: center;
   font-size: 12.5px;
-  border-radius: 12px;
+  border-radius: var(--va-radius-m, 10px);
   color: var(--va-ink, #1a1917);
 }
 .box--tall { width: 140px; color: #f4f2ec; }

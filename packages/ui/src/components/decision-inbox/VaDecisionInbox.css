@@ -48,7 +48,7 @@
   text-align: left;
   color: var(--_muted);
 }
-.va-dib__fold:focus-visible { outline: 2px solid var(--va-accent, #c2410c); outline-offset: 1px; border-radius: 4px; }
+.va-dib__fold:focus-visible { outline: 2px solid var(--va-accent, #c2410c); outline-offset: 1px; border-radius: var(--va-radius-xs, 4px); }
 .va-dib__fold-title {
   flex: 1;
   font-size: var(--va-fs-md, 13px);

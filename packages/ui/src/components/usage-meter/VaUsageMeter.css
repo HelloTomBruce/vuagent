@@ -69,7 +69,7 @@
 .va-usage__swatch {
   width: 9px;
   height: 9px;
-  border-radius: 3px;
+  border-radius: var(--va-radius-2xs, 2px);
 }
 
 .va-usage__label { color: var(--va-ink-2, #43413c); }

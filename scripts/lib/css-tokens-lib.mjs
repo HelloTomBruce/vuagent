@@ -279,3 +279,47 @@ export function findBareTimeLiterals(css) {
   }
   return hits;
 }
+
+/**
+ * 圆角字面量扫描（圆角档位纪律）：border-radius 系声明的长度字面量（px/rem/em）
+ * 绕过 --va-radius-* 档位——多主题（皮肤 radius 性格）下档位迁移静默失真。
+ * 豁免：0（直角）、百分数（50% 等圆形/胶囊几何意图）、var() 内 fallback、
+ * 与 0 混排的四角简写（var + 0 合法）。
+ * 返回 [{ prop, value, literal, offset }]（offset 基于剥离注释后的文本坐标）。
+ */
+export function findBareRadiusLiterals(css) {
+  const { text } = stripComments(css);
+  const hits = [];
+  const declRe = /(^|[;{])\s*(border(?:-(?:top|bottom)-(?:left|right))?-radius)\s*:\s*([^;}]*)/g;
+  let m;
+  while ((m = declRe.exec(text))) {
+    // calc(var() ± 常量) 属令牌派生（随档位联动），与时长门禁同口径豁免
+    if (m[3].includes("calc(") && m[3].includes("var(")) continue;
+    const blanked = blankVarSegments(m[3]);
+    const litRe = /(?<![\w./-])(\d*\.?\d+)(px|rem|em)(?![\w-])/g;
+    let lm;
+    while ((lm = litRe.exec(blanked))) {
+      hits.push({ prop: m[2], value: m[3].trim(), literal: lm[0], offset: m.index });
+      break; // 每条声明报一处即可
+    }
+  }
+  return hits;
+}
+
+/**
+ * accent 家族字面色扫描（换肤不变式）：accent 系令牌的色值字面量在 var() fallback
+ * 之外出现即漂移——换肤/换 accent 派生时该处静默保留旧色相。
+ * accentHexes：tokens.css 亮/暗 accent 系取值集合（小写归一），由调用方构建。
+ * 返回 [{ literal, offset }]（offset 基于剥离注释后的文本坐标）。
+ */
+export function findAccentColorLiterals(css, accentHexes) {
+  const { text } = stripComments(css);
+  const blanked = blankVarSegments(text);
+  const hits = [];
+  const hexRe = /#[0-9a-fA-F]{3,8}\b/g;
+  let m;
+  while ((m = hexRe.exec(blanked))) {
+    if (accentHexes.has(m[0].toLowerCase())) hits.push({ literal: m[0], offset: m.index });
+  }
+  return hits;
+}

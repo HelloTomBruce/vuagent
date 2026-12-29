@@ -129,7 +129,7 @@ function toggle(id: string) {
 .va-option-picker__mode-chip {
   font-size: 11px;
   padding: 1px 8px;
-  border-radius: 999px;
+  border-radius: var(--va-radius-pill, 999px);
   background: var(--va-accent-soft, rgba(194, 65, 12, 0.1));
   color: var(--va-accent, #c2410c);
 }
@@ -149,7 +149,7 @@ function toggle(id: string) {
   gap: 10px;
   padding: 9px 12px;
   border: 1px solid var(--va-edge, rgba(26, 25, 23, 0.12));
-  border-radius: 8px;
+  border-radius: var(--va-radius-s, 8px);
   background: transparent;
   text-align: left;
   cursor: pointer;
@@ -197,7 +197,7 @@ function toggle(id: string) {
 .va-option-picker__badge {
   font-size: 10.5px;
   padding: 0 6px;
-  border-radius: 999px;
+  border-radius: var(--va-radius-pill, 999px);
   background: var(--va-accent, #c2410c);
   color: #fff;
 }
@@ -211,7 +211,7 @@ function toggle(id: string) {
   gap: 4px;
   padding: 8px 12px;
   border: 1px solid var(--va-danger, #d5453c);
-  border-radius: 6px;
+  border-radius: var(--va-radius-xs, 4px);
   background: rgba(213, 69, 60, 0.08);
 }
 .va-option-picker__error {

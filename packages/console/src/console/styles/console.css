@@ -113,7 +113,7 @@
   margin-bottom: 10px;
   padding: 8px 12px;
   border: 1px dashed var(--va-edge, rgba(26, 25, 23, 0.12));
-  border-radius: 8px;
+  border-radius: var(--va-radius-s, 8px);
   background: var(--va-accent-soft, rgba(194, 65, 12, 0.1));
   font-size: 12px;
   color: var(--va-muted, #6f6d66);
@@ -124,7 +124,7 @@
   flex-shrink: 0;
   padding: 4px 10px;
   border: 1px solid var(--va-edge, rgba(26, 25, 23, 0.12));
-  border-radius: 6px;
+  border-radius: var(--va-radius-xs, 4px);
   background: transparent;
   color: var(--va-accent, #c2410c);
   font-size: 12px;
@@ -248,7 +248,7 @@
   background: var(--va-accent, #c2410c);
   color: var(--va-accent-contrast, #fff);
   padding: 10px 16px;
-  border-radius: var(--va-radius-m, 10px) 2px var(--va-radius-m, 10px) var(--va-radius-m, 10px);
+  border-radius: var(--va-radius-m, 10px) var(--va-radius-2xs, 2px) var(--va-radius-m, 10px) var(--va-radius-m, 10px);
   box-shadow: var(--va-shadow-1, 0 1px 2px rgba(26, 25, 23, 0.06));
 }
 
@@ -1106,7 +1106,7 @@
   font-family: var(--va-font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
   font-size: 12.5px;
   background: var(--va-bg-subtle, #efede7);
-  border-radius: 4px;
+  border-radius: var(--va-radius-xs, 4px);
   padding: 1px 5px;
   color: var(--va-accent, #c2410c);
 }
@@ -1337,7 +1337,7 @@
   border: none;
   background: none;
   padding: 4px;
-  border-radius: 4px;
+  border-radius: var(--va-radius-xs, 4px);
   color: var(--va-muted, #6f6d66);
   cursor: pointer;
   display: flex;
@@ -1788,10 +1788,12 @@
   font-size: 10px;
   padding: 1px 6px;
   border-radius: var(--va-radius-pill, 999px);
-  background: #fff7ed;
-  color: #c2410c;
+  /* accent 三件套令牌化（原 #fff7ed/#c2410c/#ffedd5 字面三件套暗色下不翻转）：
+     亮色近似原值，暗色翻转为深底浅字；accent 换肤时随 --va-accent 派生 */
+  background: var(--va-accent-soft, rgba(194, 65, 12, 0.1));
+  color: var(--va-accent, #c2410c);
   font-weight: 500;
-  border: 1px solid #ffedd5;
+  border: 1px solid var(--va-accent-border, rgba(194, 65, 12, 0.16));
   display: inline-flex;
   align-items: center;
 }
@@ -2093,7 +2095,7 @@
   font-family: var(--va-font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
   font-size: 10px;
   padding: 1px 6px;
-  border-radius: 4px;
+  border-radius: var(--va-radius-xs, 4px);
   background: var(--va-bg-subtle, #efede7);
   color: var(--va-ink-2, #43413c);
 }
@@ -2168,7 +2170,7 @@
   font-size: 11px;
   color: var(--va-ink-tertiary, #8a8580);
   border: 1px solid var(--va-edge, rgba(26, 25, 23, 0.12));
-  border-radius: 999px;
+  border-radius: var(--va-radius-pill, 999px);
   padding: 1px 7px;
 }
 
@@ -2223,7 +2225,7 @@
   gap: 6px;
   margin-top: 8px;
   padding: 3px 10px;
-  border-radius: 999px;
+  border-radius: var(--va-radius-pill, 999px);
   font-size: 12px;
   color: var(--va-text-secondary, #8a8f98);
   background: rgba(128, 134, 144, 0.12);
@@ -2334,7 +2336,7 @@
   min-width: 16px;
   height: 16px;
   padding: 0 4px;
-  border-radius: 8px;
+  border-radius: var(--va-radius-s, 8px);
   background: var(--va-accent, #c2410c);
   color: #fff;
   font-size: 10px;
@@ -2386,7 +2388,7 @@
   line-height: 1.5;
   padding: 6px 10px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--va-radius-xs, 4px);
   background: transparent;
   color: var(--va-ink, #1a1917);
   font-size: 12px;
@@ -2670,7 +2672,7 @@
   background:none;
   border:none;
   padding:3px;
-  border-radius:4px;
+  border-radius:var(--va-radius-xs, 4px);
   color:var(--va-muted, #6f6d66);
   cursor:pointer;
   display:flex;

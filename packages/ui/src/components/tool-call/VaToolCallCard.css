@@ -161,7 +161,7 @@
   padding: 2px 0;
   font-family: inherit;
 }
-.va-tcl .va-tcl__more:focus-visible { outline: 2px solid var(--_accent); outline-offset: 1px; border-radius: 2px; }
+.va-tcl .va-tcl__more:focus-visible { outline: 2px solid var(--_accent); outline-offset: 1px; border-radius: var(--va-radius-2xs, 2px); }
 
 @media (prefers-reduced-motion: reduce) {
   .va-tcl .va-tcl__body, .va-tcl__chevron { transition: none; }

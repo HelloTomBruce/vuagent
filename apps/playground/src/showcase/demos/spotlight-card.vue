@@ -21,7 +21,7 @@ import { VaSpotlightCard } from "@vuagent/ui";
   height: 120px;
   display: grid;
   place-items: center;
-  border-radius: 12px;
+  border-radius: var(--va-radius-m, 10px);
   border: 1px solid var(--va-edge, rgba(26, 25, 23, 0.12));
   background: var(--va-card, #fff);
   font-size: 12.5px;

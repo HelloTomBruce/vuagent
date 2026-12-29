@@ -88,7 +88,7 @@
   color: var(--_ink);
   cursor: text;
   padding: 3px 2px;
-  border-radius: 4px;
+  border-radius: var(--va-radius-xs, 4px);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -139,7 +139,7 @@
   cursor: pointer;
   font-family: inherit;
   padding: 2px 4px;
-  border-radius: 4px;
+  border-radius: var(--va-radius-xs, 4px);
 }
 .va-mem__undo:focus-visible { outline: 2px solid currentColor; }
 

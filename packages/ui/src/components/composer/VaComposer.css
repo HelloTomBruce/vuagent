@@ -44,7 +44,7 @@
 }
 .va-cmp__hl {
   background: color-mix(in srgb, var(--_accent) 16%, transparent);
-  border-radius: 4px;
+  border-radius: var(--va-radius-xs, 4px);
   color: transparent;
   /* 视觉留白：背板必须与 textarea 文字逐字对齐，水平 padding 用等值负 margin 抵消
      （净位移为 0，仅让底色外扩）；垂直方向溢出不影响行盒，可安全加高 */
@@ -178,7 +178,7 @@
   max-width: 240px;
 }
 .va-cmp__att > svg { flex: none; color: var(--va-muted, #6f6d66); }
-.va-cmp__att-thumb { width: 22px; height: 22px; border-radius: 5px; object-fit: cover; flex: none; }
+.va-cmp__att-thumb { width: 22px; height: 22px; border-radius: var(--va-radius-xs, 4px); object-fit: cover; flex: none; }
 .va-cmp__att-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .va-cmp__att-size { flex: none; font-size: var(--va-fs-2xs, 10px); color: var(--va-muted, #6f6d66); }
 .va-cmp__att-x {

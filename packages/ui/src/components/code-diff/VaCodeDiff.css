@@ -102,8 +102,8 @@
 .va-cdiff .va-cdiff__row:hover .va-cdiff__code { background: color-mix(in srgb, var(--va-ink, #1a1917) 3%, transparent); }
 
 /* 行内词级高亮：变更加深一档 */
-.va-cdiff .va-cdiff__seg[data-seg="del"] { background: color-mix(in srgb, var(--va-danger, #d5453c) 26%, transparent); border-radius: 2px; }
-.va-cdiff .va-cdiff__seg[data-seg="add"] { background: color-mix(in srgb, var(--va-success, #1a7f4b) 28%, transparent); border-radius: 2px; }
+.va-cdiff .va-cdiff__seg[data-seg="del"] { background: color-mix(in srgb, var(--va-danger, #d5453c) 26%, transparent); border-radius: var(--va-radius-2xs, 2px); }
+.va-cdiff .va-cdiff__seg[data-seg="add"] { background: color-mix(in srgb, var(--va-success, #1a7f4b) 28%, transparent); border-radius: var(--va-radius-2xs, 2px); }
 
 .va-cdiff .va-cdiff__expand {
   display: block;

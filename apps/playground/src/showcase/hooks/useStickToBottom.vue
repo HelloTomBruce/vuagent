@@ -27,7 +27,7 @@ function append() {
 
 <style scoped>
 .col { display: grid; gap: 10px; }
-.box { height: 160px; overflow-y: auto; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--va-edge, rgba(26, 25, 23, 0.12)); background: var(--va-card, #fff); font-size: 12.5px; }
+.box { height: 160px; overflow-y: auto; padding: 10px 12px; border-radius: var(--va-radius-s, 8px); border: 1px solid var(--va-edge, rgba(26, 25, 23, 0.12)); background: var(--va-card, #fff); font-size: 12.5px; }
 .box p { margin: 0 0 6px; }
 .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .state { font-size: 12px; color: var(--va-muted, #6f6d66); }

@@ -13,7 +13,9 @@ import {
   extractStyleBlocks,
   extractVarRefs,
   findBareL2Refs,
+  findBareRadiusLiterals,
   findBareTimeLiterals,
+  findAccentColorLiterals,
   isL2Token,
   lineAtRaw,
   normalize,
@@ -252,5 +254,54 @@ describe("findBareTimeLiterals（动效档位纪律：时长须经令牌给出�
   it("注释内字面量不误报（先剥注释再扫描）", () => {
     const css = "/* transition: opacity 120ms ease; */ .a { transition: none; }";
     expect(findBareTimeLiterals(css)).toEqual([]);
+  });
+});
+
+describe("findBareRadiusLiterals（圆角档位纪律）", () => {
+  it("裸长度字面量命中（px/rem/em，含多角简写只报一处）", () => {
+    expect(findBareRadiusLiterals(".a { border-radius: 8px; }")).toHaveLength(1);
+    expect(findBareRadiusLiterals(".a { border-radius: 3px 3px 0 0; }")).toHaveLength(1);
+    expect(findBareRadiusLiterals(".a { border-top-left-radius: 0.5rem; }")).toHaveLength(1);
+    expect(findBareRadiusLiterals(".a { border-radius: 1em; }")).toHaveLength(1);
+  });
+
+  it("豁免：0 直角、百分数圆形几何、var() fallback、var+0 混排", () => {
+    expect(findBareRadiusLiterals(".a { border-radius: 0; }")).toEqual([]);
+    expect(findBareRadiusLiterals(".a { border-radius: 50%; }")).toEqual([]);
+    expect(findBareRadiusLiterals(".a { border-radius: var(--va-radius-xs, 4px); }")).toEqual([]);
+    expect(
+      findBareRadiusLiterals(
+        ".a { border-radius: var(--va-radius-2xs, 2px) var(--va-radius-2xs, 2px) 0 0; }"
+      )
+    ).toEqual([]);
+  });
+
+  it("注释与无关属性里的长度不误报", () => {
+    const css = "/* 原值 3px */ .a { padding: 4px 8px; border-radius: var(--va-radius-s, 8px); }";
+    expect(findBareRadiusLiterals(css)).toEqual([]);
+  });
+});
+
+describe("findAccentColorLiterals（换肤不变式）", () => {
+  const accents = new Set(["#c2410c", "#e8925e"]);
+
+  it("var() 之外的 accent 字面值命中（大小写不敏感）", () => {
+    expect(findAccentColorLiterals(".a { color: #c2410c; }", accents)).toHaveLength(1);
+    expect(findAccentColorLiterals(".a { color: #E8925E; }", accents)).toHaveLength(1);
+  });
+
+  it("var() fallback 内的字面值豁免（分发口径合法存在）", () => {
+    expect(findAccentColorLiterals(".a { color: var(--va-accent, #c2410c); }", accents)).toEqual([]);
+    expect(
+      findAccentColorLiterals(
+        ".a { border-color: color-mix(in srgb, var(--va-accent, #c2410c) 45%, #fff); }",
+        accents
+      )
+    ).toEqual([]);
+  });
+
+  it("非 accent 色相与注释不受影响", () => {
+    expect(findAccentColorLiterals(".a { color: #2563eb; }", accents)).toEqual([]);
+    expect(findAccentColorLiterals("/* #c2410c 是亮色 accent */ .a { color: #111; }", accents)).toEqual([]);
   });
 });
