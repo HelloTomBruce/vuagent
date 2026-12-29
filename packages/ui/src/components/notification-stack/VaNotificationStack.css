@@ -109,8 +109,10 @@
 
 .va-ns__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 
-.va-ns__t { font-size: var(--va-fs-md, 13px); font-weight: var(--va-fw-semibold, 600); color: var(--va-ink, #1a1917); }
-.va-ns__b { font-size: var(--va-fs-sm, 12px); color: var(--va-ink-2, #43413c); line-height: 1.5; }
+/* 标题单行省略；正文最多 2 行（-webkit-line-clamp）+ anywhere 断行——
+   长路径/URL 不再撑爆 320px 弹层或挤进未读点列 */
+.va-ns__t { font-size: var(--va-fs-md, 13px); font-weight: var(--va-fw-semibold, 600); color: var(--va-ink, #1a1917); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.va-ns__b { font-size: var(--va-fs-sm, 12px); color: var(--va-ink-2, #43413c); line-height: 1.5; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .va-ns__time { font-size: var(--va-fs-xs, 11px); color: var(--va-muted, #6f6d66); margin-top: 2px; }
 
 .va-ns__dot {
@@ -120,7 +122,6 @@
   height: 8px;
   border-radius: 50%;
   background: var(--va-accent, #c2410c);
-  margin-right: var(--va-s4, 12px);
 }
 
 .va-ns__empty {

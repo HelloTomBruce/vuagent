@@ -71,8 +71,9 @@ function onOpen(id: string) {
               {{ formatRelative(n.createdAt, now, t) }}
             </span>
           </span>
+          <!-- 未读点在按钮内：hover 高亮背景整行覆盖（点在 item 层时会悬在背景外） -->
+          <span v-if="n.unread" class="va-ns__dot" :aria-label="t('notificationStack.unread')" />
         </button>
-        <span v-if="n.unread" class="va-ns__dot" :aria-label="t('notificationStack.unread')" />
       </li>
     </TransitionGroup>
   </section>
