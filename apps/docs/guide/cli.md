@@ -85,6 +85,14 @@ vuagent prune --older-than 30d [--keep <id>…] [--vacuum] [--dry-run]
 
 **备份不能 `cp`**：WAL 里有未落盘的页，直接拷主库会拿到不一致快照——`vuagent backup` 走 `VACUUM INTO`（顺带整理空间，实测 121 MB → 51.6 MB）。
 
+## Envoy 子命令
+
+```bash
+vuagent envoy run --spec <file> [--data-dir <path>] [--json]
+```
+
+`envoy` 是自含参数面的子命令前置拦截（不走上面的服务启动参数）：读取 mission envelope 信封、起 headless harness 子进程执行任务，**exit code 即 mission 语义**（0=completed / 1=failed / 2=budget_exhausted / 3=approval_denied / 4=invalid_spec / 130=cancelled），stdout 末行为单行 JSON `EnvoyReport`。信封契约、权限三档、预算软着陆与编排工具详见 [Envoy：agent 派发任务的执行器](/server/envoy)。
+
 **升级到 0.7 后建议**：
 
 ```bash

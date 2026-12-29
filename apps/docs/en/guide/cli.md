@@ -87,6 +87,14 @@ vuagent prune --older-than 30d [--keep <id>…] [--vacuum] [--dry-run]
 
 **Backups must not use `cp`**: the WAL contains pages not yet flushed to disk, so copying the main DB yields an inconsistent snapshot — `vuagent backup` uses `VACUUM INTO` (which also compacts; measured 121 MB → 51.6 MB).
 
+## The envoy subcommand
+
+```bash
+vuagent envoy run --spec <file> [--data-dir <path>] [--json]
+```
+
+`envoy` is intercepted ahead of the service-start arguments with its own self-contained parameter surface: it reads a mission envelope, launches a headless harness subprocess to run the task, and **the exit code carries the mission semantics** (0=completed / 1=failed / 2=budget_exhausted / 3=approval_denied / 4=invalid_spec / 130=cancelled); the last stdout line is a single-line JSON `EnvoyReport`. For the envelope contract, permission tiers, budget soft landing, and orchestration tools, see [Envoy: headless mission executor](/en/server/envoy).
+
 **Recommended after upgrading to 0.7**:
 
 ```bash

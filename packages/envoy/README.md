@@ -57,7 +57,7 @@ checkpoint → 拒绝并返回 FAILED。续跑产生新 mission 行（台账可�
 
 ## 预算
 
-派发值与设置中心 `execution` 命名空间 **min-merge（只能收紧）**；`maxRunTokens` 未传时完全走设置链（0 = 不限）。`maxCostUsd` 为 envelope 唯一硬闸（定价集成待接）。触发上限 → 终态 `budget_exhausted`。
+派发值与设置中心 `execution` 命名空间 **min-merge（只能收紧）**；`maxRunTokens` 未传时完全走设置链（0 = 不限）。`maxCostUsd` 成本硬闸已接真实数据源（costProvider 经存储层按会话聚合成本记录，轮次内实时校验）。预算触发走三层防线（budget-softlanding-design）：步边界 80% 预警 → `budget_request` 伪工具挂起询问（approve 带 patch 原地续跑 / deny 软着陆 2 步收尾窗 → completed + 完整结论）；硬线兜底截断（`budget_exhausted`）退化为罕见路径。无人值守由 `budget.escalationTimeoutMs`（0 = 无超时）按 deny 软着陆兜底。
 
 ## 退出码与复命
 
@@ -95,10 +95,9 @@ src/
 
 - npm 公开发布（0.22 起随 cli 转正）：运行时依赖 `@sinclair/typebox` + `@vuagent/server`（进程内组装内核）；`main/exports` 指向 `src`（TS 源码直跑风格），发布时经 `publishConfig` 覆盖为 `dist`
 - skills 按名收紧未支持（诚实拒绝，仅 `["*"]`）
-- `maxCostUsd` 记录不熔断（定价集成待接）
-- redirect 不分段校验（`commandPrefix` 只覆盖显式管道段）
+- 命令重定向不分段校验（`commandPrefix` 只覆盖显式管道段）
 - BYO 无主库模式 provider 硬编码 OpenAI 兼容协议
-- escalation 无超时（设计特性）：悬挂提醒 / 裁决 ack 闭环在 server 侧 supervisor（见 event-queue 设计 §5）
+- 预算询问缺省无超时（与工具审批同口径，要求派发方在环）；无人值守设 `budget.escalationTimeoutMs`（0 = 无超时），超时按 deny 软着陆
 
 ## 测试
 

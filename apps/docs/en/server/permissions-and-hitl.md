@@ -17,7 +17,12 @@ The effective mode for each request is the **intersection of request-level confi
            request: auto   ∩   session: review    ──▶ effective: review
            request: review ∩   session: read-only ──▶ effective: read-only
 ```
-If a request declares no permission, the server defaults to `review`; if an unrecognized mode string is passed, the system forcibly downgrades to `review` — **the security semantics are absolutely Fail-Closed, never default-allow**.
+Resolution is dispatched by declaration pair:
+* **Both declared** (request-level and session-level both given explicitly) → the stricter side wins (the request can only tighten, never loosen the session trust baseline);
+* **Unilaterally declared** → the declaring side wins: when a request declares no permission, the session-level mode applies directly — the session mode is the trust baseline the user explicitly stored via the UI, so initiation paths that do not forward a permission (such as auto-turns) are no longer forced back to `review` (mode changes take effect immediately); conversely, if the session has no mode stored, the request's declaration applies;
+* **Neither declared** → only then does the server fall back to `review`; an unrecognized mode string is still forcibly downgraded to `review` — **the security semantics are absolutely Fail-Closed, never default-allow**.
+
+**Live re-resolution mid-turn**: when the user changes the session mode through the UI while a turn is running, the latest session mode takes full effect (tightening and loosening both apply) — the request-level mode is only a snapshot from send time, and an explicit user change is the latest intent; tool arbitration picks the change up immediately for subsequent tool calls, while the system prompt keeps declaring the turn-start mode (no rewrite of the current turn's context).
 
 ### 2. Deny-Wins approval override
 When configuring tool approval policies, the **Deny-Wins** rule applies:
