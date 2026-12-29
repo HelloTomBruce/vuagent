@@ -1,5 +1,12 @@
 # @vuagent/envoy
 
+## 0.24.0
+
+### Patch Changes
+
+- Updated dependencies [3105d5d]
+  - @vuagent/server@0.24.0
+
 ## 0.23.1
 
 ### Patch Changes
