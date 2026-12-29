@@ -13,10 +13,9 @@ import { useConsoleCopy, wbConsoleCopy } from "./console/locale";
 import { ArrowRight, ChevronDown, History, PanelRight, Route } from "@lucide/vue";
 import { formatTokens, VaCommandMenu, VaComposer, VaConfirmHost, VaContextWindow, VaEmptyHero, VaPopover, VaQueueDock, VaSegmentedControl, VaSkeleton, VaSkillsPanel, VaToaster, VaTooltip, VaTrajectory, vaConfirm, vaToaster } from "@vuagent/ui";
 import { askText } from "./console/composables/useTextPrompt";
-import { createDesktopNotificationMirror } from "./console/composables/useDesktopNotifications";
-import type { CommandItem, NotificationItem } from "@vuagent/ui";
+import { useConsoleNotifications } from "./console/composables/useConsoleNotifications";
+import type { CommandItem } from "@vuagent/ui";
 import type { ContextPart } from "@vuagent/ui";
-import type { Decision } from "@vuagent/ui";
 import ConsoleSidebar from "./console/components/ConsoleSidebar.vue";
 import ComposerMenu from "./console/components/ComposerMenu.vue";
 import ConsoleRightSidebar from "./console/components/ConsoleRightSidebar.vue";
@@ -34,7 +33,6 @@ import ConsoleContextTab from "./console/components/ConsoleContextTab.vue";
 import ConsoleEnvoysTab from "./console/components/ConsoleEnvoysTab.vue";
 import ReasoningEffortMenu from "./console/components/ReasoningEffortMenu.vue";
 import {
-  listSuspendedActions,
   compactSession,
   patchSession,
   fetchWorkspaceFiles,
@@ -180,42 +178,7 @@ sessionsApi = useSessions({
   onActiveDeleted: () => startNewChat(),
 });
 
-// 跨会话待审批收件箱（轮询 /api/action/suspended；决策后即时刷新）
-// 条目分流（L1 决策 / L2·L3 指引）收口在 useApprovals#mapSuspendedToDecisions（可单测）
-const pendingDecisions = ref<Decision[]>([]);
-let pendingPollTimer: ReturnType<typeof setInterval> | undefined;
-
-async function refreshPendingActions() {
-  try {
-    // 传入旧列表：轮询重建时沿用各条目的展开态（不被 10s 刷新折回）
-    pendingDecisions.value = mapSuspendedToDecisions(await listSuspendedActions(), pendingDecisions.value, t);
-  } catch (e) {
-    console.error("拉取待审批列表失败:", e);
-  }
-}
-
-async function onDecide(decision: Decision, answer: "primary" | "secondary") {
-  const ok = await submitApproval(decision.id, answer === "primary");
-  vaToaster.add({
-    // 按真实提交结果反馈：422/409/已处理等失败不得弹「已批准」误导
-    title: ok ? (answer === "primary" ? t("console.root.approvedExecution") : t("console.root.deniedAction")) : t("console.root.decisionFailed"),
-    description: ok ? decision.title : t("console.root.decisionFailedDesc"),
-    kind: ok && answer === "primary" ? "success" : "warning",
-  });
-  await refreshPendingActions();
-}
-
-/** 会话内审批卡决策（入口 B）：同样补一次收件箱即时刷新，消除 ≤10s 轮询窗口期的陈旧条目 */
-async function onTurnApprove(actionId: string) {
-  await submitApproval(actionId, true);
-  await refreshPendingActions();
-}
-async function onTurnDeny(actionId: string, reason?: string) {
-  await submitApproval(actionId, false, reason);
-  await refreshPendingActions();
-}
-
-const { submitApproval, mapSuspendedToDecisions } = useApprovals({
+const { submitApproval } = useApprovals({
   chatTurns: chat.chatTurns,
   sessionTurnsCache: chat.sessionTurnsCache,
 });
@@ -312,6 +275,36 @@ const {
   togglePinSession,
   askDeleteSession,
 } = sessionsApi;
+
+// 通知与审批收件箱装配收口 useConsoleNotifications（应用内栈 + 桌面镜像 + 跨会话轮询）；
+// 行为细节见 composables/useConsoleNotifications.ts（自本文件平移，逻辑零变化）
+const {
+  notifications,
+  notifOpen,
+  onNotificationOpen,
+  onNotifRead,
+  onNotifAllRead,
+  pendingDecisions,
+  onDecide,
+  onTurnApprove,
+  onTurnDeny,
+  startApprovalPolling,
+  stopApprovalPolling,
+} = useConsoleNotifications({
+  sessions,
+  workspaces,
+  sessionRunningMap: chat.sessionRunningMap,
+  getActiveSessionId: () => activeSessionId.value,
+  submitApproval,
+  onActivate: (item) => {
+    if (item.id.startsWith("approval-")) {
+      isRightSidebarCollapsed.value = false;
+    } else if (item.id.startsWith("done-")) {
+      const sess = sessions.value.find((x) => x.id === item.id.slice(5));
+      if (sess) selectSession(sess);
+    }
+  },
+});
 
 // 成本用量数据域（TASK-075）：左栏 footer 用量弹层与消息区迷你占比条共享单实例
 // TASK-056：会话级成本展示；sessionsApi 已声明（见上），惰性求值
@@ -445,95 +438,12 @@ function onCommandSelect(item: CommandItem) {
 }
 
 /** 通知堆叠：需关注事件（审批到达 / 后台任务结束）为主，toast 留给即时反馈 */
-const notifications = ref<NotificationItem[]>([]);
-const notifOpen = ref(false);
 /** 左栏 footer 用量弹层开关（全局窗口口径，自右栏 tab 迁入） */
 const usageOpen = ref(false);
 // 打开弹层即刷新：长时间 idle 后点开看到的是最新窗口汇总，而非上次挂载时的旧数
 watch(usageOpen, (open) => {
   if (open) void usage.refresh();
 });
-
-function pushNotification(item: NotificationItem) {
-  notifications.value.unshift(item);
-  if (notifications.value.length > 20) notifications.value.length = 20;
-  // 桌面镜像（P0）：设置开启 + 权限授予 + 页面不可见时才发系统通知；点击回跳复用 onNotificationOpen
-  desktopMirror.mirror(item);
-}
-
-/** 桌面通知镜像器（见 composables/useDesktopNotifications.ts；onNotificationOpen 函数声明提升，先引用后定义合法） */
-const desktopMirror = createDesktopNotificationMirror({ onActivate: onNotificationOpen });
-
-/** 新审批到达：左下角自动弹出通知面板（可点击跳转右栏审批） */
-const seenApprovalIds = new Set<string>();
-watch(
-  pendingDecisions,
-  (list) => {
-    for (const d of list) {
-      const aid = String(d.id);
-      if (!aid || seenApprovalIds.has(aid)) continue;
-      seenApprovalIds.add(aid);
-      pushNotification({
-        id: `approval-${aid}`,
-        title: t("console.root.notifApprovalTitle"),
-        body: d.detail || d.title || t("console.root.notifApprovalBody"),
-        kind: "warning",
-        createdAt: Date.now(),
-        unread: true,
-      });
-      notifOpen.value = true;
-    }
-  },
-  { deep: true }
-);
-
-/** 会话运行结束：成功态通知。两条路分维度——
- *  - 后台会话：进应用内通知栈（铃铛可见 + 点击跳转），桌面镜像随 pushNotification 附带；
- *  - 当前会话：用户切走窗口时它完成是最典型的桌面通知场景，但进应用内栈只会在
- *    回来时制造未读噪音——绕过栈直接走桌面镜像（mirror 自带「页面不可见」门，
- *    用户其实没离开时不会发）。 */
-const prevRunningMap = new Map<string, boolean>();
-watch(
-  () => [...chat.sessionRunningMap.entries()],
-  (entries) => {
-    for (const [sid, running] of entries) {
-      const prev = prevRunningMap.get(sid);
-      prevRunningMap.set(sid, running);
-      if (prev !== true || running !== false) continue;
-      const sess = sessions.value.find((x) => x.id === sid);
-      const item: NotificationItem = {
-        id: `done-${sid}`,
-        title: t("console.root.notifDoneTitle"),
-        body: t("console.root.notifDoneBody", { title: sess?.title ?? sid }),
-        kind: "success",
-        createdAt: Date.now(),
-        unread: true,
-      };
-      if (sid !== activeSessionId.value) {
-        pushNotification(item);
-      } else {
-        desktopMirror.mirror(item);
-      }
-    }
-  }
-);
-
-function onNotificationOpen(item: NotificationItem) {
-  item.unread = false;
-  if (item.id.startsWith("approval-")) {
-    isRightSidebarCollapsed.value = false;
-  } else if (item.id.startsWith("done-")) {
-    const sess = sessions.value.find((x) => x.id === item.id.slice(5));
-    if (sess) selectSession(sess);
-  }
-}
-function onNotifRead(id: string) {
-  const n = notifications.value.find((x) => x.id === id);
-  if (n) n.unread = false;
-}
-function onNotifAllRead() {
-  for (const n of notifications.value) n.unread = false;
-}
 
 const {
   chatTurns,
@@ -741,9 +651,7 @@ onMounted(async () => {
   window.addEventListener("keydown", onGlobalKeydown);
   window.addEventListener("keydown", onMentionKeydown, true);
   window.addEventListener("keydown", onSkillKeydown, true);
-  await refreshPendingActions();
-  // 跨会话挂起审批轮询（suspended 事件只在对应会话的流里，收件箱需主动拉取）
-  pendingPollTimer = setInterval(() => void refreshPendingActions(), 10_000);
+  startApprovalPolling();
 
   // 配置中心（TASK-028 面板数据；TASK-026 新建会话缺省权限模式，失败保持 review 兜底）
   await fetchConfig();
@@ -774,7 +682,7 @@ onUnmounted(() => {
   window.removeEventListener("keydown", onGlobalKeydown);
   window.removeEventListener("keydown", onMentionKeydown, true);
   window.removeEventListener("keydown", onSkillKeydown, true);
-  if (pendingPollTimer !== undefined) clearInterval(pendingPollTimer);
+  stopApprovalPolling();
 });
 
 /* ==========================================================================
