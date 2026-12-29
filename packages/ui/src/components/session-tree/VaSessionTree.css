@@ -92,7 +92,7 @@
 .va-stree__dot--run { background: var(--va-warning, #b45309); animation: va-stree-pulse calc(var(--va-dur-loop, 1.8s) * 2 / 3) infinite; /* 1.2s = 底速 × 2/3 */ }
 .va-stree__dot--warn { background: var(--va-danger, #d5453c); }
 @keyframes va-stree-pulse { 50% { opacity: 0.3; } }
-@media (prefers-reduced-motion: reduce) { .va-stree__dot--run { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .va-stree__dot--run, .va-stree__envoy-dot { animation: none; } }
 
 .va-stree__pin { flex: none; color: var(--va-accent, #c2410c); }
 
@@ -108,16 +108,30 @@
 }
 
 /* 断裂4/TASK-167：特使存活徽标（与 running 琥珀脉冲点分维度——
-   特使在跑 ≠ 主 agent 在跑，侧栏脉冲点只反映主轮次真值） */
+   特使在跑 ≠ 主 agent 在跑，侧栏脉冲点只反映主轮次真值）。
+   视觉：主题中性色（不引入冷色）——中性底药丸 + 绿色呼吸点表达「存活」
+   （绿点脉冲 = 在线通用语汇；与琥珀=运行中、红描边=待审批拉开层级：
+   环境状态软、需处理硬） */
 .va-stree__envoy-tag {
   flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-size: var(--va-fs-2xs, 10px);
-  font-weight: var(--va-fw-bold, 700);
-  color: var(--va-envoy, #7c3aed);
-  border: 1px solid var(--va-envoy, #7c3aed);
+  font-weight: var(--va-fw-semibold, 600);
+  color: var(--va-ink-2, #43413c);
+  background: var(--va-bg-subtle, #efede7);
   border-radius: var(--va-radius-pill, 999px);
-  padding: 0 5px;
+  padding: 0 6px;
   line-height: 15px;
+}
+.va-stree__envoy-dot {
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--va-success, #1a7f4b);
+  animation: va-stree-pulse calc(var(--va-dur-loop, 1.8s) * 2 / 3) infinite;
 }
 
 .va-stree__search-empty { padding: var(--va-s4h, 10px) 8px; text-align: center; }

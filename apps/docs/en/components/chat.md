@@ -734,7 +734,7 @@ A session management dropdown: active/archived groups, with create, inline renam
 
 ## 11. VaSessionTree — Session tree
 
-The session sidebar: workspaces as flat group headers with sessions listed in one column; row status dots (running pulse / pending-approval red dot) and pin icons are obvious at a glance, with search, creation, and an archive section.
+The session sidebar: workspaces as flat group headers with sessions listed in one column; row status dots (running pulse / pending-approval red dot) and pin icons are obvious at a glance, with search, creation, and an archive section. With `collapsible`, workspace groups can fold — groups with sessions start expanded, empty groups (no sessions) start collapsed, and an empty group auto-expands when it gains its first session.
 
 ### Interactive preview
 

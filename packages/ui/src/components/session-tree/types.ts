@@ -43,7 +43,10 @@ export interface SessionTreeProps {
   newSession?: boolean;
   /** 显示会话搜索框（组件内按标题过滤） */
   searchable?: boolean;
-  /** 工作区分组可折叠（chevron 切换，默认全部展开；默认 false 平铺） */
+  /**
+   * 工作区分组可折叠（chevron 切换；默认 false 平铺）。
+   * 默认态：有会话的组展开、空组（无会话）收起；空组获得首个会话时自动展开一次。
+   */
   collapsible?: boolean;
   /** 行操作按钮 hover/focus 时才显示（确认态除外）；默认 false 常驻 */
   hoverOps?: boolean;

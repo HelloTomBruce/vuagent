@@ -18,15 +18,41 @@ const props = withDefaults(defineProps<SessionTreeProps>(), {
 
 const emit = defineEmits<SessionTreeEvents>();
 
-/* 工作区分组折叠（collapsible 模式）：新工作区默认展开 */
+/* 工作区分组折叠（collapsible 模式）——默认态与自动展开：
+   - 首次出现的组按「当时是否有会话」定默认态：有会话展开，空组收起；
+   - 空组获得首个会话（组头「＋」新建等）时自动展开一次，避免建完看不到；
+   - 初始化过的组不再被 props 更新强制展开——手动折叠在列表刷新后保持 */
 const expandedWs = reactive(new Set<string>());
+const wsSessionCount = (wsId: string) => props.sessions.filter((s) => (s.workspaceId ?? "") === wsId).length;
 watch(
-  () => props.workspaces.map((w) => w.id).join(","),
-  (ids) => {
+  // 快照「id:会话数」：比单独 watch id 多捕捉空组 0→N 的首会话到达（ids 无逗号/冒号，与既有 join 约定一致）
+  () => props.workspaces.map((w) => `${w.id}:${wsSessionCount(w.id)}`).join(","),
+  (snap, prev) => {
     if (!props.collapsible) return;
-    for (const id of ids.split(",")) if (id) expandedWs.add(id);
+    const prevCounts = new Map<string, number>();
+    if (prev) {
+      for (const item of prev.split(",")) {
+        const [id, count] = item.split(":");
+        if (id) prevCounts.set(id, Number(count));
+      }
+    }
+    for (const item of snap.split(",")) {
+      const [id, countStr] = item.split(":");
+      if (!id) continue;
+      const count = Number(countStr);
+      const before = prevCounts.get(id);
+      if (before === undefined ? count > 0 : before === 0 && count > 0) expandedWs.add(id);
+    }
   },
   { immediate: true }
+);
+/* collapsible 运行时 false→true：快照 watch 不感知 prop 翻转，缺此补初始化会整树保持收起 */
+watch(
+  () => props.collapsible,
+  (on) => {
+    if (!on) return;
+    for (const w of props.workspaces) if (wsSessionCount(w.id) > 0) expandedWs.add(w.id);
+  }
 );
 function toggleWs(id: string) {
   if (expandedWs.has(id)) expandedWs.delete(id);
@@ -260,7 +286,7 @@ function onCreate(wId: string) {
               <Pin v-else-if="s.pinned" class="va-stree__pin" :size="11" aria-hidden="true" />
               <span class="va-stree__session-title">{{ titleOf(s) }}</span>
               <span v-if="s.waitingApproval" class="va-stree__warn-tag">{{ t("sessionTree.pendingApproval") }}</span>
-              <span v-if="s.envoyAlive" class="va-stree__envoy-tag">{{ t("sessionTree.envoyAlive") }}</span>
+              <span v-if="s.envoyAlive" class="va-stree__envoy-tag"><span class="va-stree__envoy-dot" aria-hidden="true" />{{ t("sessionTree.envoyAlive") }}</span>
               <span class="va-stree__time">{{ fmtTime(s.updatedAt) }}</span>
             </button>
             <button class="va-stree__op" type="button" :aria-label="s.pinned ? t('sessionTree.unpin') : t('sessionTree.pin')" :disabled="props.disabled" @click.stop="emit('togglePin', s.id)">

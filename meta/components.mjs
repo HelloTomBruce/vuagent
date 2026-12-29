@@ -267,6 +267,7 @@ export const components = [
       { name: "sessions", type: "TreeSession[]", default: "-", desc: "非归档会话（按 workspaceId 归组）", descEn: "Non-archived sessions (grouped by workspaceId)" },
       { name: "archived", type: "TreeSession[]", default: "-", desc: "归档会话（底部折叠分区）", descEn: "Archived sessions (collapsed section at the bottom)" },
       { name: "newSession / searchable", type: "boolean", default: "false", desc: "常驻新建会话钮（目标=当前工作区）/ 会话搜索框", descEn: "Persistent new-session button (targets the current workspace) / session search box" },
+      { name: "collapsible", type: "boolean", default: "false", desc: "工作区分组可折叠；默认态：有会话的组展开、空组（无会话）收起，空组获得首个会话时自动展开一次", descEn: "Collapsible workspace groups; defaults: groups with sessions start expanded, empty groups (no sessions) start collapsed and auto-expand once when they gain their first session" },
       { name: "confirmMode", type: `"inline" | "none"`, default: `"inline"`, desc: "删除确认：行内二次确认 / 直接发 remove·removeWorkspace 事件由宿主路由到 vaConfirm 等模态确认", descEn: "Delete confirmation: inline double-confirm / emit remove·removeWorkspace directly for the host to route to a modal like vaConfirm" },
       { name: "#footer", type: "-", default: "-", desc: "树底部操作区插槽（margin-top:auto 沉底，如设置入口）", descEn: "Bottom action-area slot (pinned via margin-top:auto, e.g. settings entry)" },
       { name: "running / waitingApproval / pinned", type: "TreeSession 字段", default: "-", desc: "行内状态点（脉冲/红点+徽标）与置顶图钉", descEn: "Inline status dots (pulse / red dot + badge) and pin-to-top" },

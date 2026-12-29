@@ -194,3 +194,129 @@ describe("VaSessionTree 搜索过滤（无匹配的工作区组不展示）", ()
     expect(w.text()).not.toContain("无匹配的工作区");
   });
 });
+
+describe("VaSessionTree 工作区分组默认折叠态（collapsible）", () => {
+  const TWO_WS: TreeWorkspace[] = [
+    { id: "ws-full", name: "有会话工作区" },
+    { id: "ws-empty", name: "空工作区" },
+  ];
+  const FULL_SESS: TreeSession[] = [
+    { id: "s1", title: "会话甲", createdAt: 1, updatedAt: 2, archived: false, workspaceId: "ws-full" },
+  ];
+
+  const groupOf = (w: VueWrapper, name: string) =>
+    w.findAll(".va-stree__group").find((g) => g.find(".va-stree__ws-name").text() === name)!;
+  const toggleBtn = (w: VueWrapper, label: string) =>
+    w.findAll("button").find((b) => b.attributes("aria-label") === label)!;
+
+  it("有会话的组默认展开，空组（无会话）默认收起", () => {
+    const w = mount(VaSessionTree, {
+      props: {
+        workspaces: TWO_WS,
+        sessions: FULL_SESS,
+        archived: [],
+        currentWorkspaceId: "",
+        currentSessionId: "",
+        collapsible: true,
+      },
+    });
+    mounted.push(w);
+    expect(groupOf(w, "有会话工作区").find(".va-stree__list").exists()).toBe(true);
+    expect(groupOf(w, "空工作区").find(".va-stree__list").exists()).toBe(false);
+    // 空组仍渲染组头（承载「＋」建会话 / 删除入口）与会话数徽标
+    expect(groupOf(w, "空工作区").find(".va-stree__count").text()).toBe("0");
+  });
+
+  it("空组获得首个会话（0→N）时自动展开一次", async () => {
+    const w = mount(VaSessionTree, {
+      props: {
+        workspaces: [{ id: "ws-empty", name: "空工作区" }],
+        sessions: [],
+        archived: [],
+        currentWorkspaceId: "ws-empty",
+        currentSessionId: "",
+        collapsible: true,
+      },
+    });
+    mounted.push(w);
+    expect(groupOf(w, "空工作区").find(".va-stree__list").exists()).toBe(false);
+
+    await w.setProps({
+      sessions: [{ id: "s-new", title: "新会话", createdAt: 1, updatedAt: 2, archived: false, workspaceId: "ws-empty" }],
+    });
+    await settle();
+    expect(groupOf(w, "空工作区").find(".va-stree__list").exists()).toBe(true);
+  });
+
+  it("手动折叠在 props 更新后保持；后到的工作区按当时会话数定默认态", async () => {
+    const w = mount(VaSessionTree, {
+      props: {
+        workspaces: TWO_WS,
+        sessions: FULL_SESS,
+        archived: [],
+        currentWorkspaceId: "",
+        currentSessionId: "",
+        collapsible: true,
+      },
+    });
+    mounted.push(w);
+
+    // 手动收起「有会话工作区」
+    await toggleBtn(w, "收起 有会话工作区 的会话").trigger("click");
+    await settle();
+    expect(groupOf(w, "有会话工作区").find(".va-stree__list").exists()).toBe(false);
+
+    // 新增一个带会话的工作区：新组默认展开，已手动收起的组不被强制展开
+    await w.setProps({
+      workspaces: [...TWO_WS, { id: "ws-late", name: "后到工作区" }],
+      sessions: [
+        ...FULL_SESS,
+        { id: "s2", title: "会话乙", createdAt: 3, updatedAt: 4, archived: false, workspaceId: "ws-late" },
+      ],
+    });
+    await settle();
+    expect(groupOf(w, "后到工作区").find(".va-stree__list").exists()).toBe(true);
+    expect(groupOf(w, "有会话工作区").find(".va-stree__list").exists()).toBe(false);
+
+    // 手动折叠仍可再展开
+    await toggleBtn(w, "展开 有会话工作区 的会话").trigger("click");
+    await settle();
+    expect(groupOf(w, "有会话工作区").find(".va-stree__list").exists()).toBe(true);
+  });
+
+  it("非 collapsible（平铺）不受影响：空组仍直接渲染列表区", () => {
+    const w = mount(VaSessionTree, {
+      props: {
+        workspaces: [{ id: "ws-empty", name: "空工作区" }],
+        sessions: [],
+        archived: [],
+        currentWorkspaceId: "",
+        currentSessionId: "",
+      },
+    });
+    mounted.push(w);
+    expect(groupOf(w, "空工作区").find(".va-stree__list").exists()).toBe(true);
+    expect(groupOf(w, "空工作区").text()).toContain("暂无会话");
+  });
+
+  it("collapsible 运行时 false→true：按默认态语义补初始化（有会话展开、空组收起）", async () => {
+    const w = mount(VaSessionTree, {
+      props: {
+        workspaces: TWO_WS,
+        sessions: FULL_SESS,
+        archived: [],
+        currentWorkspaceId: "",
+        currentSessionId: "",
+        collapsible: false,
+      },
+    });
+    mounted.push(w);
+    // 平铺态无折叠 chevron
+    expect(toggleBtn(w, "收起 有会话工作区 的会话")).toBeUndefined();
+
+    await w.setProps({ collapsible: true });
+    await settle();
+    expect(groupOf(w, "有会话工作区").find(".va-stree__list").exists()).toBe(true);
+    expect(groupOf(w, "空工作区").find(".va-stree__list").exists()).toBe(false);
+  });
+});
