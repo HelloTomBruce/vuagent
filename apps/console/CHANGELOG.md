@@ -1,5 +1,53 @@
 # @vuagent/console
 
+## 0.24.0
+
+### Minor Changes
+
+- bcb7cd0: 审批收件箱条目标明归属「工作区-会话」（跨会话面板消歧义）：
+  
+  - **@vuagent/ui**：`Decision` 增可选 `source` 字段——VaDecisionInbox 将来源渲染为**独占一行、与标题/详情左对齐**的中性软 chip（折叠态内联在单行标题后），`fit-content` 贴内容 + 超宽省略；缺省不渲染，纯增可选字段，既有宿主零影响。
+  - **@vuagent/console**：审批收件箱（跨会话轮询 `/api/action/suspended`）为每条挂起标注来源——server 数据本就携带 `sessionId`（`SuspendedActionInfo`），此前 UI 丢弃未用，用户误以为所有条目都属于当前会话。`mapSuspendedToDecisions` 增 `sessionTitleOf` 解析器参数，Console 组装「工作区名-会话名」（会话无归属工作区时退会话名，会话已删回退 id 前 8 位），L1 决策与 L2/L3 指引条目统一携带。
+- 7f3d211: console 接入桌面通知（Web Notifications API，P0 基础面）：
+  
+  - **设置中心「交互」新增「桌面通知」开关**：开启即在用户手势上下文申请浏览器通知权限；denied / unsupported 时 toast 引导且不翻转开关（权限被浏览器拒绝后程序无法恢复，需引导去站点设置）。默认关闭。
+  - **事件镜像走 pushNotification 单一咽喉**：审批到达与后台会话完成两类事件，在标签页隐藏/失焦（`document.hidden || !hasFocus()`）时镜像为系统通知——页面可见时应用内通知栈已覆盖，双发即噪音。
+  - **去重与交互**：`tag` 复用应用内通知 id（`approval-xx` / `done-xx`），重复事件替换不堆叠；点击通知 = 关闭 + 聚焦窗口 + 复用应用内通知跳转语义（审批开右栏 / 完成跳会话）；8s 自动关闭。
+  - **实现**：`useDesktopNotifications` 纯函数 + 注入式（Notification 构造器 / 可见性 / 权限均可注入），桌面自托管场景裸 API 不引入 Service Worker；`InteractionSettings` 增 `desktopNotifications` 字段（stream-domain 类型 + console 默认 false + workbench-ui 默认字面量同步）。
+  
+  新增 9 例单测（四重门跳过 / 构造参数 / 点击行为 / 自动关闭 / 权限申请含旧版回调签名与不支持环境）。
+- 17e5f78: Console 多主题上线（模式 × 主题两维正交，设置弹窗「外观」页切换）：
+  
+  - **主题（skin）= 完整视觉性格**：新增 4 主题——Calm 暖纸墨橙（默认 = tokens.css 现值）、Porcelain 冷白瓷蓝（玻璃拟态 + 瓷蓝 accent）、Ink 报纸黑白（直角微圆 2/2/3、边框代阴影、accent 墨色亮暗反转——单色系压力测试）、Sakura 奶油粉（大圆角 12/16/22、宽幅软影、低饱和玫瑰）。每主题覆盖 L1 性格令牌（色板/圆角档/阴影与边框/光影氛围/stage/glass），与亮/暗模式自由组合；刻意不覆盖间距/字号/动效/状态色（密度、排版与语义可辨识性是另外的轴）。
+  - **`@vuagent/ui/skins.css`**：皮肤令牌覆盖层（选择器方案见文件头注释——亮覆盖 (0,3,0) 仅亮模式命中、暗覆盖 (0,2,0) 压过 tokens 暗块，且**不锚 html**，任意子树可挂 `data-skin` + `data-theme` 做活体预览）。Calm 不写 `data-skin` 属性（tokens.css 即 Calm，默认 DOM 与历史一致）。exports 新增 `./skins.css`；registry `tokens` 条目补 `va-skins.css`。
+  - **`SKINS` 元数据导出**（id + 亮暗 accent/bg 色板）：宿主渲染主题选择器用；`packages/ui/tests/skins-metadata.test.ts` 守卫其与 skins.css 逐字同步，并校验每皮肤块的性格令牌完整性。
+  - **`useTheme` 扩展主题维**：`skin` + `setSkin`（storage `vuagent:skin`、白名单校验、坏值回退 calm），apply 写/删 `data-skin` 属性；`theme-color` meta 跟随 skin × mode 的 accent。两宿主壳 index.html FOUC 内联脚本同步扩展（守卫测试锁逐字一致；calm 不写属性）。
+  - **设置弹窗「外观」tab**（models 之后第 2 位）：模式三态分段（VaSegmentedControl 复用）+ SKINS 表驱动主题卡网格；卡片活体预览 = 容器挂 `data-skin`/`data-theme` 令牌级联真实换肤，零贴图。外观页样式全部走 `--va-*` 令牌（圆角/accent 门禁同样管辖）。SettingsModal 外壳零改动（TASK-017 插槽分发设计验证通过）。
+  - **i18n 双语**：`console.settings.appearance.*`（模式/主题标题、四主题名称与性格一句话、色板亮暗标签）。
+  - **评审顺手修（同一健康度主题）**：①外观域样式拆分独立 `styles/appearance.css`（console.css 3300+ 行按域拆分第一步，经 Console.vue 入口聚合进产物，`check:console-css` 按聚合产物校验不受影响）；②设置弹窗左导航补滚动链（`min-height:0 + overflow-y:auto`，10 个 tab 超弹窗高度时不再被截断）；③主题卡选中徽标移入卡内右上角；④裸按钮 focus-visible 令牌化补齐 6 类（侧栏 icon-btn / 设置 switch / 设置 nav-item / ws-guide-btn / seat-btn / btn-add-profile，此前键盘聚焦落浏览器默认蓝环）；⑤删除全仓无引用死样式 `.va-console__rollback-btn` / `.va-console__thought-toggle-btn`；⑥`InteractionPanel` 语言分段 options 改 computed（setup 期快照在 locale 切换后过期，与 AppearancePanel 同款修复）。
+  
+  主题候选色值与对比度（accent-contrast ≥ 4.5:1）来自 2026-12 设计稿定稿（claude-design 画布《Vuagent Console 四主题》）。
+- 3105d5d: 工作区跨会话记忆（生成态，opt-in）：
+  
+  - 系统工具新增 `memory_save` / `memory_recall` / `memory_forget`（注册表 13→16，`VuagentMemoryToolNames` 名单上收 protocol）；启停唯一来源是 config `memory` 命名空间（`use` 注入 / `generate` 写入，读写分离、默认 use=false），tool_configs 对三件不生效
+  - 记忆仓储：K-V collection（原子化条目 / 归一化标题查重 / supersede 演进链 / lastUsedAt 保鲜与 30 天 TTL / 最近使用优先稳定排序），server 新增 `/api/memory` 管理面（读侧打码 + 写入口凭据拒绝式脱敏）
+  - agent-loop：会话启动注入记忆摘要（会话期快照守 KV-cache 前缀稳定，细节经 memory_recall 按需检索，不走向量）
+  - Console：设置弹窗新增「记忆」tab（注入开关 / 限额 / 保鲜期配置 + VaMemoryPanel 清单管理，遗忘 6s 撤销托盘）；工具页新增「记忆工具」分组（组级开关与设置页同源投影，per-tool 独立开关收编）
+  
+  设计文档 docs/design/workspace-memory-design.md（含拍板记录与实施偏差）；后台 consolidate（空闲批量抽取）为 P1 另立。
+
+### Patch Changes
+
+- 8abc0ff: 多主题前置收敛（4 主题换肤准备，圆角档位 + accent 换肤不变式）：
+  
+  - **补圆角刻度缺口**：新增 `--va-radius-2xs`(2px) / `--va-radius-xs`(4px)——此前 2-5px 无档可依，组件只能裸写字面值。全仓 **83 处**字面圆角就近吸附至令牌（数据点/细杆/装饰 → 2xs，交互控件 → xs，6px→xs，12px→m；`0` 直角与 `50%` 圆形是几何意图不令牌化），亮暗渲染不变（吸附差 ≤2px）。
+  - **新增 accent 派生令牌**：`--va-accent-border`（accent 面 hairline，此前 VaEmptyHero 引用了未定义令牌恒走 fallback）、`--va-shadow-accent` / `--va-shadow-accent-hover`（accent 染色投影，原 VaEmptyHero 两条 Calm 橙字面阴影收敛为令牌，暗色随 accent 派生）。VaEmptyHero 徽标阴影随之令牌化。
+  - **console.css 审批徽章令牌化**：`.va-settings__approval-badge` 原浅橙三件套字面（#fff7ed/#c2410c/#ffedd5）暗色下不翻转，改为 accent-soft / accent / accent-border 三令牌（亮色近似原值，暗色翻转为深底浅字）。
+  - **tokens:check 新增两条门禁**：① 圆角字面量——border-radius 系长度必须经 `--va-radius-*`（var/calc 派生）给出，豁免 0/百分数/var fallback；② accent 家族字面色——accent 系令牌色值禁止在 var() fallback 之外出现，令牌定义文件与深色锁定面（终端 ANSI 色板）豁免。两规则均 fail-closed，行号经 lineAtRaw 精确回映射。
+  - **审计纠错**：VaTerminalLog 的 `#e8925e` 非泄漏——该组件是深色锁定面（终端惯例深底，ANSI 色板按深底校准），已以注释 + 门禁豁免显式化。
+  
+  新增 7 例单测（圆角字面量命中/豁免/注释不误报、accent 字面色命中/fallback 豁免/大小写归一）。
+
 ## 0.23.1
 
 No changes in this release.
