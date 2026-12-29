@@ -13,6 +13,7 @@ import { useConsoleCopy, wbConsoleCopy } from "./console/locale";
 import { ArrowRight, ChevronDown, History, PanelRight, Route } from "@lucide/vue";
 import { formatTokens, VaCommandMenu, VaComposer, VaConfirmHost, VaContextWindow, VaEmptyHero, VaPopover, VaQueueDock, VaSegmentedControl, VaSkeleton, VaSkillsPanel, VaToaster, VaTooltip, VaTrajectory, vaConfirm, vaToaster } from "@vuagent/ui";
 import { askText } from "./console/composables/useTextPrompt";
+import { createDesktopNotificationMirror } from "./console/composables/useDesktopNotifications";
 import type { CommandItem, NotificationItem } from "@vuagent/ui";
 import type { ContextPart } from "@vuagent/ui";
 import type { Decision } from "@vuagent/ui";
@@ -456,7 +457,12 @@ watch(usageOpen, (open) => {
 function pushNotification(item: NotificationItem) {
   notifications.value.unshift(item);
   if (notifications.value.length > 20) notifications.value.length = 20;
+  // 桌面镜像（P0）：设置开启 + 权限授予 + 页面不可见时才发系统通知；点击回跳复用 onNotificationOpen
+  desktopMirror.mirror(item);
 }
+
+/** 桌面通知镜像器（见 composables/useDesktopNotifications.ts；onNotificationOpen 函数声明提升，先引用后定义合法） */
+const desktopMirror = createDesktopNotificationMirror({ onActivate: onNotificationOpen });
 
 /** 新审批到达：左下角自动弹出通知面板（可点击跳转右栏审批） */
 const seenApprovalIds = new Set<string>();
@@ -481,7 +487,11 @@ watch(
   { deep: true }
 );
 
-/** 后台会话运行结束（含用户未注视的会话）：成功态通知，点击跳转会话 */
+/** 会话运行结束：成功态通知。两条路分维度——
+ *  - 后台会话：进应用内通知栈（铃铛可见 + 点击跳转），桌面镜像随 pushNotification 附带；
+ *  - 当前会话：用户切走窗口时它完成是最典型的桌面通知场景，但进应用内栈只会在
+ *    回来时制造未读噪音——绕过栈直接走桌面镜像（mirror 自带「页面不可见」门，
+ *    用户其实没离开时不会发）。 */
 const prevRunningMap = new Map<string, boolean>();
 watch(
   () => [...chat.sessionRunningMap.entries()],
@@ -489,16 +499,20 @@ watch(
     for (const [sid, running] of entries) {
       const prev = prevRunningMap.get(sid);
       prevRunningMap.set(sid, running);
-      if (prev === true && running === false && sid !== activeSessionId.value) {
-        const sess = sessions.value.find((x) => x.id === sid);
-        pushNotification({
-          id: `done-${sid}`,
-          title: t("console.root.notifDoneTitle"),
-          body: t("console.root.notifDoneBody", { title: sess?.title ?? sid }),
-          kind: "success",
-          createdAt: Date.now(),
-          unread: true,
-        });
+      if (prev !== true || running !== false) continue;
+      const sess = sessions.value.find((x) => x.id === sid);
+      const item: NotificationItem = {
+        id: `done-${sid}`,
+        title: t("console.root.notifDoneTitle"),
+        body: t("console.root.notifDoneBody", { title: sess?.title ?? sid }),
+        kind: "success",
+        createdAt: Date.now(),
+        unread: true,
+      };
+      if (sid !== activeSessionId.value) {
+        pushNotification(item);
+      } else {
+        desktopMirror.mirror(item);
       }
     }
   }

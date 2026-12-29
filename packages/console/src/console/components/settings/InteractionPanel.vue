@@ -6,9 +6,10 @@
  *   变更经 watch 自动持久化 localStorage，刷新页面后保持
  */
 import { useInteractionSettings } from "../../composables/useInteractionSettings";
+import { requestDesktopNotificationPermission } from "../../composables/useDesktopNotifications";
 import { useConsoleCopy } from "../../locale";
 import { useLocaleStore, type LocalePreference } from "../../composables/useLocale";
-import { VaSegmentedControl } from "@vuagent/ui";
+import { VaSegmentedControl, vaToaster } from "@vuagent/ui";
 import type { InteractionSettings } from "../../composables/useInteractionSettings";
 
 import { INTERACTION_SETTING_ITEMS } from "./types";
@@ -23,7 +24,25 @@ const localeOptions = [
   { value: "en-US" as LocalePreference, label: "English" },
 ];
 
-function onToggle(key: keyof InteractionSettings) {
+/**
+ * 桌面通知开关特殊路径：开启 = 用户手势上下文里向浏览器申请权限，
+ * granted 才落开关；denied / unsupported 时 toast 引导且不翻转（开关骗人比不可用更糟）。
+ * 其余 key 走通用翻转。
+ */
+async function onToggle(key: keyof InteractionSettings) {
+  if (key === "desktopNotifications" && !settings.value.desktopNotifications) {
+    const outcome = await requestDesktopNotificationPermission();
+    if (outcome === "granted") {
+      updateSetting(key, true);
+      return;
+    }
+    vaToaster.add({
+      title: t(outcome === "denied" ? "console.desktopNotifications.denied.title" : "console.desktopNotifications.unsupported.title"),
+      description: t(outcome === "denied" ? "console.desktopNotifications.denied.description" : "console.desktopNotifications.unsupported.description"),
+      kind: "warning",
+    });
+    return;
+  }
   updateSetting(key, !settings.value[key]);
 }
 </script>

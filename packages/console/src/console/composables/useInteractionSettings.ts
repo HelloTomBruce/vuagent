@@ -41,6 +41,7 @@ export function defaultInteractionSettings(): InteractionSettings {
     showUsage: true,
     showGit: true,
     showTerminal: true,
+    desktopNotifications: false,
   };
 }
 

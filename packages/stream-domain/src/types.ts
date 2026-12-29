@@ -151,4 +151,6 @@ export interface InteractionSettings {
   showUsage: boolean;
   showGit: boolean;
   showTerminal: boolean;
+  /** 桌面通知镜像（Web Notifications API）：仅标签页后台时把审批/后台完成事件镜像为系统通知；默认关闭 */
+  desktopNotifications: boolean;
 }

@@ -20,6 +20,7 @@ const defaultInteractionSettings = () =>
     showUsage: true,
     showGit: true,
     showTerminal: true,
+    desktopNotifications: false,
   }) as const;
 
 describe("shouldCollapseProcessOnFinish（统一摘要条折叠）", () => {

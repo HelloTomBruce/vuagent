@@ -89,6 +89,11 @@ export const INTERACTION_SETTING_ITEMS: InteractionSettingItem[] = [
     title: "console.settings.interaction.showTerminal.title",
     description: "console.settings.interaction.showTerminal.description",
   },
+  {
+    key: "desktopNotifications",
+    title: "console.settings.interaction.desktopNotifications.title",
+    description: "console.settings.interaction.desktopNotifications.description",
+  },
 ];
 
 /* ==========================================================================

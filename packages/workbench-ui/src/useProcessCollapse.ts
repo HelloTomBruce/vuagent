@@ -31,6 +31,7 @@ export const DEFAULT_WB_INTERACTION_SETTINGS: InteractionSettings = {
   showUsage: true,
   showGit: true,
   showTerminal: true,
+  desktopNotifications: false,
 };
 
 interface ProcessCollapseState {

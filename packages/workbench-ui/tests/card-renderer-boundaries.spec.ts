@@ -178,6 +178,7 @@ describe("CardRenderer 渲染边界（验证期补测）", () => {
             showUsage: true,
             showGit: true,
             showTerminal: true,
+            desktopNotifications: false,
           },
         },
       });
