@@ -80,7 +80,7 @@ Content-Type: application/json
 | :--- | :--- | :--- |
 | `stream` | 18 个 SSE 流式事件的完整定义与校验器 | `HarnessStreamEvent`、`HarnessStreamEventSchema` |
 | `tools` | 10 个内建 UI 工具的参数约束（计划/差异/图表等） | `VuagentToolName`、`UiAgentPlanArgs` |
-| `system-tools` | 8 个系统工具 Schema（fs, bash, glob, grep 等） | `FsWriteSchema`、`BashSchema` |
+| `system-tools` | 16 个系统工具 Schema（fs、bash、glob、grep、context.* 三件、memory.* 三件、tool_search 等） | `FsWriteSchema`、`BashSchema`、`MemorySaveParamsSchema` |
 | `lifecycle` | 前端组件四态生命周期模型 | `ComponentLifecycleState`、`MessageBlock` |
 
 接下来，请详细查阅：

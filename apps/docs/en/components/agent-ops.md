@@ -820,6 +820,8 @@ Word-by-word accept / reject view of AI copy edits: a zero-dependency diff with 
 
 A management panel for the assistant's long-term memory: category filter, in-place editing, pause / forget (a forget goes to an undo tray), with `undoMs` controlling the length of the undo window.
 
+> The Console wires this to real data: the Settings → Memory tab feeds it from the `GET /api/memory` surface, and the panel switch is the `memory.use` injection switch (opt-in). The component itself holds no data source — hosts integrate via `MemoryPanelEvents` (see `useConsoleMemory` in `Console.vue`).
+
 ### Interactive preview
 
 <div class="demo-preview vp-raw">

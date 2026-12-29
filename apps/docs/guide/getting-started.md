@@ -246,6 +246,8 @@ async function handleSend(prompt: string) {
 | ③ 请求级约束 | `AgentTurnRequest.allowedTools / disabledTools` | 仅本轮生效的交集 / 并集 | 该轮事件流中无对应 `tool_call` |
 | ④ 前端渲染策略 | `VaAgentChat` 的 `components.allow / deny` + `features.*` | 决定「呈现与可交互」（历史恢复块同样受闸） | 块渲染为降级卡（fallback）或整块不渲染（hidden） |
 
+> 例外：`memory_save` / `memory_recall` / `memory_forget` 三件不受 ② 管辖——启停唯一来源是「设置 → 记忆」（`memory.generate` / `memory.use`），工具页「记忆工具」分组与其同源投影；`tool_configs` 对三件的残留记录不生效。
+
 ### 内置组件接入策略（per-instance）
 
 `VaAgentChat` / `VaMessageStream` 支持实例级渲染闸——策略属于配置，不动全局注册表，同页多实例可各有策略：

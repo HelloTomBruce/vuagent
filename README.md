@@ -31,7 +31,7 @@ envelope（启动契约）声明的每项预算**必填**（无预算不启动�
 
 ## 定位
 
-AI agent 产品缺的不是又一个聊天壳，而是完整的**运行时操作层**：agent 的执行计划怎么展示？危险操作谁来审批？工具调用链、上下文水位、后台任务收件箱长什么样？Vuagent 把这一层沉淀为三个包：**协议契约（@vuagent/protocol）→ 执行引擎（@vuagent/server）→ 操作界面（@vuagent/ui）**，关系见下节。
+AI agent 产品缺的不是又一个聊天壳，而是完整的**运行时操作层**：agent 的执行计划怎么展示？危险操作谁来审批？工具调用链、上下文水位、后台任务收件箱、跨会话经验沉淀长什么样？Vuagent 把这一层沉淀为三个包：**协议契约（@vuagent/protocol）→ 执行引擎（@vuagent/server）→ 操作界面（@vuagent/ui）**，关系见下节。
 
 组件库本身坚持四件事：
 
@@ -81,7 +81,7 @@ AI agent 产品缺的不是又一个聊天壳，而是完整的**运行时操作
 
 | 分类 | 一句话 | 代表组件 |
 |---|---|---|
-| [Agent-Ops](https://hellotombruce.github.io/vuagent/components/trajectory) | 轨迹 / 上下文审视 / 计划 / 审批 / 表单 / 收件箱 / 代码变更 | VaTrajectory · VaContextView · VaContextWindow · VaAgentPlan · VaApprovalCard · VaForm · VaCodeDiff |
+| [Agent-Ops](https://hellotombruce.github.io/vuagent/components/trajectory) | 轨迹 / 上下文审视 / 计划 / 审批 / 表单 / 收件箱 / 代码变更 / 记忆面板 | VaTrajectory · VaContextView · VaContextWindow · VaAgentPlan · VaApprovalCard · VaForm · VaCodeDiff · VaMemoryPanel |
 | [Chat](https://hellotombruce.github.io/vuagent/components/agent-chat) | 一站式对话挂载点 / 输入 / 会话管理 / 流式回答 / 轮次跳转轨 | VaAgentChat · VaComposer · VaSessionTree · VaStreamAnswer · VaTurnRail |
 | [基础](https://hellotombruce.github.io/vuagent/components/button) | 按钮 / 分段控件 / 全局通知 / 骨架 / 命令面板 / 滚动跟随容器 | VaButton · VaSegmentedControl · VaToaster · VaCommandMenu · VaScrollFollow |
 | [动效](https://hellotombruce.github.io/vuagent/components/text-reveal) | 入场 / 背景 / 3D 倾斜 / 模糊过渡 | VaTextReveal · VaGridBackground · VaTiltCard |

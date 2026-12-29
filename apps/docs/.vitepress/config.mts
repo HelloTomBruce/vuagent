@@ -71,6 +71,7 @@ export default defineConfig({
                 { text: "权限模型与 HITL 协程挂起", link: "/server/permissions-and-hitl" },
                 { text: "Envoy：agent 派发任务的执行器（特使）", link: "/server/envoy" },
                 { text: "Token 预算与上下文治理", link: "/server/context-management" },
+                { text: "跨会话记忆", link: "/server/memory" },
                 { text: "Agent 行为评测闭环", link: "/server/evals" },
                 { text: "部署与生产运维", link: "/server/deployment" },
               ],

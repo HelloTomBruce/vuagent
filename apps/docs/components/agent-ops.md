@@ -820,6 +820,8 @@ AI 文案修改的逐词接受 / 拒绝视图：基于 CJK 逐字分词的零依
 
 助手长期记忆的管理面板：按分类过滤、就地编辑、暂停 / 遗忘（遗忘进入可撤销托盘），`undoMs` 控制撤销窗口时长。
 
+> Console 已接真数据：设置弹窗「记忆」tab 的清单管理走 `GET /api/memory` 管理面，面板总开关即 `memory.use` 注入开关（opt-in）；组件本身不持数据源，宿主按 `MemoryPanelEvents` 自行对接（参考 `Console.vue` 的 `useConsoleMemory`）。跨会话记忆整体机制见 👉 [跨会话记忆](/server/memory)。
+
 ### 交互效果预览
 
 <div class="demo-preview vp-raw">

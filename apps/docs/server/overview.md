@@ -77,4 +77,5 @@
 👉 [会话执行枢纽与断线重连](/server/execution-hub)
 👉 [权限模型与 HITL 审批挂起](/server/permissions-and-hitl)
 👉 [Token 预算与上下文治理](/server/context-management)
+👉 [跨会话记忆](/server/memory)
 👉 [部署与生产运维实践](/server/deployment)
