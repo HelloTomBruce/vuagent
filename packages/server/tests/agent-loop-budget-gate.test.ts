@@ -191,8 +191,10 @@ describe("AgentLoop budgetGate（预算软着陆）", () => {
     })();
 
     // 步边界触发挂起（flush 微任务直到 gate 被调）
-    // gate 挂起点在步边界：flush 微任务直到 gate 被调（轮数留足，不依赖排空轮次）
-    for (let i = 0; i < 500 && !resolveGate; i++) await vi.advanceTimersByTimeAsync(5);
+    // gate 挂起点在步边界：flush 微任务直到 gate 被调（轮数留足，不依赖排空轮次；
+    // CI 慢盘下步间真实 I/O（sqlite 落库）需要更多事件循环让位——500 轮在负载高时
+    // 会在 gate 触发前耗尽（resolveGate 仍 undefined → TypeError），提到 5000）
+    for (let i = 0; i < 5_000 && !resolveGate; i++) await vi.advanceTimersByTimeAsync(5);
     expect(resolveGate).toBeDefined();
     // 挂起期间狂飙 2 小时（远超默认 10min watchdog 窗口）——暂停失效则此处必
     // 开火中止、finishReason 断言失败：本用例兼作「advance 能力」的负对照
@@ -231,8 +233,10 @@ describe("AgentLoop budgetGate（预算软着陆）", () => {
       }
     })();
 
-    // gate 挂起点在步边界：flush 微任务直到 gate 被调（轮数留足，不依赖排空轮次）
-    for (let i = 0; i < 500 && !resolveGate; i++) await vi.advanceTimersByTimeAsync(5);
+    // gate 挂起点在步边界：flush 微任务直到 gate 被调（轮数留足，不依赖排空轮次；
+    // CI 慢盘下步间真实 I/O（sqlite 落库）需要更多事件循环让位——500 轮在负载高时
+    // 会在 gate 触发前耗尽（resolveGate 仍 undefined → TypeError），提到 5000）
+    for (let i = 0; i < 5_000 && !resolveGate; i++) await vi.advanceTimersByTimeAsync(5);
     resolveGate({ decision: "approve", budgetPatch: { timeoutMs: 3_600_000 } });
     // 恢复后狂飙 40 分钟：超出旧 30s 窗口、在新 1h 窗口内——新窗口语义生效则完成
     await vi.advanceTimersByTimeAsync(40 * 60 * 1000);
