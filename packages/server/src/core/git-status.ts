@@ -105,6 +105,43 @@ export function parseGitStatusPorcelain(stdout: string): ParsedGitStatus {
   return { branch, ahead, behind, entries, truncated };
 }
 
+/**
+ * git 子进程环境：LC_ALL=C 固定英文输出——stderr/stdout 的解析与匹配
+ * （not a git repository / does not have any commits yet）不随用户 locale 漂移
+ * （zh_CN 下 git 输出中文「致命错误：不是 Git 仓库」，英文正则全失效）。
+ */
+const GIT_ENV = { ...process.env, LC_ALL: "C" };
+
+/**
+ * execFile 失败 → 用户可读文案（纯函数可单测）。
+ * ENOENT=git 缺失；killed=超时；exit 128 细分 not a git repository / index.lock
+ * 锁竞争 / 其余按首行原文摘要；其余数字退出码同样附首行摘要。
+ * stderr 随 locale 可能中文——双语匹配兜底（LC_ALL=C 已在上游根治）。
+ */
+export function classifyGitError(err: {
+  code?: unknown;
+  killed?: boolean;
+  stderr?: unknown;
+  message?: unknown;
+}): string {
+  const code = err.code;
+  const stderr = typeof err.stderr === "string" ? err.stderr.trim() : "";
+  const message = typeof err.message === "string" ? err.message : "";
+  const detail = stderr || message;
+  if (code === "ENOENT") return "git 未安装或不在 PATH 中";
+  if (err.killed) return "git status 超时（仓库过大或磁盘繁忙）";
+  if (code === 128) {
+    if (/index\.lock/i.test(detail)) {
+      return "仓库正被其他 git 进程占用（index.lock 锁竞争），稍后自动恢复";
+    }
+    if (/not a git repository|不是\s*git\s*仓库/i.test(detail)) {
+      return "当前目录不是 git 仓库";
+    }
+  }
+  const firstLine = detail.split("\n")[0].slice(0, 120);
+  return firstLine ? `git status 执行失败：${firstLine}` : "git status 执行失败";
+}
+
 /** 只读拉取工作区 git 状态；任何失败都降级为 supported:false，不抛出 */
 export async function readGitStatus(rootPath: string): Promise<GitStatusResult> {
   try {
@@ -115,7 +152,7 @@ export async function readGitStatus(rootPath: string): Promise<GitStatusResult> 
       "git",
       // core.quotepath=false：非 ASCII 路径按原样 UTF-8 输出（默认会转义成带引号的八进制，难解析）
       ["-c", "core.quotepath=false", "status", "--porcelain=v1", "-b", "--untracked-files=all"],
-      { cwd: rootPath, timeout: TIMEOUT_MS, maxBuffer: MAX_OUTPUT_BYTES, windowsHide: true },
+      { cwd: rootPath, timeout: TIMEOUT_MS, maxBuffer: MAX_OUTPUT_BYTES, windowsHide: true, env: GIT_ENV },
     );
     const parsed = parseGitStatusPorcelain(stdout);
     if (prefix) {
@@ -125,18 +162,17 @@ export async function readGitStatus(rootPath: string): Promise<GitStatusResult> 
     }
     return { supported: true, ...parsed };
   } catch (e) {
-    // execFile 的错误形态：ENOENT（string）/ 退出码（number）/ killed（超时）——用 unknown 收窄
-    const err = e as { code?: unknown; killed?: boolean };
-    const code = err.code;
-    const reason =
-      code === "ENOENT"
-        ? "git 未安装或不在 PATH 中"
-        : err.killed
-          ? "git status 超时（仓库过大？）"
-          : code === 128
-            ? "当前目录不是 git 仓库"
-            : "git status 执行失败";
-    return { supported: false, reason };
+    // 失败现场可诊断（2026-12-28 间歇失败排查）：降级不静默——错误码/超时标记/
+    // stderr 摘要落 server 日志（warn 级：非仓库/锁竞争是预期内降级，非故障），
+    // 面板文案只说人话，细节在终端可 grep
+    const err = e as { code?: unknown; killed?: boolean; stderr?: unknown; message?: unknown };
+    const stderr = typeof err.stderr === "string" ? err.stderr.trim().slice(0, 300) : "";
+    const message = typeof err.message === "string" ? err.message.slice(0, 300) : "";
+    console.warn(
+      `[git-status] 读取失败 rootPath=${rootPath} code=${String(err.code)} killed=${Boolean(err.killed)}` +
+        `${stderr ? ` stderr=${stderr}` : ""}${message && !stderr ? ` message=${message}` : ""}`
+    );
+    return { supported: false, reason: classifyGitError(err) };
   }
 }
 
@@ -181,7 +217,7 @@ async function repoPrefix(rootPath: string): Promise<string> {
     const { stdout } = await execFileAsync(
       "git",
       ["rev-parse", "--show-prefix"],
-      { cwd: rootPath, timeout: GIT_SHOW_TIMEOUT_MS, windowsHide: true },
+      { cwd: rootPath, timeout: GIT_SHOW_TIMEOUT_MS, windowsHide: true, env: GIT_ENV },
     );
     return stdout.trim();
   } catch {
@@ -225,6 +261,7 @@ export async function readGitFileDiff(rootPath: string, relPath: string): Promis
       timeout: GIT_SHOW_TIMEOUT_MS,
       maxBuffer: MAX_DIFF_FILE_BYTES * 2,
       windowsHide: true,
+      env: GIT_ENV,
     });
     oldText = stdout;
   } catch {
@@ -303,7 +340,7 @@ export async function readGitLog(rootPath: string): Promise<{ supported: boolean
     const { stdout } = await execFileAsync(
       "git",
       ["-c", "core.quotepath=false", "log", `--max-count=${MAX_COMMITS + 1}`, "--pretty=format:%H%x1f%an%x1f%aI%x1f%s"],
-      { cwd: rootPath, timeout: TIMEOUT_MS, maxBuffer: MAX_OUTPUT_BYTES, windowsHide: true },
+      { cwd: rootPath, timeout: TIMEOUT_MS, maxBuffer: MAX_OUTPUT_BYTES, windowsHide: true, env: GIT_ENV },
     );
     // 多取 1 条裁决截断（git 无「还有更多」信号）：>MAX 才是真截断，
     // 恰好 MAX 条提交的仓库不误报

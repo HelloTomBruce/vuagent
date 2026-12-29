@@ -9,7 +9,9 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { parseGitStatusPorcelain, readGitStatus, readGitFileDiff, parseGitLog, readGitLog } from "../src/core/git-status.js";
+import { parseGitStatusPorcelain, readGitStatus, readGitFileDiff, parseGitLog, readGitLog,
+  classifyGitError,
+} from "../src/core/git-status.js";
 
 const execFileAsync = promisify(execFile);
 const tmpDirs: string[] = [];
@@ -292,5 +294,33 @@ describe("readGitLog（真仓库集成）", () => {
     const result = await readGitLog(plain);
     expect(result.supported).toBe(false);
     expect(result.reason).toBeTruthy();
+  });
+});
+
+describe("classifyGitError 分支（exit 128 细分与通用摘要）", () => {
+  it("ENOENT → git 未安装", () => {
+    expect(classifyGitError({ code: "ENOENT" })).toBe("git 未安装或不在 PATH 中");
+  });
+  it("killed → 超时文案", () => {
+    expect(classifyGitError({ killed: true })).toBe("git status 超时（仓库过大或磁盘繁忙）");
+  });
+  it("128 + index.lock → 锁竞争文案（不误标非仓库）", () => {
+    expect(
+      classifyGitError({
+        code: 128,
+        stderr: "fatal: Unable to create '.git/index.lock': File exists.",
+      })
+    ).toContain("锁竞争");
+  });
+  it("128 + not a git repository（英文/中文双语）→ 非仓库", () => {
+    expect(classifyGitError({ code: 128, stderr: "fatal: not a git repository (or any of the parent directories): .git" })).toBe("当前目录不是 git 仓库");
+    expect(classifyGitError({ code: 128, stderr: "致命错误：不是 Git 仓库（或者任何父目录）：.git" })).toBe("当前目录不是 git 仓库");
+  });
+  it("128 + 其他错误 → 首行原文摘要；无 detail → 通用文案", () => {
+    expect(classifyGitError({ code: 128, stderr: "fatal: some obscure git failure" })).toBe("git status 执行失败：fatal: some obscure git failure");
+    expect(classifyGitError({ code: 128 })).toBe("git status 执行失败");
+  });
+  it("非 128 数字退出码 → 附首行摘要", () => {
+    expect(classifyGitError({ code: 1, stderr: "error: bad config" })).toBe("git status 执行失败：error: bad config");
   });
 });
