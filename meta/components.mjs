@@ -129,7 +129,7 @@ export const components = [
     desc: "业务决策收件箱：每条两个答案，选完确认并折叠离开列表。",
     descEn: "Business decision inbox: each item offers two answers; confirm a choice and the item collapses out of the list.",
     props: [
-      { name: "decisions", type: "Decision[]", default: "-", desc: "id/title/detail/primary/secondary/collapsed", descEn: "id/title/detail/primary/secondary/collapsed" },
+      { name: "decisions", type: "Decision[]", default: "-", desc: "id/title/detail/source/primary/secondary/collapsed（source=来源标识，独占一行 chip 标明归属，超长省略）", descEn: "id/title/detail/source/primary/secondary/collapsed (source = provenance chip on its own line marking ownership, ellipsized when long)" },
       { name: "@decide", type: "-", default: "-", desc: "回调（决策与所选答案）", descEn: "Callback (decision and chosen answer)" },
     ],
   },

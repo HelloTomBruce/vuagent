@@ -78,4 +78,29 @@ describe("mapSuspendedToDecisions 交互级别分流", () => {
     expect(decisions[2].primary).toBeUndefined();
     expect(decisions.map((d) => d.id)).toEqual(["act-1", "act-2", "act-3"]);
   });
+
+  it("归属来源标签：解析器返回「工作区-会话」；无解析器回退 id 前 8 位；缺 sessionId 无标签", () => {
+    const withSession = { ...item("bash_run", { command: "deploy" }, "act-s"), sessionId: "sess-long-identifier-xyz" };
+    const [resolved] = mapSuspendedToDecisions([withSession], undefined, undefined, (sid) =>
+      sid === "sess-long-identifier-xyz" ? "vuagent-重构发布冒烟链路" : undefined
+    );
+    expect(resolved.source).toBe("vuagent-重构发布冒烟链路");
+
+    // 解析器未命中（会话已删）：回退短 id，标签仍在
+    const [fallback] = mapSuspendedToDecisions([{ ...withSession, actionId: "act-f" }], undefined, undefined, () => undefined);
+    expect(fallback.source).toBe("sess-lon");
+
+    // L2 指引条目同样携带标签
+    const [l2] = mapSuspendedToDecisions(
+      [{ ...item("ui_form", { title: "信息补全" }, "act-l2"), sessionId: "sess-long-identifier-xyz" }],
+      undefined,
+      undefined,
+      () => "vuagent-重构发布冒烟链路"
+    );
+    expect(l2.source).toBe("vuagent-重构发布冒烟链路");
+
+    // 无 sessionId（旧数据兼容）：无标签
+    const [noSession] = mapSuspendedToDecisions([item("bash_run", { command: "deploy" }, "act-n")]);
+    expect(noSession.source).toBeUndefined();
+  });
 });

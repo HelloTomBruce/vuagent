@@ -8,6 +8,7 @@ import {
   VaChangeSummary,
   VaCombobox,
   VaDateRangePicker,
+  VaDecisionInbox,
   VaFilterMenu,
   VaIntegrationPicker,
   VaIntegrationSettings,
@@ -195,6 +196,17 @@ describe("M6 SSR 渲染", () => {
     expect(html).toContain("构建失败");
     expect(html).toContain("2 分钟前");
     expect(html).toContain("全部已读");
+  });
+
+  it("VaDecisionInbox：来源标识（工作区-会话）独占一行渲染在标题下（折叠态内联）", async () => {
+    const { html } = await ssr(VaDecisionInbox, {
+      decisions: [
+        { id: "d1", title: "bash_run 请求执行", detail: "command: deploy", source: "vuagent-重构冒烟", primary: "批准", secondary: "驳回" },
+        { id: "d2", title: "无来源条目", primary: "批准", secondary: "驳回" },
+      ],
+    });
+    expect(html).toContain("va-dib__source");
+    expect(html).toContain("vuagent-重构冒烟");
   });
 
   it("VaTipsPanel：可关闭 tip", async () => {

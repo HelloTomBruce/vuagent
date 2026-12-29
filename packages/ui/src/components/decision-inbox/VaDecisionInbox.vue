@@ -42,6 +42,7 @@ function choose(d: Decision, which: DecisionAnswer) {
           @click="states[d.id]!.open = true"
         >
           <span class="va-dib__fold-title">{{ d.title }}</span>
+          <span v-if="d.source" class="va-dib__source">{{ d.source }}</span>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
             <path d="m9.5 7 5 5-5 5" />
           </svg>
@@ -49,6 +50,8 @@ function choose(d: Decision, which: DecisionAnswer) {
 
         <template v-else>
           <h4 class="va-dib__title">{{ d.title }}</h4>
+          <!-- 来源（工作区-会话）：独占一行与标题/详情左对齐，超长省略 -->
+          <p v-if="d.source" class="va-dib__source">{{ d.source }}</p>
           <p v-if="d.detail" class="va-dib__detail">{{ d.detail }}</p>
 
           <div v-if="states[d.id]?.answered" class="va-dib__confirm" role="status">

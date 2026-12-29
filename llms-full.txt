@@ -104,7 +104,7 @@ agent 的一次工具调用：实时秒表、失败自动展开并给出重试�
 
 | Prop / 事件 | 类型 | 默认 | 说明 |
 |---|---|---|---|
-| `decisions` | `Decision[]` | - | id/title/detail/primary/secondary/collapsed |
+| `decisions` | `Decision[]` | - | id/title/detail/source/primary/secondary/collapsed（source=来源标识，独占一行 chip 标明归属，超长省略） |
 | `@decide` | `-` | - | 回调（决策与所选答案） |
 
 ### Agent Inbox

@@ -29,7 +29,9 @@ export interface ApprovalsOptions {
 export function mapSuspendedToDecisions(
   list: SuspendedActionItem[] | null | undefined,
   previous?: Decision[],
-  t: VaCopyFn = defaultConsoleCopy
+  t: VaCopyFn = defaultConsoleCopy,
+  /** 归属展示名解析器（收件箱跨会话，条目须标明来源——Console 组「工作区-会话」；缺省回退 id 前 8 位） */
+  sessionTitleOf?: (sessionId?: string) => string | undefined
 ): Decision[] {
   // 轮询每 10s 重建列表：沿用已在列表中条目的 collapsed 展开态，
   // 否则用户展开某条后会在下一次刷新被强制折回（纯视觉抖动）
@@ -40,6 +42,9 @@ export function mapSuspendedToDecisions(
     const level = getAgentComponent(a.toolName || "")?.interaction?.level;
     const prior = collapsedById.get(String(a.actionId));
     const collapsed = prior !== undefined ? prior : idx !== 0;
+    const sessionLabel = a.sessionId
+      ? sessionTitleOf?.(a.sessionId) || a.sessionId.slice(0, 8)
+      : undefined;
     if (level === "L2" || level === "L3") {
       const label =
         level === "L3"
@@ -54,6 +59,7 @@ export function mapSuspendedToDecisions(
           level === "L3"
             ? t("console.approvals.planPendingDetail")
             : t("console.approvals.pendingDetail"),
+        source: sessionLabel,
         collapsed,
       };
     }
@@ -65,6 +71,7 @@ export function mapSuspendedToDecisions(
       detail: text.length > 120 ? `${text.slice(0, 120)}…` : text || t("console.approvals.noArgs"),
       primary: t("console.approvals.approve"),
       secondary: t("console.approvals.reject"),
+      source: sessionLabel,
       collapsed,
     };
   });
