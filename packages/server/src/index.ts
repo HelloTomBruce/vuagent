@@ -45,6 +45,7 @@ export { CheckpointRepository, CHECKPOINTS_COLLECTION } from "./storage/reposito
 export * from "./storage/repositories/settings.repository.js";
 export * from "./storage/repositories/tool-config.repository.js";
 export * from "./storage/repositories/harness-config.repository.js";
+export * from "./storage/repositories/memory.repository.js";
 export * from "./security.js";
 export * from "./locale/index.js";
 export * from "./core/sandbox/types.js";

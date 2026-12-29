@@ -303,6 +303,7 @@ describe("系统提示块化（上下文审视面数据源）", () => {
       "deferred-tools",
       "references",
       "mcp-servers",
+      "memory-digest",
       "finish-task",
       "context-management",
       "project-instructions",

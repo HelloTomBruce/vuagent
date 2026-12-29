@@ -270,6 +270,81 @@ export const ToolSearchParamsSchema = Type.Object(
 export type ToolSearchParams = Static<typeof ToolSearchParamsSchema>;
 
 // ==========================================
+// 14. memory_save / memory_recall / memory_forget（工作区记忆，TASK-179）
+// ==========================================
+export const MEMORY_SAVE_TOOL_NAME = "memory_save";
+export const MEMORY_RECALL_TOOL_NAME = "memory_recall";
+export const MEMORY_FORGET_TOOL_NAME = "memory_forget";
+
+/**
+ * memory 工具族名单（对齐 VuagentContextToolNames 先例）：
+ * 启停归属、工具页分组、面板门控等消费方同源引用本名单，勿在手抄副本上扩展——
+ * 新增第四件 memory 工具时在此追加即可全链路生效。
+ */
+export const VuagentMemoryToolNames = [
+  "memory_save",
+  "memory_recall",
+  "memory_forget",
+] as const;
+
+export type VuagentMemoryToolName = (typeof VuagentMemoryToolNames)[number];
+
+export const MemorySaveParamsSchema = Type.Object(
+  {
+    title: Type.String({
+      minLength: 4,
+      maxLength: 200,
+      description:
+        "一句话事实（原子化：一条记忆只说一件事，禁止把多件事合并成一条）。" +
+        "只存「学到且无法从代码推导」的事实——团队规范应建议用户写 AGENTS.md，可推导事实不要保存",
+    }),
+    detail: Type.Optional(
+      Type.String({
+        maxLength: 2000,
+        description: "可选补充说明；大段内容不要放这里，改用 references 或文件",
+      })
+    ),
+    category: Type.String({
+      minLength: 1,
+      maxLength: 20,
+      description:
+        "分类：环境（机器/工具限制）| 偏好（用户/项目习惯）| 项目（状态/决策过程）| 流程（操作经验）| 其他",
+    }),
+    supersedeId: Type.Optional(
+      Type.String({
+        description:
+          "本条修正/取代的既有记忆 id（演进链；提供时旧条目退出召回）。修正旧说法时必填，避免同义堆积",
+      })
+    ),
+  },
+  { $id: "memory_save" }
+);
+export type MemorySaveParams = Static<typeof MemorySaveParamsSchema>;
+
+export const MemoryRecallParamsSchema = Type.Object(
+  {
+    query: Type.String({
+      minLength: 1,
+      maxLength: 200,
+      description: "检索关键词（标题/详情大小写不敏感子串匹配）",
+    }),
+    category: Type.Optional(Type.String({ description: "限定分类过滤（与系统提示摘要块中的分类一致）" })),
+  },
+  { $id: "memory_recall" }
+);
+export type MemoryRecallParams = Static<typeof MemoryRecallParamsSchema>;
+
+export const MemoryForgetParamsSchema = Type.Object(
+  {
+    id: Type.String({
+      description: "要遗忘的记忆 id（软删：用户可在记忆面板撤销恢复；不要遗忘本会话刚保存的条目）",
+    }),
+  },
+  { $id: "memory_forget" }
+);
+export type MemoryForgetParams = Static<typeof MemoryForgetParamsSchema>;
+
+// ==========================================
 // 系统工具 Schema 汇总表
 // ==========================================
 export const VuagentSystemToolSchemas = {
@@ -286,6 +361,9 @@ export const VuagentSystemToolSchemas = {
   context_archive: ContextArchiveParamsSchema,
   context_recall: ContextRecallParamsSchema,
   tool_search: ToolSearchParamsSchema,
+  memory_save: MemorySaveParamsSchema,
+  memory_recall: MemoryRecallParamsSchema,
+  memory_forget: MemoryForgetParamsSchema,
 } as const;
 
 export type VuagentSystemToolName = keyof typeof VuagentSystemToolSchemas;

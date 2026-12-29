@@ -17,12 +17,14 @@ import {
 } from "../components/settings/types";
 
 describe("SETTINGS_TABS（设置弹窗左导航描述表）", () => {
-  it("包含模型/交互/工具/技能/MCP/执行/安全/提示词八个 tab，id 唯一且顺序稳定", () => {
+  it("包含模型/外观/交互/工具/技能/记忆/MCP/执行/安全/提示词十个 tab，id 唯一且顺序稳定", () => {
     expect(SETTINGS_TABS.map((t) => t.id)).toEqual([
       "models",
+      "appearance",
       "interaction",
       "tools",
       "skills",
+      "memory",
       "mcp",
       "execution",
       "security",
@@ -133,5 +135,39 @@ describe("设置弹窗 #skills 插槽滚动与边距结构", () => {
     expect(executionSlot).toContain("va-settings__section");
     expect(executionSlot).toContain("'execution', 'envoy', 'tools', 'finops'");
     expect(executionSlot).toContain(':embedded="true"');
+  });
+
+  describe("设置弹窗 #memory 插槽（TASK-180 工作区记忆）", () => {
+    it("Console.vue 中 #memory 同时挂载 memory 命名空间配置块与 VaMemoryPanel", () => {
+      const consoleVuePath = path.resolve(
+        path.dirname(fileURLToPath(import.meta.url)),
+        "../../Console.vue"
+      );
+      const src = fs.readFileSync(consoleVuePath, "utf8");
+      const start = src.indexOf("<template #memory>");
+      const end = src.indexOf("<template #mcp>", start);
+      expect(start).toBeGreaterThan(-1);
+      expect(end).toBeGreaterThan(start);
+      const memorySlot = src.slice(start, end);
+      // 配置块：注入开关与限额走表驱动 ConfigPanel（memory 命名空间）
+      expect(memorySlot).toContain("configNs('memory')");
+      expect(memorySlot).toContain(':embedded="true"');
+      expect(memorySlot).toContain("onConfigPatch('memory', key, value)");
+      // 清单管理：VaMemoryPanel 接 /api/memory 数据域，面板开关即注入开关
+      expect(memorySlot).toContain("<VaMemoryPanel");
+      expect(memorySlot).toContain("onConfigPatch('memory', 'use', v)");
+      expect(memorySlot).toContain("@edit");
+      expect(memorySlot).toContain("@forget");
+      expect(memorySlot).toContain("@restore");
+    });
+
+    it("Console.vue 在打开/切换 memory tab 时重拉记忆清单（跟随工作区）", () => {
+      const consoleVuePath = path.resolve(
+        path.dirname(fileURLToPath(import.meta.url)),
+        "../../Console.vue"
+      );
+      const src = fs.readFileSync(consoleVuePath, "utf8");
+      expect(src.match(/if \(tab === "memory"\) void fetchMemories\(\);/g)?.length).toBe(2);
+    });
   });
 });

@@ -12,6 +12,7 @@ export type SettingsTab =
   | "interaction"
   | "tools"
   | "skills"
+  | "memory"
   | "mcp"
   | "execution"
   | "security"
@@ -33,6 +34,7 @@ export const SETTINGS_TABS: SettingsTabDescriptor[] = [
   { id: "interaction", title: "console.settings.tabs.interaction.title", description: "console.settings.tabs.interaction.description" },
   { id: "tools", title: "console.settings.tabs.tools.title", description: "console.settings.tabs.tools.description" },
   { id: "skills", title: "console.settings.tabs.skills.title", description: "console.settings.tabs.skills.description" },
+  { id: "memory", title: "console.settings.tabs.memory.title", description: "console.settings.tabs.memory.description" },
   { id: "mcp", title: "console.settings.tabs.mcp.title", description: "console.settings.tabs.mcp.description" },
   { id: "execution", title: "console.settings.tabs.execution.title", description: "console.settings.tabs.execution.description" },
   { id: "security", title: "console.settings.tabs.security.title", description: "console.settings.tabs.security.description" },

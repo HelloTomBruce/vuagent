@@ -526,6 +526,59 @@ export const CONFIG_SCHEMA: ConfigNamespaceSchema[] = [
     ],
   },
   {
+    id: "memory",
+    title: "工作区记忆",
+    description:
+      "跨会话记忆（生成态）：模型沉淀的工作区经验摘要注入与检索；默认不注入（opt-in），记忆先攒着、想读时再打开",
+    fields: [
+      {
+        key: "use",
+        title: "注入记忆摘要",
+        description:
+          "会话启动把工作区记忆摘要块注入系统提示并启用 memory_recall 检索；关闭后已存记忆保留但不再注入，随时可重新打开",
+        type: "boolean",
+        default: false,
+      },
+      {
+        key: "generate",
+        title: "允许模型保存记忆",
+        description:
+          "注册 memory_save / memory_forget 工具，允许模型把会话中学到的事实沉淀为工作区记忆；关闭仅停写入，已有记忆不受影响",
+        type: "boolean",
+        default: true,
+      },
+      {
+        key: "digestMaxChars",
+        title: "摘要注入限额（字符）",
+        description:
+          "系统提示中记忆摘要块的最大字符数，超限按最近使用优先截断，尾行提示模型可用 memory_recall 检索全文（提示行计入限额）",
+        type: "number",
+        default: 1200,
+        min: 200,
+        max: 8000,
+      },
+      {
+        key: "recallTopK",
+        title: "检索单次返回上限",
+        description: "memory_recall 单次返回的记忆条数上限，最近使用优先",
+        type: "number",
+        default: 5,
+        min: 1,
+        max: 20,
+      },
+      {
+        key: "ttlDays",
+        title: "记忆保鲜期（天）",
+        description:
+          "超过该天数未被使用（注入或检索命中）的记忆在注入时跳过（不删除，面板可见可恢复）；0 = 永不过期",
+        type: "number",
+        default: 30,
+        min: 0,
+        max: 365,
+      },
+    ],
+  },
+  {
     id: "finops",
     title: "成本配额",
     description: "滚动窗口 Token/费用配额准入；0 = 不限，缺省全关保持向后兼容",

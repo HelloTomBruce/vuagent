@@ -11,7 +11,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, useTemplateRef, watch } from "vue";
 import { useConsoleCopy, wbConsoleCopy } from "./console/locale";
 import { ArrowRight, ChevronDown, History, PanelRight, Route } from "@lucide/vue";
-import { formatTokens, VaCommandMenu, VaComposer, VaConfirmHost, VaContextWindow, VaEmptyHero, VaPopover, VaQueueDock, VaSegmentedControl, VaSkeleton, VaSkillsPanel, VaToaster, VaTooltip, VaTrajectory, vaConfirm, vaToaster } from "@vuagent/ui";
+import { formatTokens, VaCommandMenu, VaComposer, VaConfirmHost, VaContextWindow, VaEmptyHero, VaMemoryPanel, VaPopover, VaQueueDock, VaSegmentedControl, VaSkeleton, VaSkillsPanel, VaToaster, VaTooltip, VaTrajectory, vaConfirm, vaToaster } from "@vuagent/ui";
 import { askText } from "./console/composables/useTextPrompt";
 import { useConsoleNotifications } from "./console/composables/useConsoleNotifications";
 import type { CommandItem } from "@vuagent/ui";
@@ -53,6 +53,7 @@ import { useSlashSkills } from "./console/composables/composer/useSlashSkills";
 import { useAttachments } from "./console/composables/composer/useAttachments";
 import { useConsoleToolsConfig } from "./console/composables/useConsoleToolsConfig";
 import { useConsoleSkills } from "./console/composables/useConsoleSkills";
+import { useConsoleMemory } from "./console/composables/useConsoleMemory";
 import { useConsoleMcp } from "./console/composables/useConsoleMcp";
 import { useChatStream } from "./console/composables/useChatStream";
 import { useModelProfiles } from "./console/composables/useModelProfiles";
@@ -102,6 +103,17 @@ const {
 
 // 技能目录与启停数据域（TASK-097 技能设置页）
 const { skills, skillsLoading, skillsError, fetchSkills, onToggleSkill } = useConsoleSkills();
+// 工作区记忆（TASK-180）：清单/编辑/暂停/遗忘/恢复经 /api/memory；注入开关映射 config memory.use
+const {
+  memories,
+  memoriesLoading,
+  memoriesError,
+  fetchMemories,
+  onEditMemory,
+  onPauseMemory,
+  onForgetMemory,
+  onRestoreMemory,
+} = useConsoleMemory(() => activeWorkspaceId.value || undefined);
 
 // MCP Server 动态管理数据域（变更后联动刷新工具清单）
 const {
@@ -254,6 +266,8 @@ function openSettings(tab: SettingsTab = "models") {
   settingsTab.value = tab;
   // 技能 tab：目录跟随工作区，打开时重拉（工作区可能在弹窗外切换过）
   if (tab === "skills") void fetchSkills(activeWorkspaceId.value || undefined);
+  // 记忆 tab：清单跟随工作区，打开时重拉（TASK-180）
+  if (tab === "memory") void fetchMemories();
   if (tab === "mcp") void fetchMcpServers();
   openModelSettings();
 }
@@ -261,6 +275,7 @@ function openSettings(tab: SettingsTab = "models") {
 watch(settingsTab, (tab) => {
   if (!isModelSettingsOpen.value) return;
   if (tab === "skills") void fetchSkills(activeWorkspaceId.value || undefined);
+  if (tab === "memory") void fetchMemories();
   if (tab === "mcp") void fetchMcpServers();
 });
 
@@ -1343,7 +1358,10 @@ function quickFillPrompt(text: string) {
           :tools="tools"
           :loading="toolsLoading"
           :load-error="toolsError"
+          :memory-generate="configNs('memory')?.values?.generate !== false"
+          :memory-use="configNs('memory')?.values?.use === true"
           @toggle="onToggleTool"
+          @toggle-memory="(key, value) => void onConfigPatch('memory', key, value)"
         />
       </template>
       <template #skills>
@@ -1355,6 +1373,42 @@ function quickFillPrompt(text: string) {
               :load-error="skillsError"
               :workspace-name="activeWorkspaceName"
               @toggle="onToggleSkill"
+            />
+          </div>
+        </div>
+      </template>
+      <template #memory>
+        <div class="va-settings__panel va-settings__panel--skills">
+          <div class="va-settings__section">
+            <!-- 注入开关与限额（config memory 命名空间，TASK-178 起表驱动渲染） -->
+            <div class="va-settings__config-block">
+              <div class="va-settings__config-block-head">
+                <div class="va-settings__section-title">{{ configNs('memory')?.title ?? "" }}</div>
+                <p class="va-console__modal-sub" style="margin-top: 2px">
+                  {{ configNs('memory')?.description ?? "" }}{{ t('console.root.configPersistHint') }}
+                </p>
+              </div>
+              <ConfigPanel
+                :namespace="configNs('memory')"
+                :loading="false"
+                :load-error="''"
+                :embedded="true"
+                @patch="(key, value) => onConfigPatch('memory', key, value)"
+                @reset="onConfigReset('memory')"
+              />
+            </div>
+            <!-- 记忆清单管理：面板开关即注入开关（memory.use），默认关闭（opt-in，拍板结论 2） -->
+            <p v-if="memoriesError" class="va-settings__tools-error">{{ memoriesError }}</p>
+            <p v-else-if="memoriesLoading" class="va-settings__tools-loading">{{ t('console.root.configLoading') }}</p>
+            <VaMemoryPanel
+              :memories="memories"
+              :undo-ms="6000"
+              :enabled="configNs('memory')?.values?.use === true"
+              @update:enabled="(v: boolean) => void onConfigPatch('memory', 'use', v)"
+              @edit="(id: string, text: string) => void onEditMemory(id, text)"
+              @pause="(id: string, paused: boolean) => void onPauseMemory(id, paused)"
+              @forget="(id: string) => void onForgetMemory(id)"
+              @restore="(items) => void onRestoreMemory(items)"
             />
           </div>
         </div>

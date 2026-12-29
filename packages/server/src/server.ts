@@ -155,6 +155,11 @@ import { CheckpointRepository } from "./storage/repositories/checkpoint.reposito
 import { SettingsRepository } from "./storage/repositories/settings.repository.js";
 import { ToolConfigRepository } from "./storage/repositories/tool-config.repository.js";
 import { SkillConfigRepository } from "./storage/repositories/skill-config.repository.js";
+import { MemoryRepository } from "./storage/repositories/memory.repository.js";
+import { MemoryRepoError } from "./storage/repositories/memory.repository.js";
+import { scanSecretHit, redactSecrets } from "./core/memory-secret-scan.js";
+import { SessionMemoryDigestStore } from "./core/memory-digest.js";
+import { createMemoryTools } from "./tools/system/memory-tools.js";
 import { HarnessConfigRepository } from "./storage/repositories/harness-config.repository.js";
 import { CONFIG_SCHEMA, envPolicyWithSandbox, getNamespaceSchema, localizeConfigSchema } from "./core/config-schema.js";
 import { ConfigResolver, isEnvLocked, resolveNamespaceValues, validateNamespacePatch } from "./core/config-resolver.js";
@@ -883,6 +888,17 @@ export function createHarnessServer(options: ServerOptions = {}) {
   // 逐调用穿线（评审修复：原 broker 单槽在并发轮次下串扰，已移除）；可见性由
   // contextManagementMode 推导的 hideTools 控制——harness 时整族对模型隐藏。
   registerBuiltIn(createContextStatusTool());
+  // 工作区记忆（TASK-179）：memoryRepo 挂全库 driver（数据按 workspaceRoot 列自作用域）；
+  // 工具常驻注册（可经 builtInTools 裁剪），读写开关由 agent-loop 轮次快照控制——
+  // memory.generate=false 隐藏 save/forget、memory.use=false 隐藏 recall（默认 false，opt-in）
+  const memoryRepo = new MemoryRepository(driver);
+  const sessionMemoryDigest = new SessionMemoryDigestStore();
+  for (const t of createMemoryTools({
+    memoryRepo,
+    loadMemoryConfig: () => configResolver.resolve("memory"),
+  })) {
+    registerBuiltIn(t);
+  }
   registerBuiltIn(createContextArchiveTool());
   registerBuiltIn(createContextRecallTool());
   registerBuiltIn(createToolSearchTool());
@@ -1032,6 +1048,9 @@ export function createHarnessServer(options: ServerOptions = {}) {
     eventSink,
     mcpReadyWaiter: mcpHost ? (ms) => mcpHost!.waitUntilReady(ms) : undefined,
     mcpServerBriefs: mcpHost ? () => mcpHost!.serverBriefs() : undefined,
+    // 工作区记忆（TASK-179）：digest 会话期快照与 agent-loop / context-material 同源
+    memoryRepo,
+    sessionMemoryDigest,
     // TASK-052 成本记账：turn 收尾按计价表折算 USD 后落账（fail-open）
     costRecorder: async (entry) => {
       const pricing = pricingTable.priceFor(entry.model);
@@ -1473,6 +1492,80 @@ export function createHarnessServer(options: ServerOptions = {}) {
       isDefault: true,
     });
   });
+
+  // 工作区记忆管理面（TASK-180，设计 workspace-memory-design.md §5.4）：
+  // console 记忆分区的 CRUD 数据源。数据按 workspace.rootPath 作用域（拍板结论 1），
+  // 路由只做装配：仓储类型化错误（MemoryRepoError.status）直接映射 HTTP 状态码。
+  const memoryRouteError = (
+    c: { json: (b: unknown, s: 400 | 404 | 409 | 500) => Response },
+    e: unknown
+  ): Response => {
+    // 500 分支固定文案：非类型化异常的消息可能携带内部细节，不回显给客户端；
+    // MemoryRepoError 的消息是面向用户/面板的 curated 行为指引，原样透传
+    const status = e instanceof MemoryRepoError ? e.status : 500;
+    const message = e instanceof MemoryRepoError ? e.message : "internal error";
+    return c.json({ error: message }, status);
+  };
+
+  app.get("/api/memory", async (c) => {
+    const workspaceId = c.req.query("workspaceId") ?? "";
+    const workspace = workspaceId ? await workspaceRepo.get(workspaceId) : null;
+    if (!workspace) return c.json({ error: "workspace not found" }, 404);
+    // 读侧打码（防历史脏数据）：写入口已拒绝式脱敏，此为第二道防线
+    const memories = (await memoryRepo.listByWorkspace(workspace.rootPath)).map((m) => ({
+      ...m,
+      title: redactSecrets(m.title),
+      ...(m.detail !== undefined ? { detail: redactSecrets(m.detail) } : {}),
+    }));
+    return c.json({ workspaceId, memories });
+  });
+
+  app.patch("/api/memory/:id", async (c) => {
+    const body = await c.req.json().catch(() => ({}));
+    const patch: { title?: string; detail?: string; category?: string } = {};
+    for (const key of ["title", "detail", "category"] as const) {
+      const value = (body as Record<string, unknown>)[key];
+      if (value === undefined) continue;
+      if (typeof value !== "string") {
+        return c.json({ error: `字段 ${key} 必须为字符串` }, 400);
+      }
+      patch[key] = value;
+    }
+    // 面板编辑与模型工具同一写入口径：疑似凭据拒绝（错误信息只出示打码样例）
+    const secretHit = scanSecretHit(patch.title, patch.detail);
+    if (secretHit) {
+      return c.json(
+        {
+          error: `拒绝保存：疑似${secretHit.label}（${secretHit.maskedSample}）。凭据值走 secretStore，记忆只记事实本身`,
+        },
+        400,
+      );
+    }
+    try {
+      return c.json({ memory: await memoryRepo.replace(c.req.param("id"), patch) });
+    } catch (e) {
+      return memoryRouteError(c, e);
+    }
+  });
+
+  for (const action of ["pause", "resume", "forget", "restore"] as const) {
+    app.post(`/api/memory/:id/${action}`, async (c) => {
+      const id = c.req.param("id");
+      try {
+        const memory =
+          action === "pause"
+            ? await memoryRepo.setPaused(id, true)
+            : action === "resume"
+              ? await memoryRepo.setPaused(id, false)
+              : action === "forget"
+                ? await memoryRepo.forget(id)
+                : await memoryRepo.restore(id);
+        return c.json({ memory });
+      } catch (e) {
+        return memoryRouteError(c, e);
+      }
+    });
+  }
 
   // TASK-087/084 的 bodyLimit 已前移至鉴权前统一注册（见中间件装配段）——
   // 此处原注册点在 PATCH 路由之后会使那两条路由绕过上限，已删除。
@@ -2995,6 +3088,9 @@ export function createHarnessServer(options: ServerOptions = {}) {
     compactor,
     executionHub,
     checkpointsRepo,
+    // 工作区记忆（TASK-179）：审视面与实跑同源（快照 peek 优先，miss 自算 touch:false）
+    memoryRepo,
+    sessionMemoryDigest,
   });
 
   /** workspace 缺失的统一出口（会话指向已删除的工作区） */
@@ -3688,9 +3784,13 @@ export function createHarnessServer(options: ServerOptions = {}) {
 
   return {
     app,
+    /** 底层存储驱动（测试种子数据 / 宿主诊断入口；:memory: 为内存库） */
+    driver,
     workspaceRepo,
     sessionRepo,
     settingsRepo,
+    /** 记忆仓储（TASK-180，测试/宿主种子数据入口） */
+    memoryRepo,
     /** 配置中心仓储（TASK-108 evals 需要按臂 patch execution 命名空间；宿主注入点） */
     harnessConfigRepo,
     toolRegistry,

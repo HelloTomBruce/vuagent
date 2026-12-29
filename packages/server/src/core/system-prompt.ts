@@ -477,6 +477,12 @@ export interface BuildSystemPromptOptions {
   /** 已连接 MCP server 握手元信息（server 级开关关闭的 server 不在其中——宿主过滤）；
    *  仅 instructions 非空的 server 成节注入，空数组/缺省不注入 */
   mcpBriefs?: McpPromptBrief[];
+  /**
+   * 工作区记忆摘要正文（TASK-179，memory.use 开启时由 agent-loop 注入）：
+   * 会话级快照（SessionMemoryDigestStore），本会话内逐字节稳定（KV-cache 前缀约束）；
+   * 缺省/空串不注入（golden 组装零扰动）。
+   */
+  memoryDigest?: string;
 }
 
 /** MCP server 握手元信息（mcp-host.serverBriefs 投影）：instructions 为
@@ -533,6 +539,22 @@ export function buildDeferredToolsBlock(
   ].join("\n");
 }
 
+/**
+ * 工作区记忆摘要块（TASK-179）：正文由 MemoryRepository.activeDigest 产出
+ * （条目行 `- [分类] 标题` + 截断提示行），这里只补块头与使用指引。
+ * 只放标题索引不放全文——细节经 memory_recall 按需检索（设计 §4 读取瀑布）。
+ */
+export function buildMemoryDigestBlock(digestText: string): string {
+  const body = digestText.trim();
+  if (!body) return "";
+  return [
+    "## 工作区记忆（跨会话经验）",
+    "以下是历史会话沉淀的本工作区经验索引（只读）：细节用 `memory_recall` 按关键词检索全文，" +
+      "沉淀新经验用 `memory_save`（原子化、修正旧说法用 supersedeId），过时记忆用 `memory_forget` 遗忘。",
+    body,
+  ].join("\n");
+}
+
 /* ==========================================================================
    系统提示块化（上下文审视面）
    ========================================================================== */
@@ -554,6 +576,7 @@ export type PromptBlockId =
   | "deferred-tools"
   | "references"
   | "mcp-servers"
+  | "memory-digest"
   | "finish-task"
   | "context-management"
   | "project-instructions"
@@ -725,6 +748,13 @@ export const systemPromptRegistry = new PromptSectionRegistry()
     source: "builtin",
     order: 95,
     render: (opts) => textBlock(buildMcpServersBlock(opts.mcpBriefs ?? [])),
+  })
+  .register({
+    id: "memory-digest",
+    label: "工作区记忆",
+    source: "workspace",
+    order: 97,
+    render: (opts) => textBlock(buildMemoryDigestBlock(opts.memoryDigest ?? "")),
   })
   .register({
     id: "finish-task",

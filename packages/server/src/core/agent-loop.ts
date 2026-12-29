@@ -33,13 +33,15 @@ import {
 } from "./system-prompt.js";
 import type { SkillRegistry } from "./skill-registry.js";
 import { parseReferenceDeclarations, resolveReferences } from "./references.js";
+import type { MemoryRepository } from "../storage/repositories/memory.repository.js";
+import { SessionMemoryDigestStore } from "./memory-digest.js";
 import { resolveProjectInstructions } from "./workspace-instructions.js";
 import { resolveEffectivePermissionMode } from "./permissions.js";
 import { buildDriverForProfile, fallbackApiKeyEnv, profileNeedsApiKey } from "./driver-factory.js";
 import { defaultNamespaceValues, getNamespaceSchema } from "./config-schema.js";
 import { resolveContextWindow } from "./model-catalog.js";
 import type { McpPromptBrief } from "./system-prompt.js";
-import { computeBaseHiddenTools, resolveToolExposure } from "./tool-exposure.js";
+import { computeBaseHiddenTools, resolveToolExposure, withoutMemoryManagedTools } from "./tool-exposure.js";
 import { resolveContextPolicy } from "./context-policy.js";
 import {
   FallbackChainDriver,
@@ -67,6 +69,11 @@ import { executeToolCallStep, toolReplayKey } from "./tool-step-executor.js";
 import { LiveContextHandle } from "./context-handle.js";
 import { defaultServerCopy, type ServerCopyFn } from "../locale/index.js";
 import { TOOL_SEARCH_TOOL_NAME } from "@vuagent/protocol";
+import {
+  MEMORY_SAVE_TOOL_NAME,
+  MEMORY_RECALL_TOOL_NAME,
+  MEMORY_FORGET_TOOL_NAME,
+} from "@vuagent/protocol";
 
 /**
  * TASK-101（v0.14 转正）：从续跑快照提取「豁免清单内工具」的重放表。
@@ -114,6 +121,7 @@ const EXECUTION_NS = getNamespaceSchema("execution")!;
 const TOOLS_NS = getNamespaceSchema("tools")!;
 const PROMPT_NS = getNamespaceSchema("prompt")!;
 const REFERENCES_NS = getNamespaceSchema("references")!;
+const MEMORY_NS = getNamespaceSchema("memory")!;
 
 
 /**
@@ -172,6 +180,10 @@ export interface AgentLoopServices {
   /** 已连接 MCP server 全貌投影：注入 system prompt MCP 块（server 级开关关闭的
    *  server 不在其中；工具级开关不影响——instructions 描述 server 整体） */
   mcpServerBriefs?: () => McpPromptBrief[];
+  /** 工作区记忆仓储（TASK-179）：缺省不注入（digest 块不出现、memory.* 工具不注册） */
+  memoryRepo?: MemoryRepository;
+  /** 会话级 digest 快照（KV-cache 前缀稳定）；与 memoryRepo 成对注入 */
+  sessionMemoryDigest?: SessionMemoryDigestStore;
 }
 
 /**
@@ -447,9 +459,37 @@ export class AgentLoop {
     // TASK-141：自动发现全局及项目根→工作区的 AGENTS.md / CLAUDE.md（含 .local.md），预算截断、异常降级
     const projectInstructions = await resolveProjectInstructions(promptCfg, workspace.rootPath);
 
+    // 工作区记忆（TASK-179）：memory 命名空间生效配置——use/generate 在轮次起点快照
+    //（与 toolConfig 全局禁用同一口径：运行中改配置下一轮生效，会话内不切换）
+    const memoryCfg =
+      (await this.services.configResolver?.resolve("memory")) ??
+      defaultNamespaceValues(MEMORY_NS);
+    const memoryUseEnabled = memoryCfg.use !== false;
+    const memoryGenerateEnabled = memoryCfg.generate !== false;
+    // digest 会话期快照（SessionMemoryDigestStore）：首轮计算（注入即消费，touch 命中条目），
+    // 本会话逐轮复用同一文本——KV-cache 前缀稳定（块序固定 + 内容会话内逐字节不变）
+    const memoryDigest =
+      memoryUseEnabled && this.services.memoryRepo && this.services.sessionMemoryDigest
+        ? (
+            await this.services.sessionMemoryDigest.resolve(
+              this.services.memoryRepo,
+              session.id,
+              workspace.rootPath,
+              {
+                maxChars: Number(memoryCfg.digestMaxChars ?? 1200),
+                ttlDays: Number(memoryCfg.ttlDays ?? 30),
+              }
+            )
+          ).text
+        : undefined;
+
     // 轮次级工具可见性快照（保前缀缓存：全局禁用集在轮次起点拍照，轮内保持 tools 列表稳定；
     // 运行中管理员新禁用的工具由 tool-guards 的 disabledGuard 在执行期实时拦截，下一轮再从列表移除）。
-    const globalDisabledAtStart = await this.services.toolConfigRepo.disabledNames();
+    // memory 三件不在 tool_configs 管辖内（评审拍板：启停唯一来源是 memory 命名空间）——
+    // 剔除存量残留，避免「工具页显示启用而模型不可见」的状态歧义。
+    const globalDisabledAtStart = withoutMemoryManagedTools(
+      await this.services.toolConfigRepo.disabledNames()
+    );
     const turnExtraDisabled = new Set<string>();
     const reqDisabledSet = new Set(
       Array.isArray(req.disabledTools)
@@ -474,6 +514,18 @@ export class AgentLoop {
 
     for (const t of registeredTools) {
       if (t.name === TOOL_SEARCH_TOOL_NAME) continue;
+      // 工作区记忆开关（TASK-179）：generate=false 隐藏写入对；use=false 隐藏 recall
+      if (
+        (t.name === MEMORY_SAVE_TOOL_NAME || t.name === MEMORY_FORGET_TOOL_NAME) &&
+        !memoryGenerateEnabled
+      ) {
+        turnExtraDisabled.add(t.name);
+        continue;
+      }
+      if (t.name === MEMORY_RECALL_TOOL_NAME && !memoryUseEnabled) {
+        turnExtraDisabled.add(t.name);
+        continue;
+      }
       if (reqDisabledSet.has(t.name)) {
         turnExtraDisabled.add(t.name);
         continue;
@@ -609,6 +661,8 @@ export class AgentLoop {
         // 已连接 MCP server 全貌（instructions + 命名空间工具清单）：
         // 模型开局即知各 server 是谁、官方建议怎么用（server 级开关关闭者不在投影中）
         mcpBriefs: this.services.mcpServerBriefs?.() ?? [],
+        // 工作区记忆摘要（TASK-179）：use=true 且仓储在场时注入会话期快照（缺省不注入）
+        memoryDigest,
         // 本轮模型可见工具名全集（exposure.visible 投影）：环境块内 bash_run
         // 执行机制提示按真实可见性注入——被 builtInTools 裁剪的工具不出现在提示词
         visibleToolNames: visibleCandidates.map((t) => t.name),

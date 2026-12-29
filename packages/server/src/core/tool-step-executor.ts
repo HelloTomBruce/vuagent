@@ -8,6 +8,7 @@ import type { EffectivePermissionMode } from "./permissions.js";
 import { resolveLivePermissionMode } from "./permissions.js";
 
 import { sanitizeForLog } from "../security.js";
+import { MEMORY_MANAGED_TOOL_NAMES } from "./tool-exposure.js";
 import { parsePartialJson } from "./stream-orchestrator.js";
 import { clipTrajectoryEvent, type TelemetryLedger } from "./telemetry.js";
 import type { ChatMessage } from "./context-compactor.js";
@@ -290,7 +291,14 @@ export async function* executeToolCallStep(
     decisions.push(decision);
 
     const toolDef = deps.toolRegistry.get(call.name);
-    const toolCfg = await deps.toolConfigRepo.get(call.name);
+    const rawToolCfg = await deps.toolConfigRepo.get(call.name);
+    // memory 三件的启停唯一来源是 memory 命名空间（评审拍板）——tool_configs 的
+    // per-tool 禁用记录对其不生效（enabled 归一为启用，与「缺记录=启用」等价），
+    // agent-loop 快照 / context-material 审视面 / 本守卫三处消费点同源（tool-exposure.ts）
+    const toolCfg =
+      rawToolCfg && MEMORY_MANAGED_TOOL_NAMES.has(call.name)
+        ? { ...rawToolCfg, enabled: true }
+        : rawToolCfg;
 
     // TASK-012 权限仲裁（评审 P0-2 修复）：
     // ① 请求级 req.permission 与会话级 session.permission 取交集，更严者生效。

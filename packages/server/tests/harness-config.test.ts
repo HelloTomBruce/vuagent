@@ -39,13 +39,14 @@ afterEach(() => {
 });
 
 describe("CONFIG_SCHEMA 描述表", () => {
-  it("包含 execution/security/tools/prompt/references/finops/envoy 七个命名空间，字段 key 在命名空间内唯一", () => {
+  it("包含 execution/security/tools/prompt/references/memory/finops/envoy 八个命名空间，字段 key 在命名空间内唯一", () => {
     expect(CONFIG_SCHEMA.map((ns) => ns.id)).toEqual([
       "execution",
       "security",
       "tools",
       "prompt",
       "references",
+      "memory",
       "finops",
       "envoy",
     ]);
@@ -222,9 +223,15 @@ describe("配置中心 HTTP 路由", () => {
       "tools",
       "prompt",
       "references",
+      "memory",
       "finops",
       "envoy",
     ]);
+
+    // 工作区记忆（TASK-178）：默认 use=false（opt-in）/ generate=true（拍板结论 2）
+    const mem = body.namespaces.find((ns) => ns.id === "memory")!;
+    expect(mem.values).toMatchObject({ use: false, generate: true, digestMaxChars: 1200, recallTopK: 5, ttlDays: 30 });
+    expect(mem.isDefault).toBe(true);
 
     const exec = body.namespaces.find((ns) => ns.id === "execution")!;
     expect(exec.values.maxSteps).toBe(0);

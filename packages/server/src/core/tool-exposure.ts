@@ -1,4 +1,4 @@
-import { TOOL_SEARCH_TOOL_NAME, VuagentContextToolNames } from "@vuagent/protocol";
+import { TOOL_SEARCH_TOOL_NAME, VuagentContextToolNames, VuagentMemoryToolNames } from "@vuagent/protocol";
 import { FINISH_TASK_TOOL_NAME } from "./finish-task.js";
 import { compareToolNames } from "./tool-registry.js";
 import type { HarnessTool } from "./types.js";
@@ -88,4 +88,24 @@ export function resolveToolExposure(input: ToolExposureInput): ToolExposure {
   if (!shouldDefer) baseHidden.add(TOOL_SEARCH_TOOL_NAME);
   const sent = visible.filter((t) => !(shouldDefer && t.deferrable === true));
   return { visible, deferrable, shouldDefer, sent, baseHidden };
+}
+
+/* ==========================================================================
+   工作区记忆三件的启停归属（TASK-180 评审拍板：分组 + 单一真理源）
+   ========================================================================== */
+
+/**
+ * memory_save / memory_recall / memory_forget 的启停唯一来源是 config memory
+ * 命名空间（generate=写入对、use=检索注入，agent-loop 轮次门控）——
+ * tool_configs 的 per-tool 记录对其不生效（工具页不提供这三件的独立开关）。
+ * 剔除口径在 agent-loop 快照 / context-material 审视面 / tool-step-executor
+ * 执行期守卫三处消费，名单来自 protocol（VuagentMemoryToolNames）勿手抄。
+ */
+export const MEMORY_MANAGED_TOOL_NAMES: ReadonlySet<string> = new Set(VuagentMemoryToolNames);
+
+/** 从工具页 per-tool 禁用名单中剔除 memory 三件（防御旧残留数据静默压住工具） */
+export function withoutMemoryManagedTools(names: ReadonlySet<string>): Set<string> {
+  const out = new Set(names);
+  for (const name of MEMORY_MANAGED_TOOL_NAMES) out.delete(name);
+  return out;
 }

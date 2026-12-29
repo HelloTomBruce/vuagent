@@ -8,7 +8,7 @@ import {
 } from "../src/index.js";
 
 describe("系统工具入参 Schema（TASK-055 契约收口）", () => {
-  it("注册表覆盖 13 个系统工具（含 finish_task、skill、tool_search 与 context.* 三件套）", () => {
+  it("注册表覆盖 16 个系统工具（含 finish_task、skill、tool_search、context.* 三件套与 memory.* 三件套）", () => {
     expect(Object.keys(VuagentSystemToolSchemas).sort()).toEqual(
       [
         "bash_run",
@@ -24,6 +24,9 @@ describe("系统工具入参 Schema（TASK-055 契约收口）", () => {
         "context_status",
         "context_archive",
         "context_recall",
+        "memory_save",
+        "memory_recall",
+        "memory_forget",
       ].sort()
     );
   });

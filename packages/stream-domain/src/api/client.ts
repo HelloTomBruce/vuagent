@@ -769,6 +769,56 @@ export function patchSkillEnabled(
 }
 
 /* ==========================================================================
+   工作区记忆管理面（TASK-180，workspace-memory-design.md §5.4）
+   ========================================================================== */
+
+/** 服务端 MemoryItemEntity 的 API 投影（字段与仓储实体同形） */
+export interface MemoryItemApi {
+  id: string;
+  workspaceRoot: string;
+  title: string;
+  detail?: string;
+  category: string;
+  status: "active" | "paused" | "archived";
+  confidence: number;
+  sourceSessionId?: string;
+  createdAt: number;
+  updatedAt: number;
+  lastUsedAt?: number;
+  supersededById?: string;
+}
+
+/** GET /api/memory?workspaceId：工作区记忆清单（不含 archived；最近使用优先） */
+export function listMemories(
+  workspaceId: string
+): Promise<{ workspaceId: string; memories: MemoryItemApi[] } | null> {
+  return httpGet(`/api/memory?workspaceId=${encodeURIComponent(workspaceId)}`);
+}
+
+/** PATCH /api/memory/:id：编辑（title/detail/category；查重冲突等服务端错误抛 Error） */
+export function editMemory(
+  id: string,
+  patch: { title?: string; detail?: string; category?: string }
+): Promise<{ memory: MemoryItemApi } | null> {
+  return httpSend<{ memory: MemoryItemApi }>(
+    `/api/memory/${encodeURIComponent(id)}`,
+    "PATCH",
+    patch
+  );
+}
+
+/** POST /api/memory/:id/:action：pause / resume / forget / restore（软删恢复） */
+export function memoryAction(
+  id: string,
+  action: "pause" | "resume" | "forget" | "restore"
+): Promise<{ memory: MemoryItemApi } | null> {
+  return httpSend<{ memory: MemoryItemApi }>(
+    `/api/memory/${encodeURIComponent(id)}/${action}`,
+    "POST"
+  );
+}
+
+/* ==========================================================================
    MCP Server 管理（Console MCP 设置页）
    ========================================================================== */
 

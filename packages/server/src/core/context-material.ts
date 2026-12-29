@@ -21,7 +21,9 @@ import {
   type SandboxEnforcement,
 } from "./system-prompt.js";
 import { resolveProjectInstructions } from "./workspace-instructions.js";
-import { computeBaseHiddenTools, resolveToolExposure } from "./tool-exposure.js";
+import { computeBaseHiddenTools, resolveToolExposure, withoutMemoryManagedTools } from "./tool-exposure.js";
+import type { SessionMemoryDigestStore } from "./memory-digest.js";
+import type { MemoryRepository } from "../storage/repositories/memory.repository.js";
 import type { ToolRegistry } from "./tool-registry.js";
 import type { HarnessTool } from "./types.js";
 import { TOOL_SEARCH_TOOL_NAME } from "@vuagent/protocol";
@@ -50,6 +52,7 @@ const EXECUTION_NS = getNamespaceSchema("execution")!;
 const TOOLS_NS = getNamespaceSchema("tools")!;
 const PROMPT_NS = getNamespaceSchema("prompt")!;
 const REFERENCES_NS = getNamespaceSchema("references")!;
+const MEMORY_NS = getNamespaceSchema("memory")!;
 
 /** 明细正文上限（超出截断并标记，前端提示「已截断」而非静默残缺） */
 const DETAIL_TEXT_LIMIT = 256 * 1024;
@@ -74,6 +77,10 @@ export interface ContextMaterialDeps {
   >;
   executionHub: { isRunning(sessionId: string): boolean };
   checkpointsRepo: CheckpointSnapshotSource;
+  /** 工作区记忆（TASK-179）：与 agent-loop 同源取数——缺省不注入（digest 块 omitted） */
+  memoryRepo?: MemoryRepository;
+  /** 会话级 digest 快照：peek 复用模型实跑文本（miss 才自算 touch:false，不污染保鲜期） */
+  sessionMemoryDigest?: SessionMemoryDigestStore;
 }
 
 /** 一级事实：不依赖历史消息 */
@@ -86,6 +93,7 @@ interface ContextEnv {
   toolsCfg: Record<string, unknown>;
   promptCfg: Record<string, unknown>;
   refsCfg: Record<string, unknown>;
+  memoryCfg: Record<string, unknown>;
 }
 
 /** 二级事实：提示词块 + 工具曝光度（同样不依赖历史消息） */
@@ -157,11 +165,12 @@ export function createContextMaterialBuilder(deps: ContextMaterialDeps) {
       model: profile.model,
       contextWindow: profile.contextWindow,
     });
-    const [execCfg, toolsCfg, promptCfg, refsCfg] = await Promise.all([
+    const [execCfg, toolsCfg, promptCfg, refsCfg, memoryCfg] = await Promise.all([
       namespace("execution", EXECUTION_NS),
       namespace("tools", TOOLS_NS),
       namespace("prompt", PROMPT_NS),
       namespace("references", REFERENCES_NS),
+      namespace("memory", MEMORY_NS),
     ]);
     const policy = resolveContextPolicy(execCfg);
     return {
@@ -173,6 +182,7 @@ export function createContextMaterialBuilder(deps: ContextMaterialDeps) {
       toolsCfg,
       promptCfg,
       refsCfg,
+      memoryCfg,
     };
   }
 
@@ -193,8 +203,23 @@ export function createContextMaterialBuilder(deps: ContextMaterialDeps) {
     })();
     const projectInstructions = await resolveProjectInstructions(promptCfg, workspace.rootPath);
 
+    // 工作区记忆摘要（TASK-179）：与 agent-loop 同源——优先 peek 会话期快照（模型实跑文本），
+    // miss（审视先于首轮 / 独立路由）才自算且 touch:false（观测不算消费，不污染保鲜期）
+    const memoryDigest = await (async () => {
+      if (env.memoryCfg.use === false || !deps.memoryRepo) return undefined;
+      const peeked = deps.sessionMemoryDigest?.peek(session.id);
+      if (peeked) return peeked.text;
+      const digest = await deps.memoryRepo.activeDigest(workspace.rootPath, {
+        maxChars: Number(env.memoryCfg.digestMaxChars ?? 1200),
+        ttlDays: Number(env.memoryCfg.ttlDays ?? 30),
+        touch: false,
+      });
+      return digest.text;
+    })();
+
     const registeredTools = deps.toolRegistry.list();
-    const globalDisabled = await deps.toolConfigRepo.disabledNames();
+    // 与 agent-loop 同口径：memory 三件不受 tool_configs 管辖（审视面不撒谎）
+    const globalDisabled = withoutMemoryManagedTools(await deps.toolConfigRepo.disabledNames());
     const baseHidden = computeBaseHiddenTools({
       tools: registeredTools,
       finishTaskMode: policy.finishTaskMode,
@@ -253,6 +278,8 @@ export function createContextMaterialBuilder(deps: ContextMaterialDeps) {
       skillCatalog,
       references,
       projectInstructions,
+      // 工作区记忆摘要（TASK-179）：与 agent-loop 同源（会话期快照优先），缺省 undefined 不注入
+      memoryDigest,
       visibleToolNames: exposure.visible.map((t: HarnessTool) => t.name),
       deferredTools: deferredForPrompt,
       promptConfig: {
