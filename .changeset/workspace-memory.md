@@ -1,7 +1,6 @@
 ---
 "@vuagent/protocol": minor
 "@vuagent/server": minor
-"@vuagent/stream-domain": minor
 "@vuagent/console": minor
 ---
 
