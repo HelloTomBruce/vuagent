@@ -39,8 +39,6 @@ async function load(id: string) {
   loading.value = false;
 }
 
-watch(() => props.workspaceId, load, { immediate: true });
-
 /** 变更条目重建为嵌套文件树（ VaFileTree 输入形态），文件节点挂状态徽标 */
 function buildChangedTree(entries: GitStatusEntry[]) {
   interface TmpNode {
@@ -112,6 +110,11 @@ import {
 const logOpen = ref(false);
 const logLoading = ref(false);
 const gitLog = ref<WorkspaceGitLog | null>(null);
+
+// immediate 同步执行 load（引用 gitLog/logOpen）——注册点必须在这些 ref
+// 初始化之后，否则 TDZ ReferenceError：fetch 永不发出、面板静默显示
+// 「读取 git 状态失败」（变化回调在挂载完成后触发，故面板常开时表现正常）
+watch(() => props.workspaceId, load, { immediate: true });
 
 function shortHash(hash: string): string {
   return hash.slice(0, 7);
