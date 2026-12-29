@@ -207,10 +207,27 @@ export function useChatStream(options: ChatStreamOptions, copy: VaCopyFn = ident
     if (sub.pendingBind) {
       const t = sub.pendingBind;
       sub.pendingBind = undefined;
+      // id 对齐服务端 turnId（重放查重失配修复）：乐观 turn 创建时是前端时间戳
+      // （turn-asst-<Date.now()>），而下方重放查重按 turn-asst-<event.turnId> 构造
+      // existingId——不对齐则 HMR/断连全量重放时查重必失配，同一轮次被重复
+      // append 成双胞胎气泡。绑定时内容尚空（turn_start 先于数据事件，TASK-054），
+      // 改 id 无渲染风险
+      if (event.type === "turn_start" && typeof event.turnId === "string") {
+        t.id = `turn-asst-${event.turnId}`;
+      }
       sub.liveTurn = t;
       return t;
     }
-    if (sub.liveTurn) return sub.liveTurn;
+    if (sub.liveTurn) {
+      // 早退分支补 id 对齐：pendingBind 可能被 turn_start 之外的首事件（乱序重放的
+      // text_delta 等）提前消费，真正 turn_start 到达时走本分支——前端时间戳形态
+      // 的 id（turn-asst-<数字>）仍需对齐服务端 turnId，否则后续重放查重失配。
+      // 已对齐/水合形态（turn-asst-turn-<ts>-<rand>）不被正则命中，不受影响
+      if (event.type === "turn_start" && /^turn-asst-\d+$/.test(sub.liveTurn.id)) {
+        sub.liveTurn.id = `turn-asst-${event.turnId}`;
+      }
+      return sub.liveTurn;
+    }
     // 2026-12-25 缺陷防御：全量重放/水合竞态下同 turnId 的轮可能已在列
     // （历史水合行、或上一轮心跳的全量重放）——复用并重置重建，绝不重复 append
     // （服务端 seq 已改会话级单调，这里是第二道保险：消息区一条都不多）
