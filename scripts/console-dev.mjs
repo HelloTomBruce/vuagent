@@ -20,14 +20,20 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const API_PORT = process.env.CONSOLE_API_PORT ?? "6881";
+const CHANNEL_PORT = process.env.CHANNEL_MGMT_PORT ?? "6882";
 
 const useShell = process.platform === "win32";
 const procs = [
   { name: "server", args: ["--filter", "@vuagent/server", "dev"], env: { PORT: API_PORT } },
+  // channel 独立管理进程（im-channel-design.md D2b dev 链路）：/api/channel/*
+  // 不落在 server（6881），由本进程裸起管理面供 vite 代理分流；进程挂了不影响
+  // server/web——面板会显示「无法读取通道状态」而不是崩整个 dev
+  { name: "channel", args: ["--filter", "@vuagent/channel-feishu", "dev"], env: { CHANNEL_MGMT_PORT: CHANNEL_PORT } },
   { name: "web", args: ["--filter", "@vuagent/console", "dev"], env: { CONSOLE_API_PORT: API_PORT } },
 ];
 
 console.log(`[console:dev] server API=http://localhost:${API_PORT}（与 CLI 默认 6880 错开）`);
+console.log(`[console:dev] channel 管理面=http://localhost:${CHANNEL_PORT}/api/channel/feishu`);
 console.log(`[console:dev] console web=http://localhost:6996\n`);
 
 let exiting = false;

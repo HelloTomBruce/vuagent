@@ -52,6 +52,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.13.9",
+    "@vuagent/channel-feishu": "workspace:*",
     "tsx": "^4.19.3",
     "typescript": "~5.9.2",
     "vitest": "^3.2.4"

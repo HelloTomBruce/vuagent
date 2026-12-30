@@ -30,5 +30,14 @@ module.exports = {
         dependencyTypesNot: ["type-only", "local"],
       },
     },
+    {
+      // 红线 4（im-channel-design.md D2）：channel-* 是独立能力包——server/protocol
+      // 禁止 import channel（依赖必须单向：channel → protocol/server 公开 HTTP 面），
+      // 主流程迭代不得被 channel 影响。CLI 接线（动态 import）不受此约束。
+      name: "channel-independence",
+      severity: "error",
+      from: { path: "^packages/(server|protocol)" },
+      to: { path: "^packages/channel-" },
+    },
   ],
 };

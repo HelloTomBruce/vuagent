@@ -1,0 +1,35 @@
+{
+  "name": "@vuagent/channel-feishu",
+  "version": "0.24.0",
+  "description": "Feishu (Lark) channel for a Vuagent harness server — mobile ops steward over public REST/SSE. Private package, never published.",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/HelloTomBruce/vuagent.git",
+    "directory": "packages/channel-feishu"
+  },
+  "scripts": {
+    "dev": "tsx watch src/dev-server.ts",
+    "typecheck": "vue-tsc --noEmit 2>/dev/null || tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@larksuiteoapi/node-sdk": "^1.78.0",
+    "@vuagent/protocol": "workspace:*"
+  },
+  "devDependencies": {
+    "tsx": "^4.19.3",
+    "typescript": "~5.9.2",
+    "vitest": "^3.2.4"
+  }
+}

@@ -64,6 +64,8 @@ interface CliArgs {
   session?: string;
   checkpoints: boolean;
   overwrite: boolean;
+  /** --no-channel：启动级禁用 IM 通道（im-channel-design D2b；缺省按 channels.json feature-detect） */
+  noChannel: boolean;
   noBackup: boolean;
   strategy?: "skip" | "overwrite";
   /** 输出语言：--lang flag > VUAGENT_LANG env > zh（parseArgs 内归一化） */
@@ -104,6 +106,7 @@ function parseArgs(argv: string[]): CliArgs {
     checkpoints: false,
     overwrite: false,
     noBackup: false,
+    noChannel: ["1", "true"].includes((process.env.VUAGENT_NO_CHANNEL || "").trim().toLowerCase()),
     lang: normalizeLang(process.env.VUAGENT_LANG),
   };
   const positional: string[] = [];
@@ -137,6 +140,7 @@ function parseArgs(argv: string[]): CliArgs {
       case "--checkpoints": args.checkpoints = true; break;
       case "--overwrite": args.overwrite = true; break;
       case "--no-backup": args.noBackup = true; break;
+      case "--no-channel": args.noChannel = true; break;
       case "--strategy": {
         const v = takeValue();
         if (v !== "skip" && v !== "overwrite") throw new Error(t("c.main.errStrategyInvalid", { value: v }));
@@ -282,8 +286,13 @@ async function start(args: CliArgs, t: CliCopyFn): Promise<void> {
     }
   }
 
-  // ④ 监听
-  const server = serve({ fetch: harness.app.fetch, port: args.port, hostname: args.host }, (info) => {
+  // ④ 监听（fetch 组合：/api/channel/* 由 channel 管理面接管，其余透传 harness——
+  // im-channel-design.md D2b；channel 包 feature-detect 动态加载，未安装返回 null 零成本）
+  const channelMgmt = args.noChannel ? null : await bootChannelOptional();
+  const channelFetch: typeof harness.app.fetch = channelMgmt
+    ? (req) => channelMgmt.handle(req).then((r) => r ?? harness.app.fetch(req))
+    : harness.app.fetch;
+  const server = serve({ fetch: channelFetch, port: args.port, hostname: args.host }, (info) => {
     const actualPort = info.port;
     args.port = actualPort;
     printBanner(args, paths, consoleRes.source, t);
@@ -451,3 +460,18 @@ main().catch((err) => {
   console.error(t("c.main.errStartupFailed", { message: err instanceof Error ? err.message : String(err) }));
   process.exit(1);
 });
+
+/**
+ * IM 通道 feature-detect 接线（im-channel-design.md D2/D2b）：
+ * @vuagent/channel-feishu 包已安装且 channels.json 启用时返回管理面（接管
+ * /api/channel/* 并按需拉起飞书长连接）；未安装 / --no-channel 返回 null，
+ * serve 主流程零影响。动态 import 保证未安装时不进依赖解析失败路径。
+ */
+async function bootChannelOptional(): Promise<import("@vuagent/channel-feishu").ManagementHandle | null> {
+  try {
+    const mod = await import("@vuagent/channel-feishu");
+    return await mod.bootFeishuChannel({ log: (m) => console.log(m) });
+  } catch {
+    return null; // 包未安装或启动失败——channel 永不影响 serve 主流程
+  }
+}
