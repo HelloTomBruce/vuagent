@@ -10,7 +10,7 @@
  */
 import { computed, nextTick, onMounted, onUnmounted, ref, useTemplateRef, watch } from "vue";
 import { useConsoleCopy, wbConsoleCopy } from "./console/locale";
-import { ArrowRight, ChevronDown, History, PanelRight, Route } from "@lucide/vue";
+import { ArrowRight, ChevronDown, History, Layers, PanelRight, Route } from "@lucide/vue";
 import { formatTokens, VaCommandMenu, VaComposer, VaConfirmHost, VaContextWindow, VaEmptyHero, VaMemoryPanel, VaPopover, VaQueueDock, VaSegmentedControl, VaSkeleton, VaSkillsPanel, VaToaster, VaTooltip, VaTrajectory, vaConfirm, vaToaster } from "@vuagent/ui";
 import { askText } from "./console/composables/useTextPrompt";
 import { useConsoleNotifications } from "./console/composables/useConsoleNotifications";
@@ -28,6 +28,8 @@ import InteractionPanel from "./console/components/settings/InteractionPanel.vue
 import ToolsPanel from "./console/components/settings/ToolsPanel.vue";
 import McpPanel from "./console/components/settings/McpPanel.vue";
 import ConfigPanel from "./console/components/settings/ConfigPanel.vue";
+import ChannelPanel from "./console/components/settings/ChannelPanel.vue";
+import ModesPanel from "./console/components/settings/ModesPanel.vue";
 import type { SettingsTab } from "./console/components/settings/types";
 import ConsoleChatView from "./console/components/ConsoleChatView.vue";
 import ConsoleContextTab from "./console/components/ConsoleContextTab.vue";
@@ -35,9 +37,11 @@ import ConsoleEnvoysTab from "./console/components/ConsoleEnvoysTab.vue";
 import ReasoningEffortMenu from "./console/components/ReasoningEffortMenu.vue";
 import {
   compactSession,
+  listModes,
   patchSession,
   fetchWorkspaceFiles,
   listEnvoyMissions,
+  type ModeItem,
 } from "./console/api/client";
 import {
   buildAttachmentPrefix,
@@ -493,6 +497,29 @@ const composerPermissions = computed(() =>
   permissionModes.value.map((p) => ({ id: p.id, label: p.label, desc: p.desc }))
 );
 
+/** 模式（mode-profile-design.md P0-b）：新会话起始页选择；"" = 全局（走全局配置兜底）。
+ *  初值取面板设置的「新建默认」（localStorage），列表打开设置页时也会共享同一份数据源 */
+const selectableModes = ref<ModeItem[]>([]);
+const welcomeModeId = ref(localStorage.getItem("va.defaultModeId") || "global");
+const welcomeModeLabel = computed(() => {
+  if (!welcomeModeId.value) return t("console.root.modeSeatNone");
+  return selectableModes.value.find((m) => m.id === welcomeModeId.value)?.name ?? t("console.root.modeSeatNone");
+});
+watch(
+  isNewChat,
+  (isNew) => {
+    if (!isNew) return;
+    void listModes().then((list) => {
+      selectableModes.value = (list ?? []).filter((m) => m.selectable !== false);
+      // 本地默认已被删除 → 回落全局
+      if (welcomeModeId.value && !selectableModes.value.some((m) => m.id === welcomeModeId.value)) {
+        welcomeModeId.value = "global";
+      }
+    });
+  },
+  { immediate: true }
+);
+
 /** 上下文窗口仪表分段：优先消费 usage 事件的协议级分段(system/tools/history)；
  *  无分段（旧服务端/沙箱演示流/新会话未运行）时降级为单段「对话历史」 */
 const ctxParts = computed<ContextPart[]>(() =>
@@ -854,6 +881,8 @@ async function handleSend(promptOverride?: string, queueItemId?: string) {
       title: prompt.slice(0, 24),
       activeModelProfileId: activeModel.value,
       permission: activePermission.value,
+      // 模式（mode-profile-design.md P0-b）：新建会话默认模式（面板内设置，localStorage 本地偏好）
+      modeId: welcomeModeId.value && welcomeModeId.value !== "global" ? welcomeModeId.value : undefined,
     });
     if (newSess) {
       currentSessionId = newSess.id;
@@ -1035,6 +1064,29 @@ function quickFillPrompt(text: string) {
             >
               <template #actions>
                 <!-- 上下文窗口仪表（VaContextWindow，点击展开分段面板；VaPopover 托管定位/外部点击/Esc） -->
+                <!-- 模式（mode-profile-design.md P0-b）：新会话在起始页选择，随首条消息建会话时生效 -->
+                <VaPopover placement="top-start" :offset="8">
+                  <template #trigger>
+                    <button class="va-console__seat-btn" type="button">
+                      <Layers :size="12" />
+                      <span class="va-console__seat-text">{{ welcomeModeLabel }}</span>
+                      <ChevronDown :size="11" />
+                    </button>
+                  </template>
+                  <div class="va-console__mode-panel">
+                    <button
+                      v-for="m in selectableModes"
+                      :key="m.id"
+                      class="va-console__mode-item"
+                      :class="{ 'va-console__mode-item--on': welcomeModeId === m.id }"
+                      type="button"
+                      @click="welcomeModeId = m.id"
+                    >
+                      {{ m.name }}
+                    </button>
+                  </div>
+                </VaPopover>
+
                 <VaPopover placement="top-start" :offset="8">
                   <template #trigger>
                     <button class="va-console__seat-btn" type="button">
@@ -1347,6 +1399,12 @@ function quickFillPrompt(text: string) {
           @verify-capabilities="verifyCapabilities"
         />
       </template>
+      <template #modes>
+        <ModesPanel
+          :active-session-id="activeSessionId ?? undefined"
+          :session-running="sessions.find((s) => s.id === activeSessionId)?.isRunning === true"
+        />
+      </template>
       <template #appearance>
         <AppearancePanel />
       </template>
@@ -1478,6 +1536,9 @@ function quickFillPrompt(text: string) {
           @patch="(key, value) => onConfigPatch('prompt', key, value)"
           @reset="onConfigReset('prompt')"
         />
+      </template>
+      <template #channel>
+        <ChannelPanel />
       </template>
     </SettingsModal>
 

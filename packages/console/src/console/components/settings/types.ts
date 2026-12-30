@@ -8,6 +8,7 @@ import type { InteractionSettings } from "../../composables/useInteractionSettin
 /** 设置弹窗左导航 tab 标识；新增设置页时扩展此联合类型 + SETTINGS_TABS */
 export type SettingsTab =
   | "models"
+  | "modes"
   | "appearance"
   | "interaction"
   | "tools"
@@ -16,7 +17,8 @@ export type SettingsTab =
   | "mcp"
   | "execution"
   | "security"
-  | "prompt";
+  | "prompt"
+  | "channel";
 
 /** 左导航条目描述 */
 export interface SettingsTabDescriptor {
@@ -30,6 +32,7 @@ export interface SettingsTabDescriptor {
 /** 设置弹窗左导航描述表（顺序即渲染顺序；title/description 存 i18n 键，消费方 t() 解析——非 setup 模块不持有实例） */
 export const SETTINGS_TABS: SettingsTabDescriptor[] = [
   { id: "models", title: "console.settings.tabs.models.title", description: "console.settings.tabs.models.description" },
+  { id: "modes", title: "console.settings.tabs.modes.title", description: "console.settings.tabs.modes.description" },
   { id: "appearance", title: "console.settings.tabs.appearance.title", description: "console.settings.tabs.appearance.description" },
   { id: "interaction", title: "console.settings.tabs.interaction.title", description: "console.settings.tabs.interaction.description" },
   { id: "tools", title: "console.settings.tabs.tools.title", description: "console.settings.tabs.tools.description" },
@@ -39,6 +42,7 @@ export const SETTINGS_TABS: SettingsTabDescriptor[] = [
   { id: "execution", title: "console.settings.tabs.execution.title", description: "console.settings.tabs.execution.description" },
   { id: "security", title: "console.settings.tabs.security.title", description: "console.settings.tabs.security.description" },
   { id: "prompt", title: "console.settings.tabs.prompt.title", description: "console.settings.tabs.prompt.description" },
+  { id: "channel", title: "console.settings.tabs.channel.title", description: "console.settings.tabs.channel.description" },
 ];
 
 /** 交互设置项描述条目：一行式 toggle（标题 + 一句话说明 + switch） */

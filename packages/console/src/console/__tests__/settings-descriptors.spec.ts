@@ -17,9 +17,10 @@ import {
 } from "../components/settings/types";
 
 describe("SETTINGS_TABS（设置弹窗左导航描述表）", () => {
-  it("包含模型/外观/交互/工具/技能/记忆/MCP/执行/安全/提示词十个 tab，id 唯一且顺序稳定", () => {
+  it("包含模型/模式/外观/交互/工具/技能/记忆/MCP/执行/安全/提示词/IM通道十二个 tab，id 唯一且顺序稳定", () => {
     expect(SETTINGS_TABS.map((t) => t.id)).toEqual([
       "models",
+      "modes",
       "appearance",
       "interaction",
       "tools",
@@ -29,6 +30,7 @@ describe("SETTINGS_TABS（设置弹窗左导航描述表）", () => {
       "execution",
       "security",
       "prompt",
+      "channel",
     ]);
     expect(new Set(SETTINGS_TABS.map((t) => t.id)).size).toBe(SETTINGS_TABS.length);
   });
