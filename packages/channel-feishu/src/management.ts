@@ -24,6 +24,10 @@ export interface ChannelsFile {
     appSecret?: string;
     /** 审批卡推送目标 chatId（管理员单聊；enable 后首次私聊自动记录） */
     targetChatId?: string;
+    /** 管家落点：IM 新建会话归属的工作区（id 或名称） */
+    workspace?: string;
+    /** 聚焦指针（chatId → sessionId；重启恢复 IM 聚焦） */
+    focus?: Record<string, string>;
   };
 }
 
@@ -52,12 +56,23 @@ export function resolveChannelConfig(
   const token = f?.token || env.VUAGENT_TOKEN;
   const allowedUserIds = f?.allowedUserIds ?? [];
   if (!f?.enabled || !appId || !appSecret) return null;
-  return { baseUrl, ...(token ? { token } : {}), allowedUserIds, feishu: { appId, appSecret } };
+  return {
+    baseUrl,
+    ...(token ? { token } : {}),
+    allowedUserIds,
+    feishu: { appId, appSecret },
+    // 管家落点（steward-mode-design P1-b）
+    channelTag: "feishu",
+    steward: { ...(f.workspace ? { workspace: f.workspace } : {}) },
+  };
 }
 
 export interface ManagementHandle {
   /** CLI fetch 组合层调用：命中 /api/channel/* 返回 Response，否则 null（透传 harness） */
   handle(req: Request): Promise<Response | null>;
+  /** 聚焦指针持久化（P1-b：重启后 IM 聚焦不丢） */
+  readFocus(): Record<string, string>;
+  saveFocus(chatId: string, sessionId: string): void;
   /** 当前是否处于启用状态（CLI 启动时据此决定是否拉起 runtime） */
   isEnabled(): boolean;
   getConfig(): ChannelConfig | null;
@@ -100,6 +115,16 @@ export function createManagement(opts?: {
 
     isEnabled() {
       return resolveChannelConfig(readState(file), env) !== null;
+    },
+
+    readFocus() {
+      return readState(file).feishu?.focus ?? {};
+    },
+
+    saveFocus(chatId, sessionId) {
+      const state = readState(file);
+      const focus = { ...(state.feishu?.focus ?? {}), [chatId]: sessionId };
+      writeState(file, { ...state, feishu: { ...state.feishu, focus, enabled: state.feishu?.enabled === true } });
     },
 
     getConfig() {

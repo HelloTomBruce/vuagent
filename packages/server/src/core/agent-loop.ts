@@ -11,6 +11,8 @@ import {
 import type { WorkspaceRepository } from "../storage/repositories/workspace.repository.js";
 import type { SessionRepository } from "../storage/repositories/session.repository.js";
 import type { SessionEntity } from "../storage/interfaces.js";
+import { filterByRefSet } from "./mode-resolver.js";
+import type { ModeRefSet } from "../storage/interfaces.js";
 import type { CheckpointRepository } from "../storage/repositories/checkpoint.repository.js";
 import type { SettingsRepository } from "../storage/repositories/settings.repository.js";
 import type { ToolConfigRepository } from "../storage/repositories/tool-config.repository.js";
@@ -189,6 +191,9 @@ export interface AgentLoopServices {
    *  并集）；缺省不注入 = 无模式体系，行为与历史逐字节一致。附加 systemContext 走
    *  req.modeSystemContext（chat 路由解析后随 claimTurn 传入），不经本钩子。 */
   modeDisabledTools?: (session: SessionEntity) => Promise<string[]>;
+  /** 模式技能/MCP 引用面（P0-c）：技能目录与 MCP briefs 按会话模式过滤；
+   *  缺省不注入 = 无模式体系，行为与历史逐字节一致 */
+  modeRefs?: (session: SessionEntity) => Promise<{ skills?: ModeRefSet; mcp?: ModeRefSet }>;
 }
 
 /**
@@ -447,9 +452,16 @@ export class AgentLoop {
     // 系统提示词（TASK-014 重构）：运行环境披露（平台/OS/shell/日期/git）
     // + 权限模式声明 + 操作纪律 + 工作区/会话自定义指令，对标 Codex ## Environment 机制
     // TASK-095：技能目录（name+description 摘要级）——registry 未注入时为空数组（目录块不出现）
-    const skillCatalog = this.services.skillRegistry
+    // 模式技能/MCP 引用面（P0-c）：轮次起点取一次，技能目录与 briefs 共用
+    const modeRefs = (await this.services.modeRefs?.(session)) ?? {};
+    const skillCatalogFull = this.services.skillRegistry
       ? await this.services.skillRegistry.list(workspace.rootPath)
       : [];
+    // 模式技能面（P0-c）：enabled 白名单 / disabled 黑名单，动态过滤（引用已
+    // 删除的技能名是天然 no-op）；未注入 modeRefs = 不过滤，行为与历史一致
+    const skillCatalog = modeRefs.skills
+      ? filterByRefSet(skillCatalogFull, modeRefs.skills)
+      : skillCatalogFull;
 
     // TASK-096：外部知识源声明——references 命名空间 JSON → 解析 + 存在性验证（缺失降级跳过）
     const referencesResolved = await (async () => {
@@ -674,7 +686,7 @@ export class AgentLoop {
         projectInstructions,
         // 已连接 MCP server 全貌（instructions + 命名空间工具清单）：
         // 模型开局即知各 server 是谁、官方建议怎么用（server 级开关关闭者不在投影中）
-        mcpBriefs: this.services.mcpServerBriefs?.() ?? [],
+        mcpBriefs: modeRefs.mcp ? filterByRefSet(this.services.mcpServerBriefs?.() ?? [], modeRefs.mcp) : this.services.mcpServerBriefs?.() ?? [],
         // 工作区记忆摘要（TASK-179）：use=true 且仓储在场时注入会话期快照（缺省不注入）
         memoryDigest,
         // 本轮模型可见工具名全集（exposure.visible 投影）：环境块内 bash_run

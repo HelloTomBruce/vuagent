@@ -55,6 +55,10 @@ export class CommandRouter {
 
   /** 聚焦变化钩子：宿主据此订阅/切换会话流（session-state 数据源） */
   onFocusChange?: (chatId: string, sessionId: string) => void;
+  /** 聚焦指针持久化（P1-b：写 channels.json，重启恢复 IM 聚焦） */
+  onFocusPersist?: (chatId: string, sessionId: string) => void;
+  /** 聚焦指针初值（宿主在构造后、loadFocus() 前注入） */
+  initialFocus?: Record<string, string>;
   /** 聚焦会话的实时聚合状态（宿主注入；有数据时「产出」走聚合摘要层） */
   readonly sessionStates = new Map<string, SessionState>();
 
@@ -62,6 +66,13 @@ export class CommandRouter {
     private api: VuagentApiClient,
     private cfg: ChannelConfig
   ) {}
+
+  /** 聚焦指针恢复（宿主在构造后调用；initialFocus 未注入则 no-op） */
+  loadFocus(): void {
+    for (const [chatId, sessionId] of Object.entries(this.initialFocus ?? {})) {
+      this.focus.set(chatId, sessionId);
+    }
+  }
 
   /** 白名单判定（fail-closed：白名单为空 = 全部拒绝） */
   isAllowed(userId: string): boolean {
@@ -202,6 +213,7 @@ export class CommandRouter {
         { kind: "text", text: `序号 ${index} 不存在。请先回复「会话」刷新列表再进入。` },
       ];
     this.focus.set(chatId, s.id);
+    this.onFocusPersist?.(chatId, s.id);
     this.onFocusChange?.(chatId, s.id);
     return [{ kind: "text", text: `✅ 已聚焦「${s.title || "(未命名)"}」｜ ${statusMark(s)}。直接发文本即对话。` }];
   }
@@ -214,8 +226,9 @@ export class CommandRouter {
       workspaceId = ws[0]?.id;
     }
     if (!workspaceId) return [{ kind: "text", text: "暂无工作区，无法新建会话。" }];
-    const s = await this.api.createSession(workspaceId, title);
+    const s = await this.api.createSession(workspaceId, title, this.cfg.steward?.mode);
     this.focus.set(chatId, s.id);
+    this.onFocusPersist?.(chatId, s.id);
     this.onFocusChange?.(chatId, s.id);
     return [{ kind: "text", text: `🆕 会话已创建并聚焦「${s.title || title || "(未命名)"}」。直接发文本开始对话。` }];
   }
@@ -292,14 +305,26 @@ export class CommandRouter {
   }
 
   private async chat(chatId: string, text: string): Promise<ImReply[]> {
-    const id = this.focus.get(chatId);
-    if (!id)
-      return [
-        {
-          kind: "text",
-          text: "当前没有聚焦会话。先回复「会话」查看列表，再「进入 <序号>」或「新建」。",
-        },
-      ];
+    let id = this.focus.get(chatId);
+    if (!id) {
+      // 开口即对话（steward-mode-design P1-b）：无聚焦会话时自动建会话——
+      // 落点 = 配置的管家工作区（workspace 按名称/id 匹配）> 第一个工作区；
+      // 模式固定 steward（api-client 自动携带 x-vuagent-channel 头）
+      const ws = await this.api.listWorkspaces().catch(() => []);
+      const want = this.cfg.steward?.workspace;
+      const target = ws.find((w) => w.id === want || w.name === want) ?? ws[0];
+      if (!target) return [{ kind: "text", text: "暂无工作区，无法开始对话；请先创建工作区。" }];
+      const created = await this.api.createSession(
+        target.id,
+        text.slice(0, 24),
+        this.cfg.steward?.mode
+      );
+      id = created.id;
+      this.lastWorkspace.set(chatId, target.id);
+      this.focus.set(chatId, id);
+      this.onFocusPersist?.(chatId, id);
+      this.onFocusChange?.(chatId, id);
+    }
     const { text: reply, suspended, usage } = await this.api.chat(id, text);
     const parts: string[] = [];
     if (reply) parts.push(reply);

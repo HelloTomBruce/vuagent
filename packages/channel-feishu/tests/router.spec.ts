@@ -93,10 +93,34 @@ describe("CommandRouter", () => {
     expect(chatted).toEqual(["s1", "继续吧"]);
   });
 
-  it("无聚焦时发文本给引导回复", async () => {
-    const r = new CommandRouter(fakeApi(), CFG);
+  it("无聚焦时发文本 = 开口即对话（自动建会话落管家工作区并发送）", async () => {
+    const created: unknown[] = [];
+    const api = fakeApi({
+      listWorkspaces: async () => [{ id: "w1", name: "steward-ws", rootPath: "/tmp" }],
+      createSession: async (...a: unknown[]) => {
+        created.push(a);
+        return { id: "s-new", title: "你好", workspaceId: "w1" };
+      },
+      chat: async (...a: unknown[]) => {
+        // 断言发送到新会话
+        expect(a[0]).toBe("s-new");
+        return { text: "已开工", suspended: false };
+      },
+    });
+    const r = new CommandRouter(api, { ...CFG, steward: { workspace: "steward-ws", mode: "steward" } });
     const reply = await r.handle(msg("你好"));
-    expect(reply[0].text).toContain("没有聚焦会话");
+    expect(reply[0].text).toContain("已开工");
+    expect(created.length).toBe(1);
+    // 聚焦已建立：第二条文本直接进同一会话（不再新建）
+    await r.handle(msg("继续"));
+    expect(created.length).toBe(1);
+  });
+
+  it("开口即对话：无工作区时给引导回复", async () => {
+    const api = fakeApi({ listWorkspaces: async () => [] });
+    const r = new CommandRouter(api, CFG);
+    const reply = await r.handle(msg("你好"));
+    expect(reply[0].text).toContain("暂无工作区");
   });
 
   it("挂起命令列出待审批及摘要", async () => {

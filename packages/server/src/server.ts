@@ -155,7 +155,7 @@ import { CheckpointRepository } from "./storage/repositories/checkpoint.reposito
 import { SettingsRepository } from "./storage/repositories/settings.repository.js";
 import { ToolConfigRepository } from "./storage/repositories/tool-config.repository.js";
 import { ModeRepository, ModeValidationError } from "./storage/repositories/mode.repository.js";
-import { resolveModeOverlay } from "./core/mode-resolver.js";
+import { resolveModeOverlay, resolveModeRefs } from "./core/mode-resolver.js";
 import type { ModeEntity } from "./storage/interfaces.js";
 import { SkillConfigRepository } from "./storage/repositories/skill-config.repository.js";
 import { MemoryRepository } from "./storage/repositories/memory.repository.js";
@@ -185,6 +185,7 @@ import type { IModelDriver } from "./adapters/model-driver.js";
 import { OpenAICompatibleDriver } from "./adapters/openai-driver.js";
 import { FsEditTool, FsReadTool, FsWriteTool } from "./tools/system/fs-tools.js";
 import { BashRunTool, createBashRunTool } from "./tools/system/bash-tool.js";
+import { createStewardTools } from "./tools/steward/index.js";
 import { SeatbeltSandboxProvider } from "./core/sandbox/seatbelt-provider.js";
 import { WindowsAccountSandboxProvider } from "./core/sandbox/windows-account.js";
 import { resolveDataPaths } from "./storage/paths.js";
@@ -1061,6 +1062,12 @@ export function createHarnessServer(options: ServerOptions = {}) {
       const overlay = resolveModeOverlay(mode, new Set(toolRegistry.list().map((t) => t.name)));
       return overlay.disabledTools;
     },
+    // P0-c：技能/MCP 引用面（resolveModeRefs；无模式 → {}，行为与历史一致）
+    modeRefs: async (session) => {
+      if (!session.modeId || session.modeId === "global") return {};
+      const mode = await modeRepo.get(session.modeId).catch(() => null);
+      return resolveModeRefs(mode);
+    },
     mcpReadyWaiter: mcpHost ? (ms) => mcpHost!.waitUntilReady(ms) : undefined,
     mcpServerBriefs: mcpHost ? () => mcpHost!.serverBriefs() : undefined,
     // 工作区记忆（TASK-179）：digest 会话期快照与 agent-loop / context-material 同源
@@ -1099,6 +1106,28 @@ export function createHarnessServer(options: ServerOptions = {}) {
       void maybeAutoTurn(sessionId);
     },
   });
+
+  // 管家工具集（steward-mode-design §D2 / mode-profile-design P1）：全量注册；
+  // 可见性由 modeDisabledTools 面管——仅 modeId=steward 的会话可见，其余会话全禁。
+  // 缺省权限档兜底值与 chat 路由同源（security.defaultPermissionMode，缺省 review）——
+  // 运行期改档不影响已注册闭包（session_send 的权限链主源是 target.session.permission）
+  // 非阻塞预取（createHarnessServer 顶层非 async）：会话 send 真正执行时读变量，
+  // security 命名空间改档后下次 session_send 即生效
+  let stewardDefaultPermission = "review";
+  void configResolver
+    .resolve("security")
+    .then((v) => {
+      stewardDefaultPermission = String(v?.defaultPermissionMode ?? "review");
+    })
+    .catch(() => {});
+  for (const t of createStewardTools({
+    workspaceRepo,
+    sessionRepo,
+    executionHub,
+    defaultPermissionMode: stewardDefaultPermission,
+  })) {
+    registerBuiltIn(t);
+  }
 
   // 启动清扫（Redis 形态）：清理本实例上次进程崩溃/重启遗留的租约（fire-and-forget）
   if (lease) {
@@ -2983,11 +3012,14 @@ export function createHarnessServer(options: ServerOptions = {}) {
     const body = await c.req.json().catch(() => null);
     const guard = validateCreateSessionBody(body, resolveServerCopy(c.req.header("accept-language")));
     if (!guard.ok) return c.json({ error: guard.error }, 400);
-    // 模式校验（mode-profile-design.md §7）：必须存在且 selectable（steward 仅系统面）
+    // 模式校验（mode-profile-design.md §7）：必须存在且 selectable。通道约定
+    // （steward-mode-design P1-b）：非 selectable 模式（steward）仅系统面（IM 通道）
+    // 可建——请求须携带 x-vuagent-channel 头（防 console UI 误选的第一道闸；通道
+    // 自身另有 IM 用户白名单 + 管理面开关两层）
     if (guard.value.modeId) {
       const mode = await modeRepo.get(guard.value.modeId).catch(() => null);
       if (!mode) return c.json({ error: `Mode [${guard.value.modeId}] not found` }, 400);
-      if (mode.selectable === false) {
+      if (mode.selectable === false && !c.req.header("x-vuagent-channel")) {
         return c.json({ error: `Mode [${guard.value.modeId}] is not selectable for sessions` }, 400);
       }
     }

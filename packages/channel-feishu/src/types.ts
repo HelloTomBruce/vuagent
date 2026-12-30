@@ -88,4 +88,15 @@ export interface ChannelConfig {
     appId: string;
     appSecret: string;
   };
+  /**
+   * 管家落点（steward-mode-design P1-b）：IM 新建会话的归属工作区与模式。
+   * workspace 传 id 或名称；缺省回落第一个工作区。mode 固定 "steward"
+   * （服务端要求非 selectable 模式须带 x-vuagent-channel 头——api-client 自动携带）。
+   */
+  steward?: {
+    workspace?: string;
+    mode?: string;
+  };
+  /** 通道标识（自动携带 x-vuagent-channel 头；服务端据此放行非 selectable 模式建会话） */
+  channelTag?: string;
 }

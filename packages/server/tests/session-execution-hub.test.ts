@@ -117,7 +117,9 @@ describe("SessionExecutionHub 跨副本租约（LeaseOptions）", () => {
     );
 
     const first = await hub.claimTurn({ sessionId: "s-lease", workspaceId: "w", prompt: "p1" });
-    expect(first).toEqual({ ok: true });
+    // turnId 为 TASK-191 加法（steward session_send 消费）；既有断言只锁 ok 位
+    expect(first.ok).toBe(true);
+    if (first.ok) expect(typeof first.turnId).toBe("string");
 
     // 进程内互斥 + 跨副本租约均拒绝第二请求
     const second = await hub.claimTurn({ sessionId: "s-lease", workspaceId: "w", prompt: "p2" });

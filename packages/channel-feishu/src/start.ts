@@ -19,7 +19,15 @@ export interface ChannelRuntime {
 
 export function createChannelRuntime(
   cfg: ChannelConfig,
-  opts?: { transport?: ChannelTransport; api?: VuagentApiClient; log?: (m: string) => void }
+  opts?: {
+    transport?: ChannelTransport;
+    api?: VuagentApiClient;
+    log?: (m: string) => void;
+    /** 聚焦指针初值（来自 channels.json；重启恢复 IM 聚焦） */
+    initialFocus?: Record<string, string>;
+    /** 聚焦指针持久化回调（写 channels.json） */
+    onFocusPersist?: (chatId: string, sessionId: string) => void;
+  }
 ): ChannelRuntime & { adminChatIds: Set<string>; readonly bridge: ApprovalBridge | null } {
   const log = opts?.log ?? (() => {});
   const transport = opts?.transport ?? new FeishuTransport(cfg, lark as never);
@@ -42,12 +50,16 @@ export function createChannelRuntime(
     }
   }
 
+  // 聚焦指针恢复（P1-b：重启不丢 IM 聚焦）
+  router.initialFocus = opts?.initialFocus;
+  router.loadFocus();
   // 聚焦变化 → 建立会话流订阅喂 SessionState（进展/产出数据源）+ 学习管理员 chatId
   router.onFocusChange = (chatId, sessionId) => {
     if (!adminChatIds.has(chatId)) {
       adminChatIds.add(chatId);
       log(`[channel] 审批卡推送目标: ${chatId}`);
     }
+    router.onFocusPersist = opts?.onFocusPersist;
     stopStreamers.get(sessionId)?.();
     const state = new SessionState();
     router.sessionStates.set(sessionId, state);
@@ -113,7 +125,7 @@ export async function bootFeishuChannel(opts?: {
         return;
       }
       if (current) await current.stop();
-      current = createChannelRuntime(cfg, { log });
+      current = createChannelRuntime(cfg, { log, initialFocus: mgmt.readFocus(), onFocusPersist: (chatId, sessionId) => mgmt.saveFocus(chatId, sessionId) });
       await current.start();
     },
     stop: async () => {

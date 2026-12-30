@@ -35,7 +35,8 @@ export const RUN_EVENT_BUFFER_CAP = 2000;
 
 /** claimTurn 结果：ok=false 时 reason 区分冲突形态（路由据此映射 409 code） */
 export type ClaimTurnResult =
-  | { ok: true }
+  /** turnId：轮次派生后回读 activeRuns 登记（steward session_send 等编排方消费；既有调用方零影响） */
+  | { ok: true; turnId?: string }
   | { ok: false; reason: "running" | "preempt_timeout" };
 
 /**
@@ -250,10 +251,10 @@ export class SessionExecutionHub {
         return { ok: false, reason: "running" };
       }
       this.spawnRun(req, { turnId: leaseTurnId, leaseTtlMs: ttl }, opts.t);
-      return { ok: true };
+      return { ok: true, turnId: this.activeRuns.get(req.sessionId)?.turnId };
     }
     this.spawnRun(req, undefined, opts.t);
-    return { ok: true };
+    return { ok: true, turnId: this.activeRuns.get(req.sessionId)?.turnId };
   }
 
   /** 创建 run 并启动后台消费循环（同步登记，原子 wrt 事件循环） */

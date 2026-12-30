@@ -350,6 +350,13 @@ export const serverZhCN = {
 
   // ===== 工具描述（s.tools.<name>.description）：/api/tools 展示层 EN 本地化的 zh 镜像 =====
   // zh 值与工具定义处 description 逐字一致（漂移由 server 守卫测试钉住）；模型词汇表仍用定义处原文
+  "s.tools.workspace_list.description": "列出所有工作区及会话概览（总数/运行中）。管家操控入口：先看全局，再定位到具体工作区/会话。",
+  "s.tools.workspace_create.description": "创建工作区（name + rootPath 绝对路径）。rootPath 必须是本机已存在的目录；权限固定 read-write。",
+  "s.tools.session_list.description": "列出会话及状态（运行中/空闲）。workspaceId 缺省列全部工作区的会话；按更新时间倒序。",
+  "s.tools.session_detail.description": "单会话详情：标题/状态/所在工作区/最近更新时间/轮次数。",
+  "s.tools.session_create.description": "在指定工作区新建会话（可选标题）。创建后用 session_send 发任务。",
+  "s.tools.session_abort.description": "中止目标会话的运行中轮次（幂等：未在运行也返回成功）。",
+  "s.tools.session_send.description": "向目标会话派发一条用户消息（驱动其 agent 开跑）。**非阻塞**：立即返回 turnId，进展用 session_detail 轮询。目标会话运行中会返回冲突（先 session_abort 或稍后再试）。",
   "s.tools.bash_run.description": "在工作区根目录下通过系统默认 shell 执行命令（POSIX 为 /bin/sh -c；高风险动作，默认需人工审批）。\n执行契约：\n- 返回 { exitCode, stdout, stderr }。非零退出码【不】抛异常，照常返回三者，由你结合输出判断——grep 无匹配、条件检测等合法场景退出码也是非零。\n- 若返回 sandboxRefused:true（附 hint 指引）：表示沙箱策略拒绝或墙未能建立（fail-closed），命令未在宿主机执行；属策略拒绝，不要换路径或换 shell 写法重试绕过，应向用户说明并请示。\n- stdout/stderr 各超过约 30000 字符时保留末尾并标注截断长度（失败诊断信息通常在末尾）；空输出不代表失败，以 exitCode 为准。\n- 每次调用都是全新 shell：cd、export、source、后台作业不会跨调用保留，需要时用 && 或 ; 串成一条命令。\n- && 链语义：任一环节失败（非零退出）后，后续命令不再执行，整体退出码为失败环节的退出码——把探测命令接进 && 链之前，先想清楚它失败会静默跳过后续动作。\n- 默认超时 30000ms（可用 timeoutMs 调整）；超时进程被杀死，返回 timedOut:true 与已产生的部分输出。有效超时另受执行器 60s 兜底上限约束。\n- 无法响应交互式输入：优先非交互式用法（-y/--yes、重定向、管道喂输入），交互式命令会挂起直至超时。\n- 命令在工作区根目录启动；工作区内文件读写与检索请优先使用 fs_read/fs_write/fs_edit/glob/grep 专用工具。direct 模式下 bash 不受工作区路径限制（路径限制仅作用于 fs_* 工具，勿依赖此假设保护工作区外文件，涉及敏感路径如 ~/.ssh 的命令会触发硬底线人工审批）；开启系统沙箱后，越界访问或访问白名单外网络属于策略拒绝（fail-closed），不要换路径或换 shell 写法重试绕过。\n- 子进程环境变量默认净化（safe：仅保留 PATH/HOME 等基础白名单，密钥类变量一律剥离，printenv 读不到 API key）；可在「设置 → 工具」切 strict（最小集）或 inherit（完整继承服务进程环境，密钥可被读出，慎用）。",
   "s.tools.context_archive.description": "把早期轮次折叠为你亲自撰写的摘要（模型自管上下文的折叠通道）。\n执行契约：\n- startBlock 必须是第一个可归档块（从最老未归档块开始连续扩展），endBlock 为结束块（含）；\n- 末尾最近几块受保护不可归档；摘要必须保留任务目标、关键决策、重要数据与未完成事项；\n- 归档不等于丢失：原文永久保留，随时可用 context_recall 按标签/关键词找回；\n- 校验失败会返回具体原因与修正指引——请按指引调整参数后重试，不要放弃归档。",
   "s.tools.context_recall.description": "取回归档的历史原文（模型自管上下文的找回通道）。\n执行契约：\n- 不带参数返回全部归档元数据；tag 精确匹配 / keyword 在摘要与原文中模糊匹配；\n- full=true 返回匹配归档的原文消息（offset/limit 分页，单页上限 200 条）；\n- 归档确认无用后无需删除——归档不占当前上下文预算。",

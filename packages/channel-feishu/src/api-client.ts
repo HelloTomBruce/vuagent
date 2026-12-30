@@ -96,6 +96,8 @@ export class VuagentApiClient {
     const headers: Record<string, string> = {
       "content-type": "application/json",
       ...(this.cfg.token ? { authorization: `Bearer ${this.cfg.token}` } : {}),
+      // 通道标识：服务端据此放行非 selectable 模式（steward）的会话创建
+      ...(this.cfg.channelTag ? { "x-vuagent-channel": this.cfg.channelTag } : {}),
       ...((init?.headers as Record<string, string>) ?? {}),
     };
     const res = await this.fetchImpl(`${this.cfg.baseUrl}${path}`, {
@@ -125,10 +127,15 @@ export class VuagentApiClient {
     return this.json<SessionMeta[]>(`/api/sessions${q}`);
   }
 
-  createSession(workspaceId: string, title?: string): Promise<SessionMeta> {
+  createSession(workspaceId: string, title?: string, modeId?: string): Promise<SessionMeta> {
     return this.json<SessionMeta>("/api/sessions", {
       method: "POST",
-      body: JSON.stringify({ workspaceId, ...(title ? { title } : {}) }),
+      body: JSON.stringify({
+        workspaceId,
+        ...(title ? { title } : {}),
+        // steward 落点（steward-mode-design P1-b）：服务端凭 x-vuagent-channel 头放行
+        ...(modeId ? { modeId } : {}),
+      }),
     });
   }
 

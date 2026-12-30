@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createHarnessServer, SQLiteStorageDriver } from "../src/index.js";
-import { resolveModeOverlay, STEWARD_DISABLED_TOOLS } from "../src/core/mode-resolver.js";
+import { filterByRefSet, resolveModeOverlay, resolveModeRefs } from "../src/core/mode-resolver.js";
 
 /** 模式体系路由级验收（mode-profile-design.md §5/§7/§9）：临时库 + app.fetch */
 
@@ -157,6 +157,34 @@ describe("sessions × modeId 校验", () => {
   });
 });
 
+describe("resolveModeRefs + filterByRefSet（P0-c 技能/MCP 过滤矩阵）", () => {
+  const skills = [{ name: "a" }, { name: "b" }, { name: "gone" }];
+
+  it("resolveModeRefs：无模式 → 空；有模式透传引用面", () => {
+    expect(resolveModeRefs(null)).toEqual({});
+    expect(resolveModeRefs({ id: "m", name: "m" } as never)).toEqual({});
+    expect(resolveModeRefs({ id: "m", name: "m", skills: { disabled: ["x"] } } as never)).toEqual({
+      skills: { disabled: ["x"] },
+    });
+  });
+
+  it("白名单：保留集合内；已删除的引用名天然 no-op", () => {
+    const out = filterByRefSet(skills, { enabled: ["a", "phantom"] });
+    expect(out.map((x) => x.name)).toEqual(["a"]);
+  });
+
+  it("黑名单：剔除集合内", () => {
+    const out = filterByRefSet(skills, { disabled: ["a", "phantom"] });
+    expect(out.map((x) => x.name)).toEqual(["b", "gone"]);
+  });
+
+  it("未设置引用面 → 全量透传（浅拷贝）", () => {
+    const out = filterByRefSet(skills, undefined);
+    expect(out).toEqual(skills);
+    expect(out).not.toBe(skills);
+  });
+});
+
 describe("resolveModeOverlay（解析链纯函数判定矩阵）", () => {
   const registered = new Set(["fs_read", "fs_write", "bash_run", "web_fetch", "skill_use"]);
 
@@ -193,13 +221,21 @@ describe("resolveModeOverlay（解析链纯函数判定矩阵）", () => {
     expect(bl.disabledTools).not.toContain("finish_task");
   });
 
-  it("stewardToolset → 禁手裁剪叠加", () => {
+  it("stewardToolset → 白名单语义：注册集 − 管家工具集全禁（P1 白名单语义）", () => {
+    const reg = new Set(["fs_read", "fs_write", "bash_run", "session_list", "session_send", "finish_task"]);
     const overlay = resolveModeOverlay(
       { id: "steward", name: "管家", tools: { stewardToolset: true } } as never,
-      registered
+      reg
     );
-    for (const name of STEWARD_DISABLED_TOOLS) expect(overlay.disabledTools).toContain(name);
-    expect(overlay.disabledTools).not.toContain("fs_read");
+    // 管家工具集可用
+    expect(overlay.disabledTools).not.toContain("session_list");
+    expect(overlay.disabledTools).not.toContain("session_send");
+    // 其余全禁（含 bash/fs 禁手）
+    expect(overlay.disabledTools).toContain("fs_read");
+    expect(overlay.disabledTools).toContain("fs_write");
+    expect(overlay.disabledTools).toContain("bash_run");
+    // 保护名单：finish_task 永不禁
+    expect(overlay.disabledTools).not.toContain("finish_task");
   });
 
   it("permission/modelProfileId/systemContext 缺省透传；空串指令剔除", () => {
