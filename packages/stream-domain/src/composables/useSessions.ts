@@ -85,6 +85,8 @@ export function useSessions(options: SessionsOptions, copy: VaCopyFn = identityC
     title: string;
     activeModelProfileId?: string;
     permission?: string;
+    /** 模式绑定（mode-profile-design.md）：新建默认模式由调用方读取本地偏好传入 */
+    modeId?: string;
   }): Promise<SessionItem | null> {
     try {
       const newSess = await createSessionApi(payload);

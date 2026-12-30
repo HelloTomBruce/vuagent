@@ -10,6 +10,7 @@ import {
 } from "./budget-gate-controller.js";
 import type { WorkspaceRepository } from "../storage/repositories/workspace.repository.js";
 import type { SessionRepository } from "../storage/repositories/session.repository.js";
+import type { SessionEntity } from "../storage/interfaces.js";
 import type { CheckpointRepository } from "../storage/repositories/checkpoint.repository.js";
 import type { SettingsRepository } from "../storage/repositories/settings.repository.js";
 import type { ToolConfigRepository } from "../storage/repositories/tool-config.repository.js";
@@ -184,6 +185,10 @@ export interface AgentLoopServices {
   memoryRepo?: MemoryRepository;
   /** 会话级 digest 快照（KV-cache 前缀稳定）；与 memoryRepo 成对注入 */
   sessionMemoryDigest?: SessionMemoryDigestStore;
+  /** 模式（mode-profile-design.md）：会话 → 服务端权威禁用工具名集（与全局禁用取
+   *  并集）；缺省不注入 = 无模式体系，行为与历史逐字节一致。附加 systemContext 走
+   *  req.modeSystemContext（chat 路由解析后随 claimTurn 传入），不经本钩子。 */
+  modeDisabledTools?: (session: SessionEntity) => Promise<string[]>;
 }
 
 /**
@@ -488,7 +493,11 @@ export class AgentLoop {
     // memory 三件不在 tool_configs 管辖内（评审拍板：启停唯一来源是 memory 命名空间）——
     // 剔除存量残留，避免「工具页显示启用而模型不可见」的状态歧义。
     const globalDisabledAtStart = withoutMemoryManagedTools(
-      await this.services.toolConfigRepo.disabledNames()
+      new Set([
+        ...(await this.services.toolConfigRepo.disabledNames()),
+        // 模式叠加（mode-profile-design.md §4）：服务端权威禁用集（未注入 = 无叠加）
+        ...((await this.services.modeDisabledTools?.(session)) ?? []),
+      ])
     );
     const turnExtraDisabled = new Set<string>();
     const reqDisabledSet = new Set(
@@ -654,7 +663,12 @@ export class AgentLoop {
         workspace,
         effectiveMode,
         env: runtimeEnv,
-        sessionSystemContext: session.systemContext,
+        sessionSystemContext: [
+          session.systemContext,
+          req.modeSystemContext,
+        ]
+          .filter((s): s is string => typeof s === "string" && s.trim().length > 0)
+          .join("\n\n") || undefined,
         skillCatalog,
         references: referencesResolved,
         projectInstructions,

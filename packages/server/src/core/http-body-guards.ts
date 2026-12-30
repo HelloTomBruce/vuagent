@@ -145,6 +145,8 @@ export interface CreateSessionInput {
   activeModelProfileId?: string;
   permission?: string;
   systemContext?: string;
+  /** 模式绑定（mode-profile-design.md）：存在性/可选择性由路由层查 repo 校验 */
+  modeId?: string;
 }
 
 export function validateCreateSessionBody(
@@ -176,6 +178,9 @@ export function validateCreateSessionBody(
   if (body.systemContext !== undefined && typeof body.systemContext !== "string") {
     return { ok: false, error: copy("s.httpBodyGuards.systemContextInvalid") };
   }
+  if (body.modeId !== undefined) {
+    if (!nonEmptyString(body.modeId)) return { ok: false, error: copy("s.httpBodyGuards.modeIdRequired") };
+  }
   return {
     ok: true,
     value: {
@@ -184,6 +189,7 @@ export function validateCreateSessionBody(
       activeModelProfileId: body.activeModelProfileId as string | undefined,
       permission: body.permission as string | undefined,
       systemContext: body.systemContext as string | undefined,
+      modeId: body.modeId as string | undefined,
     },
   };
 }
@@ -197,6 +203,8 @@ export interface UpdateSessionInput {
   activeModelProfileId?: string;
   permission?: string;
   systemContext?: string;
+  /** 模式绑定（mode-profile-design.md）：模式存在性/可选择性由路由层查 repo 校验 */
+  modeId?: string;
 }
 
 /**
@@ -257,6 +265,14 @@ export function validateUpdateSessionBody(
   if ("systemContext" in body) {
     if (typeof body.systemContext !== "string") return { ok: false, error: copy("s.httpBodyGuards.systemContextInvalid") };
     out.systemContext = body.systemContext;
+  }
+  if ("modeId" in body) {
+    // presence 语义：显式传 null/"" 允许（解绑回落全局）；非空则必须是字符串
+    if (body.modeId !== null && body.modeId !== "" && !nonEmptyString(body.modeId)) {
+      return { ok: false, error: copy("s.httpBodyGuards.modeIdRequired") };
+    }
+    out.modeId = (body.modeId as string | null) ?? undefined;
+    if (out.modeId === "") out.modeId = undefined;
   }
   return { ok: true, value: out };
 }

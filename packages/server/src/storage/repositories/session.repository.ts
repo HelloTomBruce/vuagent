@@ -63,6 +63,8 @@ export class SessionRepository {
     permission?: string;
     systemContext?: string;
     approvalAllowlist?: string[];
+    /** 模式绑定（mode-profile-design.md；存在性/可选择性由路由层校验后透传） */
+    modeId?: string;
   }): Promise<SessionEntity> {
     const id = data.id || `sess-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const now = Date.now();
@@ -74,6 +76,7 @@ export class SessionRepository {
       activeModelProfileId: data.activeModelProfileId,
       permission: data.permission,
       systemContext: data.systemContext,
+      modeId: data.modeId,
       ...(data.approvalAllowlist?.length ? { approvalAllowlist: data.approvalAllowlist } : {}),
       turns: [],
       createdAt: now,

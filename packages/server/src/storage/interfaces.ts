@@ -79,6 +79,51 @@ export interface ModelProfileEntity {
 
 export type SessionStatus = "active" | "paused" | "finished" | "error";
 
+/* ==========================================================================
+   模式（mode-profile-design.md §2）：会话可选的场景预设包。
+   纯加法演进：没有 modeId 的会话走全局配置兜底，行为与既有逐字节一致。
+   ========================================================================== */
+
+/** 引用面（工具/技能/MCP 通用）：enabled 白名单与 disabled 黑名单互斥（校验器拒收双填） */
+export interface ModeRefSet {
+  enabled?: string[];
+  disabled?: string[];
+}
+
+export interface ModeToolSet extends ModeRefSet {
+  /** 管家工具集注入（steward 模式专用；注入 tools/steward + 裁剪 bash_run/fs_write） */
+  stewardToolset?: true;
+}
+
+export interface ModeExecutionOverrides {
+  bashEnvPolicy?: "safe" | "strict" | "inherit";
+  sandboxNetworkProfile?: "allowlist" | "open";
+}
+
+export interface ModeEntity {
+  id: string;
+  name: string;
+  description?: string;
+  /** 内置模式：拒删拒改（global / steward） */
+  builtin?: true;
+  /** 会话可选（默认 true）；steward=false 仅系统面（IM 通道）使用，API 校验器强制 */
+  selectable?: boolean;
+  tools?: ModeToolSet;
+  skills?: ModeRefSet;
+  mcp?: ModeRefSet;
+  /** 缺省模型档案（会话未显式指定 activeModelProfileId 时用） */
+  modelProfileId?: string;
+  /** 缺省权限档（会话未显式指定 permission 时用） */
+  permission?: "review" | "auto" | "readonly";
+  /** 附加 systemContext（模式指令，追加在既有 system prompt 之后） */
+  systemContext?: string;
+  execution?: ModeExecutionOverrides;
+  createdAt: number;
+  updatedAt: number;
+  /** 读接口附带（不落库）：与全局注册表比对出的失效引用（mode-profile-design §7.5） */
+  staleRefs?: { tools: string[]; skills: string[]; mcp: string[] };
+}
+
 export interface CheckpointEntity {
   id: string;
   turnId: string;
@@ -259,6 +304,11 @@ export interface SessionEntity {
   approvalAllowlist?: string[];
   /** 已置顶（前端会话列表排序用，随会话持久化） */
   pinned?: boolean;
+  /**
+   * 模式绑定（mode-profile-design.md §4，纯加法演进）：undefined/global = 走
+   * 全局配置兜底（行为与既有逐字节一致）。steward 模式不可选（API 校验器强制）。
+   */
+  modeId?: string;
   systemContext?: string;
   turns: TurnEntity[];
   /**

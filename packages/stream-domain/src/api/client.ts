@@ -2,7 +2,7 @@
  * Console 统一 API 客户端
  * 约定：业务码非 2xx 时返回 null（由调用方决定兜底行为），网络异常向上抛出（由调用方记录上下文日志）。
  */
-import type { ModelCapabilities, ModelProfileItem, ProviderItem, SessionItem, WorkspaceItem } from "../types";
+import type { ModelCapabilities, ModeItem, ModelProfileItem, ProviderItem, SessionItem, WorkspaceItem } from "../types";
 import type { UsageContextPart } from "@vuagent/protocol";
 import type { ContextDetail, ContextGroup } from "@vuagent/ui";
 import { identityCopy, type VaCopyFn } from "../locale.js";
@@ -392,6 +392,30 @@ export async function pickDirectory(t: VaCopyFn = moduleCopy): Promise<PickDirec
    会话
    ========================================================================== */
 
+/* ==========================================================================
+   模式（mode-profile-design.md §5）：CRUD 桥接
+   ========================================================================== */
+
+export function listModes(): Promise<ModeItem[] | null> {
+  return httpGet<ModeItem[]>("/api/modes");
+}
+
+export function createModeApi(
+  body: Partial<ModeItem> & { name: string }
+): Promise<ModeItem | null> {
+  return httpSend<ModeItem>("/api/modes", "POST", body);
+}
+
+export function patchModeApi(id: string, body: Partial<ModeItem>): Promise<ModeItem | null> {
+  return httpSend<ModeItem>(`/api/modes/${encodeURIComponent(id)}`, "PATCH", body);
+}
+
+/** 失败（409 被引用/builtin 等）经 httpSend 抛 Error（errorBody.error 文案） */
+export async function deleteModeApi(id: string): Promise<boolean> {
+  const res = await httpSend<{ ok: boolean }>(`/api/modes/${encodeURIComponent(id)}`, "DELETE");
+  return res?.ok === true;
+}
+
 export function listSessions(): Promise<SessionItem[] | null> {
   return httpGet<SessionItem[]>("/api/sessions");
 }
@@ -405,6 +429,8 @@ export function createSessionApi(body: {
   title: string;
   activeModelProfileId?: string;
   permission?: string;
+  /** 模式绑定（mode-profile-design.md）；steward 不可选由服务端校验 */
+  modeId?: string;
 }): Promise<SessionItem | null> {
   return httpSend<SessionItem>("/api/sessions", "POST", body);
 }

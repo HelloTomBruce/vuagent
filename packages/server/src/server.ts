@@ -154,6 +154,9 @@ import { SessionRepository } from "./storage/repositories/session.repository.js"
 import { CheckpointRepository } from "./storage/repositories/checkpoint.repository.js";
 import { SettingsRepository } from "./storage/repositories/settings.repository.js";
 import { ToolConfigRepository } from "./storage/repositories/tool-config.repository.js";
+import { ModeRepository, ModeValidationError } from "./storage/repositories/mode.repository.js";
+import { resolveModeOverlay } from "./core/mode-resolver.js";
+import type { ModeEntity } from "./storage/interfaces.js";
 import { SkillConfigRepository } from "./storage/repositories/skill-config.repository.js";
 import { MemoryRepository } from "./storage/repositories/memory.repository.js";
 import { MemoryRepoError } from "./storage/repositories/memory.repository.js";
@@ -653,6 +656,8 @@ export function createHarnessServer(options: ServerOptions = {}) {
   const checkpointsRepo = new CheckpointRepository(driver);
   const settingsRepo = new SettingsRepository(driver);
   const toolConfigRepo = new ToolConfigRepository(driver);
+  // 模式（mode-profile-design.md §3）：场景预设包仓储；启动懒播种 global/steward
+  const modeRepo = new ModeRepository(driver);
   // TASK-097：技能启停持久化仓储（boot 禁用名单在 skillRegistry 构造后加载，见下）
   // 配置中心（TASK-024）：分层配置的存储与解析门面（无缓存，PATCH 即生效）
   const harnessConfigRepo = new HarnessConfigRepository(driver);
@@ -1046,6 +1051,16 @@ export function createHarnessServer(options: ServerOptions = {}) {
     compactor,
     configResolver,
     eventSink,
+    // 模式（mode-profile-design.md §4）：会话 modeId → 服务端权威工具面禁用集；
+    // 未绑定模式的会话返回空，行为与历史逐字节一致。附加 systemContext 不走此钩子
+    //（chat 路由解析后经 req.modeSystemContext 传入）
+    modeDisabledTools: async (session) => {
+      if (!session.modeId || session.modeId === "global") return [];
+      const mode = await modeRepo.get(session.modeId).catch(() => null);
+      if (!mode) return [];
+      const overlay = resolveModeOverlay(mode, new Set(toolRegistry.list().map((t) => t.name)));
+      return overlay.disabledTools;
+    },
     mcpReadyWaiter: mcpHost ? (ms) => mcpHost!.waitUntilReady(ms) : undefined,
     mcpServerBriefs: mcpHost ? () => mcpHost!.serverBriefs() : undefined,
     // 工作区记忆（TASK-179）：digest 会话期快照与 agent-loop / context-material 同源
@@ -1349,6 +1364,87 @@ export function createHarnessServer(options: ServerOptions = {}) {
     }
     return serverError(c, "MCP_OPERATION_FAILED", err);
   };
+
+  // ===== 模式（mode-profile-design.md）：CRUD + staleRefs 失效清单 + 归一化 =====
+  // 权威口径是「模式存意图、解析时不猜」：staleRefs 只做可观测，解析链动态过滤。
+  const computeStaleRefs = async (mode: ModeEntity): Promise<ModeEntity["staleRefs"]> => {
+    const registeredToolNames = new Set(toolRegistry.list().map((t) => t.name));
+    let skillNames = new Set<string>();
+    try {
+      skillNames = new Set((await skillRegistry.catalog(null)).map((s) => s.name));
+    } catch {
+      // 目录不可用时视为全部失效待查（不阻塞模式列表）
+    }
+    const mcpNames = new Set((mcpHost?.listServers() ?? []).map((s) => s.name));
+    const diff = (refSet: { enabled?: string[]; disabled?: string[] } | undefined, known: Set<string>): string[] => {
+      if (!refSet) return [];
+      const referenced = [...(refSet.enabled ?? []), ...(refSet.disabled ?? [])];
+      return referenced.filter((name) => !known.has(name));
+    };
+    const stale = {
+      tools: diff(mode.tools, registeredToolNames),
+      skills: diff(mode.skills, skillNames),
+      mcp: diff(mode.mcp, mcpNames),
+    };
+    const empty = stale.tools.length === 0 && stale.skills.length === 0 && stale.mcp.length === 0;
+    return empty ? undefined : stale;
+  };
+
+  app.get("/api/modes", async (c) => {
+    const modes = await modeRepo.list();
+    const enriched = await Promise.all(
+      modes.map(async (m) => ({ ...m, staleRefs: await computeStaleRefs(m) }))
+    );
+    return c.json(enriched);
+  });
+
+  app.post("/api/modes", async (c) => {
+    const body = await c.req.json().catch(() => null);
+    if (!body || typeof body !== "object") return c.json({ error: "body is required" }, 400);
+    const { id: _ignored, createdAt: _c, updatedAt: _u, builtin: _b, selectable: _s, staleRefs: _sr, ...data } =
+      body as Record<string, unknown>;
+    if (typeof data.name !== "string" || !data.name.trim()) {
+      return c.json({ error: "name is required" }, 400);
+    }
+    try {
+      return c.json(await modeRepo.create(data as never), 201);
+    } catch (err) {
+      if (err instanceof ModeValidationError) return c.json({ error: err.message }, 400);
+      throw err;
+    }
+  });
+
+  app.patch("/api/modes/:id", async (c) => {
+    const id = c.req.param("id");
+    const body = await c.req.json().catch(() => ({}));
+    const { id: _i, createdAt: _c, updatedAt: _u, builtin: _b, selectable: _s, staleRefs: _sr, ...patch } =
+      body as Record<string, unknown>;
+    try {
+      const updated = await modeRepo.update(id, patch as never);
+      if (!updated) return c.json({ error: `Mode [${id}] not found` }, 404);
+      return c.json(updated);
+    } catch (err) {
+      if (err instanceof ModeValidationError) return c.json({ error: err.message }, 409);
+      throw err;
+    }
+  });
+
+  app.delete("/api/modes/:id", async (c) => {
+    const id = c.req.param("id");
+    const existing = await modeRepo.get(id);
+    if (!existing) return c.json({ error: `Mode [${id}] not found` }, 404);
+    if (existing.builtin) return c.json({ error: `Mode [${id}] is builtin and cannot be deleted` }, 409);
+    // 被引用拒删（拍板 §9.4）：提示引用中的会话数
+    const sessions = await sessionRepo.list();
+    const referenced = sessions.filter((s) => (s as { modeId?: string }).modeId === id).length;
+    if (referenced > 0) {
+      return c.json(
+        { error: `Mode [${id}] is referenced by ${referenced} session(s); unbind them first` },
+        409
+      );
+    }
+    return c.json({ ok: await modeRepo.delete(id) });
+  });
 
   app.get("/api/mcp", (c) => {
     if (!mcpHost) {
@@ -1752,6 +1848,21 @@ export function createHarnessServer(options: ServerOptions = {}) {
     const allowedTools = pickToolNames(body.allowedTools);
     const disabledTools = pickToolNames(body.disabledTools);
 
+    // 模式解析（mode-profile-design.md §4）：会话显式覆盖 > 模式 > 全局兜底。
+    // 无模式（global/未绑/模式已删）→ overlay 全空，后续行为逐字节不变。
+    const boundSession = await sessionRepo.get(sessionId);
+    const boundMode = boundSession?.modeId && boundSession.modeId !== "global"
+      ? await modeRepo.get(boundSession.modeId).catch(() => null)
+      : null;
+    const modeOverlay = resolveModeOverlay(
+      boundMode,
+      new Set(toolRegistry.list().map((tool) => tool.name))
+    );
+    const mergedDisabledTools = [...(disabledTools ?? []), ...modeOverlay.disabledTools];
+    if (!modelProfileId && !boundSession?.activeModelProfileId && modeOverlay.modelProfileId) {
+      modelProfileId = modeOverlay.modelProfileId;
+    }
+
     let claim: Awaited<ReturnType<typeof executionHub.claimTurn>>;
     try {
       claim = await executionHub.claimTurn(
@@ -1759,13 +1870,16 @@ export function createHarnessServer(options: ServerOptions = {}) {
           sessionId,
           workspaceId,
           prompt,
-          permission: body.permission || defaultPermissionMode,
+          // 权限链：请求显式 > 模式缺省 > 全局缺省（mode-profile-design §4）
+          permission: body.permission || modeOverlay.permission || defaultPermissionMode,
           modelProfileId,
           modelOverride,
           maxSteps: body.maxSteps,
           timeoutMs: body.timeoutMs,
           allowedTools,
-          disabledTools,
+          disabledTools: mergedDisabledTools.length > 0 ? mergedDisabledTools : undefined,
+          // 模式附加指令（追加在 session.systemContext 之后；无模式时 undefined）
+          modeSystemContext: modeOverlay.systemContextAppend,
           // 能力运行时 P1：推理档位（字符串档名；合法性由 agent-loop 按能力声明裁决）
           reasoningEffort:
             typeof body.reasoningEffort === "string" ? body.reasoningEffort.trim() || undefined : undefined,
@@ -2869,6 +2983,14 @@ export function createHarnessServer(options: ServerOptions = {}) {
     const body = await c.req.json().catch(() => null);
     const guard = validateCreateSessionBody(body, resolveServerCopy(c.req.header("accept-language")));
     if (!guard.ok) return c.json({ error: guard.error }, 400);
+    // 模式校验（mode-profile-design.md §7）：必须存在且 selectable（steward 仅系统面）
+    if (guard.value.modeId) {
+      const mode = await modeRepo.get(guard.value.modeId).catch(() => null);
+      if (!mode) return c.json({ error: `Mode [${guard.value.modeId}] not found` }, 400);
+      if (mode.selectable === false) {
+        return c.json({ error: `Mode [${guard.value.modeId}] is not selectable for sessions` }, 400);
+      }
+    }
     const sess = await sessionRepo.create(guard.value);
     return c.json(sess, 201);
   });
@@ -2880,6 +3002,19 @@ export function createHarnessServer(options: ServerOptions = {}) {
     const body = await c.req.json().catch(() => null);
     const guard = validateUpdateSessionBody(body, resolveServerCopy(c.req.header("accept-language")));
     if (!guard.ok) return c.json({ error: guard.error }, 400);
+    // 模式切换校验（mode-profile-design.md §9.2/§9.3）：运行中拒绝（409）；
+    // 目标模式必须存在且 selectable；显式 null/空 = 解绑回落全局（放行）
+    if ("modeId" in guard.value && guard.value.modeId) {
+      const existing = await sessionRepo.get(id);
+      if (existing && executionHub.isRunning(id)) {
+        return c.json({ error: "Cannot switch mode while a turn is running; stop the session first" }, 409);
+      }
+      const mode = await modeRepo.get(guard.value.modeId).catch(() => null);
+      if (!mode) return c.json({ error: `Mode [${guard.value.modeId}] not found` }, 400);
+      if (mode.selectable === false) {
+        return c.json({ error: `Mode [${guard.value.modeId}] is not selectable for sessions` }, 400);
+      }
+    }
     // status 的存量事实值 "archived"（playground 归档切换）不在 SessionStatus 类型联合内，
     // 校验器已白名单把关，此处受控断言（见 http-body-guards.ts SESSION_STATUSES 注释）
     const updated = await sessionRepo.update(id, guard.value as Partial<SessionEntity>);

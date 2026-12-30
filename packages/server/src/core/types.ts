@@ -164,6 +164,11 @@ export interface AgentTurnRequest {
   prompt: string;
   permission?: "auto" | "review" | "read-only" | "readonly";
   modelProfileId?: string;
+  /**
+   * 模式附加 systemContext（mode-profile-design.md §4，纯加法）：chat 路由按
+   * 会话 modeId 解析后传入，追加在 session.systemContext 之后；不传 = 行为不变。
+   */
+  modeSystemContext?: string;
   modelOverride?: Partial<ModelProfileEntity>;
   maxSteps?: number;
   /**

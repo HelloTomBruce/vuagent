@@ -23,6 +23,33 @@ export interface WorkspaceItem {
   updatedAt: number;
 }
 
+/** 模式引用面（工具/技能/MCP 通用）：enabled 与 disabled 互斥（服务端校验器拒收双填） */
+export interface ModeRefSet {
+  enabled?: string[];
+  disabled?: string[];
+}
+
+/** 模式实体（mode-profile-design.md §2）：会话可选的场景预设包 */
+export interface ModeItem {
+  id: string;
+  name: string;
+  description?: string;
+  builtin?: true;
+  /** 会话可选（默认 true）；steward=false 仅系统面使用 */
+  selectable?: boolean;
+  tools?: ModeRefSet & { stewardToolset?: true };
+  skills?: ModeRefSet;
+  mcp?: ModeRefSet;
+  modelProfileId?: string;
+  permission?: string;
+  systemContext?: string;
+  execution?: { bashEnvPolicy?: string; sandboxNetworkProfile?: string };
+  createdAt: number;
+  updatedAt: number;
+  /** 读接口附带（不落库）：与全局注册表比对出的失效引用 */
+  staleRefs?: { tools: string[]; skills: string[]; mcp: string[] };
+}
+
 export interface SessionItem {
   id: string;
   workspaceId: string;
@@ -34,6 +61,11 @@ export interface SessionItem {
   activeModelProfileId?: string;
   /** 本会话绑定的权限模式（review | auto | readonly），随会话持久化 */
   permission?: string;
+  /**
+   * 模式绑定（mode-profile-design.md，纯加法）：undefined = 走全局配置兜底；
+   * console 侧栏据此显示模式徽标（P0-b），未消费方零影响。
+   */
+  modeId?: string;
   /** 已置顶（列表排序由前端负责：置顶会话浮到分组最前） */
   pinned?: boolean;
   /** 主轮次在途（executionHub 真值；断裂4/TASK-167 与特使存活分维度） */
