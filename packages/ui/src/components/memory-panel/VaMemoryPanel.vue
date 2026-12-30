@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { VaButton } from "../button";
 import type { MemoryItem, MemoryPanelProps } from "./types";
 import { useMemoryPanel } from "./useMemoryPanel";
 import { useVaCopy } from "../../locale";
@@ -101,14 +102,14 @@ const {
           <button v-else class="va-mem__text" type="button" :title="t('memoryPanel.editHint')" @click="startEdit(m)">{{ m.text }}</button>
 
           <span class="va-mem__ops">
-            <button
-              class="va-act va-act--ghost va-mem__op"
+            <VaButton variant="ghost" class="va-mem__op"
+             
               type="button"
               :aria-label="m.paused ? t('memoryPanel.resume') : t('memoryPanel.pause')"
               :data-on="m.paused || undefined"
               @click="togglePause(m)"
-            >{{ m.paused ? "▶" : "⏸" }}</button>
-            <button class="va-act va-act--ghost va-mem__op va-mem__op--danger" type="button" :aria-label="t('memoryPanel.forget')" @click="forget(m)">✕</button>
+            >{{ m.paused ? "▶" : "⏸" }}</VaButton>
+            <VaButton variant="ghost" class="va-mem__op va-mem__op--danger" type="button" :aria-label="t('memoryPanel.forget')" @click="forget(m)">✕</VaButton>
           </span>
         </li>
       </TransitionGroup>

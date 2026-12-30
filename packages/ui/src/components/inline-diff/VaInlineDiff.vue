@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { VaButton } from "../button";
 import type { InlineDiffProps } from "./types";
 import { useInlineDiff } from "./useInlineDiff";
 import { useVaCopy } from "../../locale";
@@ -52,14 +53,14 @@ const {
     </p>
 
     <footer v-if="changeIdx.length" class="va-dif__foot">
-      <button class="va-act va-act--sm va-dif__btn" type="button" :disabled="!undoStack.length" @click="undo">{{ t('inlineDiff.undo') }}</button>
-      <button class="va-act va-act--sm va-dif__btn" type="button" :disabled="!pendingCount" @click="acceptAll">{{ t('inlineDiff.acceptAll') }}</button>
-      <button class="va-act va-act--sm va-dif__btn" type="button" :disabled="!pendingCount" @click="rejectAll">{{ t('inlineDiff.rejectAll') }}</button>
+      <VaButton size="sm" class="va-dif__btn" type="button" :disabled="!undoStack.length" @click="undo">{{ t('inlineDiff.undo') }}</VaButton>
+      <VaButton size="sm" class="va-dif__btn" type="button" :disabled="!pendingCount" @click="acceptAll">{{ t('inlineDiff.acceptAll') }}</VaButton>
+      <VaButton size="sm" class="va-dif__btn" type="button" :disabled="!pendingCount" @click="rejectAll">{{ t('inlineDiff.rejectAll') }}</VaButton>
       <span class="va-dif__spacer" />
-      <button class="va-act va-act--sm va-act--ghost va-dif__btn" type="button" @click="reset">{{ t('inlineDiff.reset') }}</button>
-      <button class="va-act va-act--sm va-act--ink va-dif__btn" type="button" :disabled="pendingCount > 0" @click="apply">
+      <VaButton variant="ghost" size="sm" class="va-dif__btn" type="button" @click="reset">{{ t('inlineDiff.reset') }}</VaButton>
+      <VaButton variant="primary" size="sm" class="va-dif__btn" type="button" :disabled="pendingCount > 0" @click="apply">
         {{ t('inlineDiff.apply') }}
-      </button>
+      </VaButton>
     </footer>
     <p v-else class="va-dif__none">{{ t('inlineDiff.empty') }}</p>
   </div>

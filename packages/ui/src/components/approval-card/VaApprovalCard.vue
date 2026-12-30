@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { VaButton } from "../button";
 import { computed, onMounted, ref, useId } from "vue";
 import type { ApprovalRisk, ApprovalResult, DenyReason } from "./types";
 import { useApprovalCard } from "./useApprovalCard";
@@ -180,15 +181,15 @@ function onFocusOut(e: FocusEvent) {
 
           <!-- 待审批交互按钮组 -->
           <div v-if="!result" class="va-acd__actions">
-            <button class="va-act va-acd__btn" type="button" @click.stop="onDeny">{{ props.denyLabel ?? t("approvalCard.deny") }}</button>
+            <VaButton class="va-acd__btn" type="button" @click.stop="onDeny">{{ props.denyLabel ?? t("approvalCard.deny") }}</VaButton>
             <!-- M5 自主权阶梯：本会话总是允许（硬底线卡不渲染——allowSessionApprove=false） -->
-            <button
+            <VaButton class="va-acd__btn va-acd__btn--session"
               v-if="props.allowSessionApprove"
-              class="va-act va-acd__btn va-acd__btn--session"
+             
               type="button"
               @click.stop="onApproveSession"
-            >{{ props.sessionApproveLabel ?? t("approvalCard.approveSession") }}</button>
-            <button class="va-act va-act--ink va-acd__btn" type="button" @click.stop="onApprove">{{ props.confirmLabel ?? t("approvalCard.approve") }}</button>
+            >{{ props.sessionApproveLabel ?? t("approvalCard.approveSession") }}</VaButton>
+            <VaButton variant="primary" class="va-acd__btn" type="button" @click.stop="onApprove">{{ props.confirmLabel ?? t("approvalCard.approve") }}</VaButton>
             <span v-if="props.shortcuts && !result" class="va-acd__kbd-hint">
               <template v-if="props.approveShortcut"><kbd>Enter</kbd> {{ t("approvalCard.approve") }} · <kbd>Esc</kbd> {{ t("approvalCard.deny") }}</template>
               <template v-else><kbd>Enter / Esc</kbd> {{ t("approvalCard.deny") }}</template>

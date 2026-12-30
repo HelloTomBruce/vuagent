@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { VaButton } from "../button";
 import { computed, ref } from "vue";
 import type { IntegrationSettingsEvents, IntegrationSettingsProps } from "./types";
 import { useVaCopy } from "../../locale";
@@ -85,13 +86,13 @@ function save() {
     <footer v-if="enabled" class="va-is__foot">
       <span v-if="props.savedLabel" class="va-is__saved" role="status">{{ props.savedLabel }}</span>
       <span class="va-is__spacer" />
-      <button class="va-act va-act--ghost va-act--sm va-is__disc" type="button" @click="emit('disconnect')">{{ t('integration.disconnect') }}</button>
-      <button
-        class="va-act va-act--primary va-is__save"
+      <VaButton variant="ghost" size="sm" class="va-is__disc" type="button" @click="emit('disconnect')">{{ t('integration.disconnect') }}</VaButton>
+      <VaButton variant="accent" class="va-is__save"
+       
         type="button"
         :disabled="props.saving || !!missingRequired.length"
         @click="save"
-      >{{ props.saving ? t('integration.saving') : t('integration.save') }}</button>
+      >{{ props.saving ? t('integration.saving') : t('integration.save') }}</VaButton>
     </footer>
   </section>
 </template>

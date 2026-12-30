@@ -45,18 +45,19 @@ fs.mkdirSync(OUT_DIR, { recursive: true });
 /**
  * 内联 SFC 的 `<style src="./X.css">`，并**补齐全库共享样式**，使单文件拷贝自带全部规则。
  *
- * 三个共享样式族（源码里由 `packages/ui/src/index.ts` 全局注册，不属于任何组件）：
- * - button.css：`.va-act` 基类与变体（组件模板里直接写 class 使用）
+ * 两个共享样式族（源码里由 `packages/ui/src/index.ts` 全局注册，不属于任何组件）：
  * - motion.css：`.va-enter-*` / `.va-copy*` / `.va-spotlight` / `.va-shake` 等动效工具类
  * - surface.css：`.va-glass` / `.va-noise` 表面工具类
  *
+ * （按钮基类 button.css/.va-act 已删除：按钮统一依赖 VaButton 组件，
+ *   registry 走 registryDependencies 自动带上 button 条目——TASK-191）
+ *
  * 补齐方式刻意用「**追加独立 `<style>` 块**」而不是「塞进第一个块」：
  * - 组件可能是 `<style scoped>`（无 src 块，也没有裸 `<style>`）——旧实现因此静默漏掉，
- *   `data-table` 拷出后 `.va-act--ghost` 的「加一行」按钮就是无样式裸按钮；
+ *   「加一行」这类依赖全局基类的按钮拷出后会是无样式裸按钮；
  * - 共享文件是**全局类**，放进 scoped 块会被编译成 `.va-act[data-v-x]`，语义就变了。
  * 独立、非 scoped 的块与库内行为一致（全库唯一的全局注册点仍然是 index.ts）。
  */
-const BUTTON_BASE = path.join(ROOT, "packages/ui/src/styles/button.css");
 const MOTION_BASE = path.join(ROOT, "packages/ui/src/styles/motion.css");
 const SURFACE_BASE = path.join(ROOT, "packages/ui/src/styles/surface.css");
 const MOTION_UTILITY_RE = /\b(va-enter-[\w-]+|va-exit-[\w-]+|va-crossfade|va-fade-in|va-copy[\w-]*|va-spotlight|va-shake)\b/;
@@ -83,7 +84,6 @@ function inlineCss(sfcContent, dir) {
 
   // ② 追加共享样式族（独立 unscoped 块，见上方注释的取舍）
   const shared = [];
-  if (usesSharedFamily(out, /\bva-act\b/)) shared.push(["按钮基类（自动附带，源码中来自全局 button.css）", BUTTON_BASE]);
   if (usesSharedFamily(out, MOTION_UTILITY_RE)) shared.push(["动效工具类（自动附带，源码中来自全局 motion.css）", MOTION_BASE]);
   if (usesSharedFamily(out, SURFACE_UTILITY_RE)) shared.push(["表面工具类（自动附带，源码中来自全局 surface.css）", SURFACE_BASE]);
   for (const [label, file] of shared) {

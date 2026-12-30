@@ -1,0 +1,32 @@
+{
+  "$schema": "https://shadcn-vue.com/schema/registry-item.json",
+  "name": "input",
+  "title": "Input",
+  "description": "单行文本输入：text/password/email/search、可清除（clearable）、只读/禁用/校验失败态（红框 + aria-invalid）、sm/md 尺寸、focus 高亮走 --va-accent。",
+  "type": "registry:ui",
+  "dependencies": [],
+  "registryDependencies": [
+    "@vuagent/locale"
+  ],
+  "docs": "- `v-model` (string，默认 \"\")：受控值\n- `type / placeholder / maxlength` (string / number，默认 \"text\" / - / -)：原生属性透传\n- `clearable / readonly / disabled / invalid` (boolean，默认 false)：可清除 / 只读 / 禁用 / 错误态\n- `size` (\"sm\" | \"md\"，默认 \"md\")：尺寸\n- `@update:modelValue / @input / @change` (-，默认 -)：值同步",
+  "files": [
+    {
+      "path": "components/ui/input/VaInput.vue",
+      "type": "registry:ui",
+      "target": "components/ui/input/VaInput.vue",
+      "content": "<script setup lang=\"ts\">\n/**\n * VaInput 单行文本输入（主题 token 化；与 VaSelect 同族的表单原子件）。\n * 纯受控：值由 modelValue 持有，输入经 update:modelValue 回传。\n */\nimport { computed } from \"vue\";\nimport { useVaCopy } from \"../locale\";\nimport type { InputEvents, InputProps } from \"./types\";\n\nconst props = withDefaults(defineProps<InputProps>(), {\n  modelValue: \"\",\n  type: \"text\",\n  placeholder: undefined,\n  disabled: false,\n  readonly: false,\n  invalid: false,\n  size: \"md\",\n  maxlength: undefined,\n  clearable: false,\n  ariaLabel: undefined,\n});\nconst emit = defineEmits<InputEvents>();\n\nconst { t } = useVaCopy();\n\nconst rootClass = computed(() => [\n  \"va-input\",\n  `va-input--${props.size}`,\n  {\n    \"va-input--disabled\": props.disabled,\n    \"va-input--invalid\": props.invalid,\n  },\n]);\n\nfunction onInput(e: Event): void {\n  const v = (e.target as HTMLInputElement).value;\n  emit(\"update:modelValue\", v);\n  emit(\"input\", v);\n}\nfunction onChange(e: Event): void {\n  emit(\"change\", (e.target as HTMLInputElement).value);\n}\nfunction clear(): void {\n  emit(\"update:modelValue\", \"\");\n  emit(\"input\", \"\");\n  emit(\"change\", \"\");\n}\n</script>\n\n<template>\n  <span :class=\"rootClass\">\n    <input\n      class=\"va-input__field\"\n      :type=\"type\"\n      :value=\"modelValue\"\n      :placeholder=\"placeholder\"\n      :disabled=\"disabled\"\n      :readonly=\"readonly\"\n      :maxlength=\"maxlength\"\n      :aria-label=\"ariaLabel\"\n      :aria-invalid=\"invalid || undefined\"\n      @input=\"onInput\"\n      @change=\"onChange\"\n    />\n    <button\n      v-if=\"clearable && !disabled && !readonly && modelValue\"\n      class=\"va-input__clear\"\n      type=\"button\"\n      :aria-label=\"t('input.clear')\"\n      @click=\"clear\"\n    >\n      ✕\n    </button>\n  </span>\n</template>\n\n<style>\n.va-input {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  width: 100%;\n  border: 1px solid var(--va-edge-strong, rgba(26, 25, 23, 0.22));\n  border-radius: var(--va-radius-s, 8px);\n  background: var(--va-card, #ffffff);\n  color: var(--va-ink, #1a1917);\n  transition: border-color var(--va-dur-1, 120ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1));\n}\n.va-input--sm .va-input__field { font-size: var(--va-fs-sm, 12px); padding: 4px 8px; }\n.va-input--md .va-input__field { font-size: var(--va-fs-md, 13px); padding: 6px 10px; }\n.va-input--disabled { opacity: 0.5; }\n.va-input--invalid { border-color: var(--va-danger, #d5453c); }\n\n.va-input__field {\n  flex: 1 1 auto;\n  min-width: 0;\n  border: none;\n  outline: none;\n  background: transparent;\n  color: inherit;\n  font-family: inherit;\n}\n.va-input__field::placeholder { color: var(--va-muted, #6f6d66); }\n.va-input__field:disabled { cursor: not-allowed; }\n.va-input__field[readonly] { cursor: default; }\n\n.va-input:focus-within {\n  border-color: var(--va-accent, #c2410c);\n  outline: 2px solid var(--va-accent-soft, rgba(194, 65, 12, 0.1));\n  outline-offset: -1px;\n}\n\n.va-input__clear {\n  flex: none;\n  border: none;\n  background: transparent;\n  color: var(--va-muted, #6f6d66);\n  cursor: pointer;\n  font-size: 11px;\n  padding: 2px 4px;\n  border-radius: var(--va-radius-s, 8px);\n}\n.va-input__clear:hover { color: var(--va-ink, #1a1917); }\n</style>\n"
+    },
+    {
+      "path": "components/ui/input/index.ts",
+      "type": "registry:ui",
+      "target": "components/ui/input/index.ts",
+      "content": "export { default as VaInput } from \"./VaInput.vue\";\nexport type { InputProps, InputEvents, InputSize } from \"./types\";\n"
+    },
+    {
+      "path": "components/ui/input/types.ts",
+      "type": "registry:ui",
+      "target": "components/ui/input/types.ts",
+      "content": "/** VaInput 的类型定义 */\n\nexport type InputSize = \"sm\" | \"md\";\n\nexport interface InputProps {\n  /** 受控值 */\n  modelValue?: string;\n  type?: \"text\" | \"password\" | \"email\" | \"search\";\n  placeholder?: string;\n  disabled?: boolean;\n  /** 只读（可聚焦可选中，不可改） */\n  readonly?: boolean;\n  /** 校验失败态（描边转危险色） */\n  invalid?: boolean;\n  size?: InputSize;\n  /** 原生 maxlength */\n  maxlength?: number;\n  clearable?: boolean;\n  ariaLabel?: string;\n}\n\nexport interface InputEvents {\n  \"update:modelValue\": [value: string];\n  input: [value: string];\n  change: [value: string];\n}\n"
+    }
+  ]
+}

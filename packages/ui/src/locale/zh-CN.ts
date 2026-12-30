@@ -597,6 +597,16 @@ export const zhCN = {
   "toaster.close": "关闭通知",
   "kpiChart.summary": "{label}：{value}{trend}，最近 {count} 个点从 {first} 到 {last}",
   "kpiChart.trendPart": "，{delta} {label}",
+  "transfer.sourceTitle": "可选",
+  "transfer.targetTitle": "已选",
+  "transfer.searchPlaceholder": "搜索…",
+  "transfer.empty": "暂无可选项",
+  "transfer.moveToTarget": "移到已选",
+  "transfer.moveToSource": "移回可选",
+  "transfer.selectAll": "全选",
+  "transfer.treeAria": "选项树",
+  "transfer.expand": "展开",
+  "transfer.collapse": "折叠",
   "profileMenu.label": "账户菜单：{name}",
 } as const;
 

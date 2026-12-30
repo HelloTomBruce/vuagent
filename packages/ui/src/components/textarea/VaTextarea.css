@@ -1,0 +1,18 @@
+.va-textarea {
+  width: 100%;
+  padding: 6px 10px;
+  border: 1px solid var(--va-edge-strong, rgba(26, 25, 23, 0.22));
+  border-radius: var(--va-radius-s, 8px);
+  background: var(--va-card, #ffffff);
+  color: var(--va-ink, #1a1917);
+  font-family: inherit;
+  font-size: var(--va-fs-md, 13px);
+  transition: border-color var(--va-dur-1, 120ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.va-textarea::placeholder { color: var(--va-muted, #6f6d66); }
+.va-textarea:focus {
+  outline: none;
+  border-color: var(--va-accent, #c2410c);
+}
+.va-textarea--disabled { opacity: 0.5; cursor: not-allowed; }
+.va-textarea--invalid { border-color: var(--va-danger, #d5453c); }

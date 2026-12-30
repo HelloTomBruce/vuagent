@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { VaButton } from "../button";
 import { computed } from "vue";
 import type { ExperimentCardEvents, ExperimentCardProps } from "./types";
 import { useNow } from "../../composables/useNow";
@@ -57,18 +58,18 @@ const elapsed = computed(() => {
       </span>
       <span v-if="elapsed" class="va-exp__time">{{ t("experimentCard.elapsed", { elapsed }) }}</span>
       <span class="va-exp__spacer" />
-      <button
+      <VaButton variant="ghost" size="sm" class="va-exp__op"
         v-if="running"
-        class="va-act va-act--sm va-act--ghost va-exp__op"
+       
         type="button"
         @click="emit('stop')"
-      >{{ t("experimentCard.stop") }}</button>
-      <button
+      >{{ t("experimentCard.stop") }}</VaButton>
+      <VaButton variant="ghost" size="sm" class="va-exp__op"
         v-else
-        class="va-act va-act--sm va-act--ghost va-exp__op"
+       
         type="button"
         @click="emit('reopen')"
-      >{{ t("experimentCard.restart") }}</button>
+      >{{ t("experimentCard.restart") }}</VaButton>
     </header>
 
     <div class="va-exp__grid" role="list" :aria-label="t('experimentCard.compareAria', { metric: props.metric })">

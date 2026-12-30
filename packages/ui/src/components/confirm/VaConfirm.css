@@ -107,7 +107,7 @@
   cursor: pointer;
 }
 
-/* 按钮：基类 va-act 负责形状/焦点环，这里只补语气配色 */
+/* 按钮：VaButton 基类负责形状/焦点环，这里只补语气配色 */
 .va-confirm__btn--danger {
   border-color: var(--va-danger, #d5453c);
   background: var(--va-danger, #d5453c);

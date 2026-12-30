@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { VaButton } from "../button";
 import type { Decision, DecisionAnswer, DecisionInboxProps } from "./types";
 import { useDecisionInbox } from "./useDecisionInbox";
 import { useVaCopy } from "../../locale";
@@ -63,8 +64,8 @@ function choose(d: Decision, which: DecisionAnswer) {
           <!-- 无按钮形态（primary/secondary 均缺省）：非决策型挂起（如 L2 表单待填写），detail 承载指引 -->
           <p v-else-if="!d.primary && !d.secondary && d.detail" class="va-dib__detail">{{ d.detail }}</p>
           <div v-else-if="d.primary || d.secondary" class="va-dib__actions">
-            <button v-if="d.primary" class="va-act va-act--ink va-dib__btn" type="button" @click="choose(d, 'primary')">{{ d.primary }}</button>
-            <button v-if="d.secondary" class="va-act va-dib__btn" type="button" @click="choose(d, 'secondary')">{{ d.secondary }}</button>
+            <VaButton variant="primary" class="va-dib__btn" v-if="d.primary" type="button" @click="choose(d, 'primary')">{{ d.primary }}</VaButton>
+            <VaButton class="va-dib__btn" v-if="d.secondary" type="button" @click="choose(d, 'secondary')">{{ d.secondary }}</VaButton>
           </div>
         </template>
       </article>

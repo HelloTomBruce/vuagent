@@ -117,7 +117,7 @@
   font-size: var(--va-fs-md, 13px);
 }
 .va-tcl .va-tcl__error-text { flex: 1; min-width: 0; }
-/* va-act 基类兜底，仅保留危险 pill 形态 */
+/* VaButton 基类兜底，仅保留危险 pill 形态 */
 .va-tcl .va-tcl__retry {
   border-radius: var(--va-radius-pill, 999px);
   border-color: color-mix(in srgb, var(--_danger) 40%, transparent);

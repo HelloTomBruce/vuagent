@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { VaButton } from "../button";
 import { computed } from "vue";
 import type { CodeDiffEvents, CodeDiffProps } from "./types";
 import { useCodeDiff } from "./useCodeDiff";
@@ -80,22 +81,22 @@ const sidePairs = computed<SidePair[]>(() => {
         <template v-else>{{ t("codeDiff.noChanges") }}</template>
       </span>
       <span class="va-cdiff__spacer" />
-      <button
+      <VaButton size="sm" class="va-cdiff__btn"
         v-if="hasCollapsed"
-        class="va-act va-act--sm va-cdiff__btn"
+       
         type="button"
         :aria-pressed="expandAll"
         @click="expandAll = !expandAll"
       >
         {{ expandAll ? t("codeDiff.collapseContext") : t("codeDiff.expandAll") }}
-      </button>
-      <button class="va-act va-act--sm va-cdiff__btn" type="button" :aria-label="copied ? t('messageActions.copied') : t('codeDiff.copyAria')" @click="copy">
+      </VaButton>
+      <VaButton size="sm" class="va-cdiff__btn" type="button" :aria-label="copied ? t('messageActions.copied') : t('codeDiff.copyAria')" @click="copy">
         <!-- .va-copy 交叉结构（TASK-106 标准）：同格堆叠宽度取较宽子项，切换零跳动 -->
         <span class="va-copy" :class="{ 'va-copy--done': copied }" aria-hidden="true">
           <span class="va-copy__idle">{{ t("codeDiff.copyNewFile") }}</span>
           <span class="va-copy__done">{{ t("codeDiff.copyDone") }}</span>
         </span>
-      </button>
+      </VaButton>
     </header>
 
     <div
@@ -160,13 +161,13 @@ const sidePairs = computed<SidePair[]>(() => {
       </template>
       <!-- 渲染行预算折叠（大 diff 预览）：按需展开挂载剩余行 -->
       <div v-if="capped" class="va-cdiff__capped">
-        <button
-          class="va-act va-act--sm va-cdiff__btn"
+        <VaButton size="sm" class="va-cdiff__btn"
+         
           type="button"
           @click="showAllRows = true"
         >
           {{ t("codeDiff.cappedRows", { count: cappedHiddenCount }) }}
-        </button>
+        </VaButton>
       </div>
     </div>
   </figure>

@@ -83,7 +83,7 @@
 
 .va-plan .va-plan__side { display: flex; align-items: center; gap: var(--va-s2, 4px); padding-top: 2px; flex: none; }
 .va-plan .va-plan__time { font-family: var(--va-font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); font-size: var(--va-fs-xs, 11px); color: var(--_muted); font-variant-numeric: tabular-nums; }
-/* va-act danger 基类兜底，仅保留危险 pill 形态 */
+/* VaButton destructive 变体兜底，仅保留危险 pill 形态 */
 .va-plan .va-plan__retry {
   border-radius: var(--va-radius-pill, 999px);
   border-color: color-mix(in srgb, var(--_danger) 40%, transparent);
@@ -141,7 +141,7 @@
 }
 .va-plan .va-plan__input:focus { outline: none; }
 .va-plan .va-plan__ops { display: inline-flex; gap: 2px; flex: none; }
-/* va-act ghost 基类兜底，仅保留 22px 图标方钮形态 */
+/* VaButton ghost 变体兜底，仅保留 22px 图标方钮形态 */
 .va-plan .va-plan__op { width: 22px; height: 22px; padding: 0; font-size: var(--va-fs-sm, 12px); color: var(--_muted); }
 .va-plan .va-plan__op:hover:not(:disabled) { color: var(--_ink); }
 .va-plan .va-plan__op--danger:hover { color: var(--_danger); }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { VaButton } from "../button";
 import { computed } from "vue";
 import type { AgentPlanProps, PlanStep } from "./types";
 import { useAgentPlan } from "./useAgentPlan";
@@ -74,9 +75,9 @@ const errorLines = computed(() =>
               {{ s.title }}
             </button>
             <span class="va-plan__ops">
-              <button class="va-act va-act--ghost va-plan__op" type="button" :aria-label="t('agentPlan.moveUp')" :disabled="i === 0" @click="move(i, -1)">↑</button>
-              <button class="va-act va-act--ghost va-plan__op" type="button" :aria-label="t('agentPlan.moveDown')" :disabled="i === props.steps.length - 1" @click="move(i, 1)">↓</button>
-              <button class="va-act va-act--ghost va-plan__op va-plan__op--danger" type="button" :aria-label="t('agentPlan.deleteStep')" @click="remove(s)">✕</button>
+              <VaButton variant="ghost" class="va-plan__op" type="button" :aria-label="t('agentPlan.moveUp')" :disabled="i === 0" @click="move(i, -1)">↑</VaButton>
+              <VaButton variant="ghost" class="va-plan__op" type="button" :aria-label="t('agentPlan.moveDown')" :disabled="i === props.steps.length - 1" @click="move(i, 1)">↓</VaButton>
+              <VaButton variant="ghost" class="va-plan__op va-plan__op--danger" type="button" :aria-label="t('agentPlan.deleteStep')" @click="remove(s)">✕</VaButton>
             </span>
           </div>
         </template>
@@ -99,7 +100,7 @@ const errorLines = computed(() =>
           </div>
           <div class="va-plan__side">
             <span v-if="timeOf(s) !== undefined" class="va-plan__time">{{ timeOf(s) }}</span>
-            <button v-if="s.status === 'error'" class="va-act va-act--sm va-act--danger va-plan__retry" type="button" @click="emit('retry', s)">↻ {{ t("agentPlan.retry") }}</button>
+            <VaButton variant="destructive" size="sm" class="va-plan__retry" v-if="s.status === 'error'" type="button" @click="emit('retry', s)">↻ {{ t("agentPlan.retry") }}</VaButton>
           </div>
         </template>
       </li>

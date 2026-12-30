@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { VaButton } from "../button";
 import { ref } from "vue";
 import type { SmartRecommendationEvents, SmartRecommendationProps } from "./types";
 import { useVaCopy } from "../../locale";
@@ -35,15 +36,15 @@ function dismiss() {
       </header>
       <p v-if="props.description" class="va-rec__desc">{{ props.description }}</p>
       <footer class="va-rec__ops">
-        <button
+        <VaButton size="sm" class="va-rec__btn"
           v-for="a in props.actions"
           :key="a.id"
-          class="va-act va-act--sm va-rec__btn"
+         
           type="button"
           :data-primary="a.primary ?? false"
           :data-acted="actedId === a.id ? 'true' : undefined"
           @click="act(a.id)"
-        >{{ a.label }}</button>
+        >{{ a.label }}</VaButton>
       </footer>
     </div>
     <button

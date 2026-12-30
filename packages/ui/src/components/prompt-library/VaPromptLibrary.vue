@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { VaButton } from "../button";
 import { computed, ref } from "vue";
 import type { PromptLibraryEvents, PromptLibraryProps } from "./types";
 import { useVaCopy } from "../../locale";
@@ -86,7 +87,7 @@ const filtered = computed(() => {
           <span v-if="p.tags?.length" class="va-pl__tags">
             <span v-for="t in p.tags" :key="t" class="va-pl__tag">#{{ t }}</span>
           </span>
-          <button class="va-act va-act--sm va-act--primary va-pl__use" type="button" @click="emit('use', p)">{{ t('promptLibrary.use') }}</button>
+          <VaButton variant="accent" size="sm" class="va-pl__use" type="button" @click="emit('use', p)">{{ t('promptLibrary.use') }}</VaButton>
         </footer>
       </li>
     </ul>

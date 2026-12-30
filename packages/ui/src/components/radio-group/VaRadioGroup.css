@@ -1,0 +1,37 @@
+.va-rg {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.va-rg--horizontal {
+  flex-direction: row;
+  gap: 14px;
+}
+.va-rg--disabled { opacity: 0.5; }
+
+.va-rg__item {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  font-size: var(--va-fs-md, 13px);
+  color: var(--va-ink, #1a1917);
+}
+.va-rg--disabled .va-rg__item { cursor: not-allowed; }
+
+/* 原生 radio 的浏览器默认 margin 是圈圈与文案错位的根因——组内归零 */
+.va-rg__radio {
+  margin: 0;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  cursor: pointer;
+  accent-color: var(--va-accent, #c2410c);
+}
+.va-rg--disabled .va-rg__radio { cursor: not-allowed; }
+
+.va-rg__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

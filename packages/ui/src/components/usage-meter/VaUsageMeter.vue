@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { VaButton } from "../button";
 import { computed } from "vue";
 import type { UsageMeterEvents, UsageMeterProps } from "./types";
 import { useVaCopy } from "../../locale";
@@ -58,7 +59,7 @@ const segStyle = (i: number, used: number) => ({
     <p v-if="level !== 'ok'" class="va-usage__alert" role="status">
       <template v-if="level === 'exceeded'">{{ t('usageMeter.exceeded') }}</template>
       <template v-else>{{ t('usageMeter.warning', { percent: Math.round(ratio * 100) }) }}</template>
-      <button class="va-act va-act--sm va-usage__manage" type="button" @click="emit('manage')">{{ t('usageMeter.manage') }}</button>
+      <VaButton size="sm" class="va-usage__manage" type="button" @click="emit('manage')">{{ t('usageMeter.manage') }}</VaButton>
     </p>
 
     <ul v-else class="va-usage__legend">

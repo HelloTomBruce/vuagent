@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { VaButton } from "../button";
 import { computed } from "vue";
 import type { ContextKind, ContextPart, ContextWindowProps } from "./types";
 import { useContextWindow } from "./useContextWindow";
@@ -32,14 +33,14 @@ const kindLabel = computed<Record<ContextKind, string>>(() => ({
         <strong>{{ formatTokens(displayUsed) }}</strong> / {{ formatTokens(props.capacity) }}
       </span>
       <span class="va-ctx__pct">{{ Math.round(displayPercent) }}%</span>
-      <button
-        class="va-act va-act--sm va-ctx__compact"
+      <VaButton size="sm" class="va-ctx__compact"
+       
         type="button"
         :disabled="props.compacting || !hasHistory"
         @click="emit('compact')"
       >
         {{ props.compacting ? t('contextWindow.compacting') : t('contextWindow.compact') }}
-      </button>
+      </VaButton>
     </header>
 
     <div class="va-ctx__bar" aria-hidden="true">

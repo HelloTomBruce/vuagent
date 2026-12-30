@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { VaButton } from "../button";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import VaDialog from "../dialog/VaDialog.vue";
 import type { ConfirmItem } from "./types";
@@ -179,18 +180,17 @@ onBeforeUnmount(() => {
     </div>
 
     <template #footer>
-      <button
+      <VaButton class="va-confirm__btn va-confirm__btn--cancel"
         type="button"
-        class="va-act va-confirm__btn va-confirm__btn--cancel"
+       
         @click="finish(false)"
       >
         {{ display.cancelText ?? t('confirm.cancel') }}
-      </button>
-      <button
+      </VaButton>
+      <VaButton class="va-confirm__btn va-confirm__btn--confirm"
         type="button"
-        class="va-act va-confirm__btn va-confirm__btn--confirm"
+        :variant="display.tone === 'default' ? 'accent' : 'primary'"
         :class="{
-          'va-act--primary': display.tone === 'default',
           'va-confirm__btn--danger': display.tone === 'danger',
           'va-confirm__btn--warning': display.tone === 'warning',
         }"
@@ -198,7 +198,7 @@ onBeforeUnmount(() => {
         @click="finish(true)"
       >
         {{ display.confirmText ?? t('confirm.confirm') }}
-      </button>
+      </VaButton>
     </template>
   </VaDialog>
 </template>

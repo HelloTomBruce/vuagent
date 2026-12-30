@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { VaButton } from "../button";
 import type { ToolCallCardProps } from "./types";
 import { useToolCallCard } from "./useToolCallCard";
 import { useVaCopy } from "../../locale";
@@ -59,7 +60,7 @@ const { id, isOpen, timeLabel, argsText, resultText, expanded, isLong, toggle } 
       <div class="va-tcl__inner">
         <div v-if="props.error" class="va-tcl__error">
           <span class="va-tcl__error-text">{{ props.error }}</span>
-          <button class="va-act va-act--sm va-act--danger va-tcl__retry" type="button" @click="emit('retry')">{{ t('toolCall.retry') }}</button>
+          <VaButton variant="destructive" size="sm" class="va-tcl__retry" type="button" @click="emit('retry')">{{ t('toolCall.retry') }}</VaButton>
         </div>
         <section v-if="argsText" class="va-tcl__sec">
           <h4 class="va-tcl__sec-title">{{ t('toolCall.args') }}</h4>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { VaButton } from "../button";
 import { computed } from "vue";
 import type { CheckpointListEvents, CheckpointListProps } from "./types";
 import type { Checkpoint } from "./types";
@@ -68,10 +69,10 @@ function onRestore(id: string) {
           </div>
         </div>
         <div class="va-ckpt__ops">
-          <button class="va-act va-act--sm va-ckpt__btn" type="button" @click="emit('preview', c.id)">diff</button>
-          <button
+          <VaButton size="sm" class="va-ckpt__btn" type="button" @click="emit('preview', c.id)">diff</VaButton>
+          <VaButton size="sm" class="va-ckpt__btn va-ckpt__btn--restore"
             v-if="!c.current"
-            class="va-act va-act--sm va-ckpt__btn va-ckpt__btn--restore"
+           
             type="button"
             :disabled="props.restoring !== undefined"
             :data-armed="armed === c.id"
@@ -80,7 +81,7 @@ function onRestore(id: string) {
             <template v-if="props.restoring === c.id">{{ t('checkpointList.restoring') }}</template>
             <template v-else-if="armed === c.id">{{ props.confirmLabel || t('checkpointList.confirmRestore') }}</template>
             <template v-else>{{ t('checkpointList.restore') }}</template>
-          </button>
+          </VaButton>
         </div>
       </div>
     </div>

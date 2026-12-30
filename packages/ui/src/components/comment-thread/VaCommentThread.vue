@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { VaButton } from "../button";
 import { useTemplateRef, ref } from "vue";
 import type { CommentThreadEvents, CommentThreadProps } from "./types";
 import { formatRelative } from "../checkpoint-list/useCheckpointList";
@@ -69,9 +70,9 @@ const initialsOf = (author: string, initials?: string) => initials ?? author.sli
           </header>
           <p class="va-cmt__text">{{ c.text }}</p>
           <footer v-if="c.pending" class="va-cmt__pending-ops">
-            <button class="va-act va-act--sm va-act--primary va-cmt__op" type="button" @click="emit('adopt', c.id)">{{ t('commentThread.adopt') }}</button>
-            <button class="va-act va-act--sm va-cmt__op" type="button" @click="emit('rewrite', c.id)">{{ t('commentThread.rewrite') }}</button>
-            <button class="va-act va-act--sm va-act--ghost va-cmt__op va-cmt__op--discard" type="button" @click="emit('discard', c.id)">{{ t('commentThread.discard') }}</button>
+            <VaButton variant="accent" size="sm" class="va-cmt__op" type="button" @click="emit('adopt', c.id)">{{ t('commentThread.adopt') }}</VaButton>
+            <VaButton size="sm" class="va-cmt__op" type="button" @click="emit('rewrite', c.id)">{{ t('commentThread.rewrite') }}</VaButton>
+            <VaButton variant="ghost" size="sm" class="va-cmt__op va-cmt__op--discard" type="button" @click="emit('discard', c.id)">{{ t('commentThread.discard') }}</VaButton>
           </footer>
         </div>
       </article>
@@ -91,11 +92,11 @@ const initialsOf = (author: string, initials?: string) => initials ?? author.sli
         :aria-label="t('commentThread.inputLabel')"
         @keydown="onKeydown"
       />
-      <button
-        class="va-act va-act--primary va-cmt__send"
+      <VaButton variant="accent" class="va-cmt__send"
+       
         type="submit"
         :disabled="!text.trim() || props.busy"
-      >{{ props.busy ? t('commentThread.publishing') : t('commentThread.publish') }}</button>
+      >{{ props.busy ? t('commentThread.publishing') : t('commentThread.publish') }}</VaButton>
     </form>
   </div>
 </template>

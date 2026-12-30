@@ -172,7 +172,7 @@ describe("VaAgentRenderer 渲染层统一守卫（TASK-090，设计文档 §6）
       },
     });
 
-    await wrapper.find(".va-act--ink.va-acd__btn").trigger("click");
+    await wrapper.find(".va-acd__btn").trigger("click");
     expect(onSubmitAction).not.toHaveBeenCalled();
     expect(wrapper.emitted("submitAction")).toBeUndefined();
   });

@@ -575,6 +575,53 @@ export const components = [
     ],
   },
   {
+    dir: "input", slug: "input", title: "Input", category: "基础", components: ["VaInput"],
+    desc: "单行文本输入：text/password/email/search、可清除（clearable）、只读/禁用/校验失败态（红框 + aria-invalid）、sm/md 尺寸、focus 高亮走 --va-accent。",
+    descEn: "Single-line text input: text/password/email/search, clearable, readonly/disabled/invalid states (red border + aria-invalid), sm/md sizes, accent focus ring.",
+    props: [
+      { name: "v-model", type: "string", default: `""`, desc: "受控值", descEn: "Controlled value" },
+      { name: "type / placeholder / maxlength", type: "string / number", default: `"text" / - / -`, desc: "原生属性透传", descEn: "Native passthrough" },
+      { name: "clearable / readonly / disabled / invalid", type: "boolean", default: "false", desc: "可清除 / 只读 / 禁用 / 错误态", descEn: "Clearable / readonly / disabled / invalid" },
+      { name: "size", type: `"sm" | "md"`, default: `"md"`, desc: "尺寸", descEn: "Size" },
+      { name: "@update:modelValue / @input / @change", type: "-", default: "-", desc: "值同步", descEn: "Value sync" },
+    ],
+  },
+  {
+    dir: "textarea", slug: "textarea", title: "Textarea", category: "基础", components: ["VaTextarea"],
+    desc: "多行文本输入：rows 行数、resize 方向（none/vertical/both）、只读/禁用/校验失败态，与 VaInput 同族主题。",
+    descEn: "Multi-line text input: rows, resize direction (none/vertical/both), readonly/disabled/invalid states, same theme family as VaInput.",
+    props: [
+      { name: "v-model", type: "string", default: `""`, desc: "受控值", descEn: "Controlled value" },
+      { name: "rows / resize / maxlength", type: "number / string", default: "3 / vertical / -", desc: "行数 / 拖拽方向 / 原生 maxlength", descEn: "Rows / resize direction / native maxlength" },
+      { name: "readonly / disabled / invalid", type: "boolean", default: "false", desc: "只读 / 禁用 / 错误态", descEn: "Readonly / disabled / invalid" },
+      { name: "@update:modelValue / @input / @change", type: "-", default: "-", desc: "值同步", descEn: "Value sync" },
+    ],
+  },
+  {
+    dir: "radio-group", slug: "radio-group", title: "Radio Group", category: "基础", components: ["VaRadioGroup"],
+    desc: "单选组：原生 radio + 库内主题（组内 margin:0 修复圈圈与文案错位），纵/横排列，options 与 VaSelect 同形（value/label/disabled）。",
+    descEn: "Radio group: native radios themed (in-group margin:0 fixes circle/label misalignment), vertical/horizontal layout, options shaped like VaSelect (value/label/disabled).",
+    props: [
+      { name: "v-model", type: "string", default: `""`, desc: "受控选中值", descEn: "Controlled selected value" },
+      { name: "options", type: "SelectOption[]", default: "-", desc: "value/label/disabled", descEn: "value/label/disabled" },
+      { name: "direction", type: `"vertical" | "horizontal"`, default: `"vertical"`, desc: "排列方向", descEn: "Layout direction" },
+      { name: "disabled / ariaLabel", type: "boolean / string", default: "false / -", desc: "整组禁用 / aria-label", descEn: "Group disabled / aria-label" },
+      { name: "@update:modelValue / @change", type: "-", default: "-", desc: "值同步", descEn: "Value sync" },
+    ],
+  },
+  {
+    dir: "transfer", slug: "transfer", title: "Transfer", category: "基础", components: ["VaTransfer"],
+    desc: "穿梭选择框：双栏（可选/已选）+ 树形分组（父节点三态复选框整组勾选、▸ 展开折叠、组内计数）、左栏搜索、勾选为待移动批量集、中间 »« 移动按钮；options 复用 SelectOption（group 字段分组）。",
+    descEn: "Transfer picker: dual panels (available/selected) + grouped tree (parent tri-state checkbox toggles whole group, chevron expand/collapse, group counts), left-panel search, panel checks stage batch moves, middle »« buttons execute; options reuse SelectOption (group field).",
+    props: [
+      { name: "v-model", type: "string[]", default: "[]", desc: "受控选中集（右栏）", descEn: "Controlled selected values (right panel)" },
+      { name: "options", type: "SelectOption[]", default: "[]", desc: "全集（group 字段分组）", descEn: "Full set (group field)" },
+      { name: "searchable / disabled", type: "boolean", default: "true / false", desc: "左栏搜索 / 禁用", descEn: "Left-panel search / disabled" },
+      { name: "sourceTitle / targetTitle", type: "string", default: "-", desc: "栏标题（缺省走库内 i18n）", descEn: "Panel titles (default: library i18n)" },
+      { name: "@update:modelValue", type: "-", default: "-", desc: "选中集同步", descEn: "Selection sync" },
+    ],
+  },
+  {
     dir: "dropdown", slug: "dropdown", title: "Dropdown", category: "基础", components: ["VaDropdown"], deps: ["popover"],
     desc: "动作下拉菜单（三点菜单，区别于 command-menu 命令面板 / filter-menu 多组过滤）：divider 分隔线、group 组标题、shortcut 提示、danger 项红字、checked 项对勾、一层子菜单（→ 展开 / ← 收起，独立浮层不被父菜单裁切）；完整键盘导航（↑↓/Home/End/Enter/Space/Esc 还原焦点/Tab 关闭），click / contextmenu（右键虚拟锚点）/ manual 三种触发。",
     descEn: "Action dropdown menu (three-dot menu; distinct from the command-menu palette / filter-menu multi-group filter): divider lines, group titles, shortcut hints, danger items in red, checked items with a checkmark, one level of submenu (→ expands / ← collapses; its own floating layer is not clipped by the parent menu); full keyboard navigation (↑↓/Home/End/Enter/Space/Esc restores focus/Tab closes); three triggers: click / contextmenu (virtual anchor at the right-click position) / manual.",

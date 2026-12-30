@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { VaButton } from "../button";
 import { useTemplateRef, computed } from "vue";
 import { Calendar } from "@lucide/vue";
 import type { DateRangePickerEvents, DateRangePickerProps } from "./types";
@@ -54,13 +55,13 @@ const todayTs = new Date(today.getFullYear(), today.getMonth(), today.getDate())
 
     <div v-if="open" class="va-drp__panel" role="dialog" :aria-label="t('dateRangePicker.placeholder')">
       <div class="va-drp__presets">
-        <button
+        <VaButton size="sm" class="va-drp__preset"
           v-for="p in presets"
           :key="p.id"
-          class="va-act va-act--sm va-drp__preset"
+         
           type="button"
           @click="applyPreset(p, emitter)"
-        >{{ p.label }}</button>
+        >{{ p.label }}</VaButton>
       </div>
 
       <div class="va-drp__calendars">

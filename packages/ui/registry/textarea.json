@@ -1,0 +1,30 @@
+{
+  "$schema": "https://shadcn-vue.com/schema/registry-item.json",
+  "name": "textarea",
+  "title": "Textarea",
+  "description": "多行文本输入：rows 行数、resize 方向（none/vertical/both）、只读/禁用/校验失败态，与 VaInput 同族主题。",
+  "type": "registry:ui",
+  "dependencies": [],
+  "registryDependencies": [],
+  "docs": "- `v-model` (string，默认 \"\")：受控值\n- `rows / resize / maxlength` (number / string，默认 3 / vertical / -)：行数 / 拖拽方向 / 原生 maxlength\n- `readonly / disabled / invalid` (boolean，默认 false)：只读 / 禁用 / 错误态\n- `@update:modelValue / @input / @change` (-，默认 -)：值同步",
+  "files": [
+    {
+      "path": "components/ui/textarea/VaTextarea.vue",
+      "type": "registry:ui",
+      "target": "components/ui/textarea/VaTextarea.vue",
+      "content": "<script setup lang=\"ts\">\n/** VaTextarea 多行文本输入（主题 token 化；与 VaInput 同族） */\nimport type { TextareaEvents, TextareaProps } from \"./types\";\n\nconst props = withDefaults(defineProps<TextareaProps>(), {\n  modelValue: \"\",\n  placeholder: undefined,\n  disabled: false,\n  readonly: false,\n  invalid: false,\n  rows: 3,\n  maxlength: undefined,\n  resize: \"vertical\",\n  ariaLabel: undefined,\n});\nconst emit = defineEmits<TextareaEvents>();\n\nfunction onInput(e: Event): void {\n  const v = (e.target as HTMLTextAreaElement).value;\n  emit(\"update:modelValue\", v);\n  emit(\"input\", v);\n}\nfunction onChange(e: Event): void {\n  emit(\"change\", (e.target as HTMLTextAreaElement).value);\n}\n</script>\n\n<template>\n  <textarea\n    class=\"va-textarea\"\n    :class=\"{ 'va-textarea--disabled': disabled, 'va-textarea--invalid': invalid }\"\n    :value=\"modelValue\"\n    :placeholder=\"placeholder\"\n    :disabled=\"disabled\"\n    :readonly=\"readonly\"\n    :rows=\"rows\"\n    :maxlength=\"maxlength\"\n    :style=\"{ resize }\"\n    :aria-label=\"ariaLabel\"\n    :aria-invalid=\"invalid || undefined\"\n    @input=\"onInput\"\n    @change=\"onChange\"\n  />\n</template>\n\n<style>\n.va-textarea {\n  width: 100%;\n  padding: 6px 10px;\n  border: 1px solid var(--va-edge-strong, rgba(26, 25, 23, 0.22));\n  border-radius: var(--va-radius-s, 8px);\n  background: var(--va-card, #ffffff);\n  color: var(--va-ink, #1a1917);\n  font-family: inherit;\n  font-size: var(--va-fs-md, 13px);\n  transition: border-color var(--va-dur-1, 120ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1));\n}\n.va-textarea::placeholder { color: var(--va-muted, #6f6d66); }\n.va-textarea:focus {\n  outline: none;\n  border-color: var(--va-accent, #c2410c);\n}\n.va-textarea--disabled { opacity: 0.5; cursor: not-allowed; }\n.va-textarea--invalid { border-color: var(--va-danger, #d5453c); }\n</style>\n"
+    },
+    {
+      "path": "components/ui/textarea/index.ts",
+      "type": "registry:ui",
+      "target": "components/ui/textarea/index.ts",
+      "content": "export { default as VaTextarea } from \"./VaTextarea.vue\";\nexport type { TextareaProps, TextareaEvents } from \"./types\";\n"
+    },
+    {
+      "path": "components/ui/textarea/types.ts",
+      "type": "registry:ui",
+      "target": "components/ui/textarea/types.ts",
+      "content": "/** VaTextarea 的类型定义 */\n\nexport interface TextareaProps {\n  modelValue?: string;\n  placeholder?: string;\n  disabled?: boolean;\n  readonly?: boolean;\n  invalid?: boolean;\n  /** 可见行数（原生 rows） */\n  rows?: number;\n  maxlength?: number;\n  /** 原生 resize 属性（none/vertical/both） */\n  resize?: \"none\" | \"vertical\" | \"both\";\n  ariaLabel?: string;\n}\n\nexport interface TextareaEvents {\n  \"update:modelValue\": [value: string];\n  input: [value: string];\n  change: [value: string];\n}\n"
+    }
+  ]
+}

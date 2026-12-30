@@ -3,9 +3,9 @@
  * 校验已生成的 registry 工件自包含性（TASK-009）。
  * 防手改/防回归：
  *   ① 每条 item 的任何相对 import 必须可由「条目自身文件 + registryDependencies」解析；
- *   ② 组件模板里真实用到的共享样式类（va-act / 动效类 / 表面类），拷贝文件里必须有定义
+ *   ② 组件模板里真实用到的共享样式类（动效类 / 表面类），拷贝文件里必须有定义
  *      ——0.12.1 事故：`data-table` 是 `<style scoped>`，生成器旧实现只认裸 `<style>`，
- *      静默漏掉 `.va-act` 基类，拷出来的「加一行」按钮是无样式裸按钮。
+ *      静默漏掉共享样式时，拷出来的按钮是无样式裸按钮（按钮已统一 VaButton，走 registryDependencies）。
  * 用法：node scripts/check-registry.mjs（CI 与 pnpm registry:check）
  */
 import fs from "node:fs";
@@ -33,7 +33,6 @@ for (const item of entries) {
 }
 // ── ② 共享样式覆盖：模板里用了就必须有定义（含组件自身 CSS 是否内联）──
 const SHARED_FAMILIES = [
-  { name: "button(va-act)", use: /\bva-act\b/, defs: [".va-act{"] },
   {
     name: "motion(动效类)",
     use: /\b(va-enter-[\w-]+|va-exit-[\w-]+|va-crossfade|va-fade-in|va-copy[\w-]*|va-spotlight|va-shake)\b/,
@@ -41,7 +40,7 @@ const SHARED_FAMILIES = [
   },
   { name: "surface(表面类)", use: /\b(va-glass|va-noise)\b/, defs: [".va-glass{", ".va-noise{"] },
 ];
-/** 类名比对忽略空白：源码 `.va-act {` 与压缩后 `.va-act{` 视为同一规则 */
+/** 类名比对忽略空白：源码 `.va-btn {` 与压缩后 `.va-btn{` 视为同一规则 */
 const squash = (t) => t.replace(/\s+/g, "");
 const compRoot = path.join(ROOT, "packages/ui/src/components");
 let cssGaps = 0;

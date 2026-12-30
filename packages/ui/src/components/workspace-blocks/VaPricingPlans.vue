@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { VaButton } from "../button";
 import type { PricingPlansEvents, PricingPlansProps } from "./types";
 import type { PricingTier } from "./types";
 import { useVaCopy } from "../../locale";
@@ -35,13 +36,12 @@ const emit = defineEmits<PricingPlansEvents>();
         <ul class="va-price__features">
           <li v-for="f in t.features" :key="f">{{ f }}</li>
         </ul>
-        <button
-          class="va-act va-price__cta"
-          :class="t.current || t.recommended ? 'va-act--primary' : ''"
+        <VaButton class="va-price__cta"
+          :variant="t.current || t.recommended ? 'accent' : 'secondary'"
           type="button"
           :disabled="t.current"
           @click="emit('choose', t as PricingTier)"
-        >{{ t.current ? copy('workspaceBlocks.inUse') : (t.ctaLabel ?? copy('workspaceBlocks.choose')) }}</button>
+        >{{ t.current ? copy('workspaceBlocks.inUse') : (t.ctaLabel ?? copy('workspaceBlocks.choose')) }}</VaButton>
       </article>
     </div>
   </section>

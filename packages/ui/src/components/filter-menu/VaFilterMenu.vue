@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { VaButton } from "../button";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
 import type { FilterMenuEvents, FilterMenuProps, FilterValue } from "./types";
 import { useVaCopy } from "../../locale";
@@ -132,7 +133,7 @@ const checked = (groupId: string, opt: string) => {
         </div>
       </section>
       <footer class="va-fm__foot">
-        <button class="va-act va-act--ghost va-act--sm va-fm__clear" type="button" :disabled="!activeCount" @click="clearAll">{{ t('filterMenu.clearAll') }}</button>
+        <VaButton variant="ghost" size="sm" class="va-fm__clear" type="button" :disabled="!activeCount" @click="clearAll">{{ t('filterMenu.clearAll') }}</VaButton>
       </footer>
     </div>
     </Transition>

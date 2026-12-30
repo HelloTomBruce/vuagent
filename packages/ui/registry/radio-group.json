@@ -1,0 +1,32 @@
+{
+  "$schema": "https://shadcn-vue.com/schema/registry-item.json",
+  "name": "radio-group",
+  "title": "Radio Group",
+  "description": "单选组：原生 radio + 库内主题（组内 margin:0 修复圈圈与文案错位），纵/横排列，options 与 VaSelect 同形（value/label/disabled）。",
+  "type": "registry:ui",
+  "dependencies": [],
+  "registryDependencies": [
+    "@vuagent/select"
+  ],
+  "docs": "- `v-model` (string，默认 \"\")：受控选中值\n- `options` (SelectOption[]，默认 -)：value/label/disabled\n- `direction` (\"vertical\" | \"horizontal\"，默认 \"vertical\")：排列方向\n- `disabled / ariaLabel` (boolean / string，默认 false / -)：整组禁用 / aria-label\n- `@update:modelValue / @change` (-，默认 -)：值同步",
+  "files": [
+    {
+      "path": "components/ui/radio-group/VaRadioGroup.vue",
+      "type": "registry:ui",
+      "target": "components/ui/radio-group/VaRadioGroup.vue",
+      "content": "<script setup lang=\"ts\">\n/**\n * VaRadioGroup 单选组（原生 radio + 库内主题 token；对齐修复原生默认 margin\n * 导致的圈圈与文案错位——组内统一 margin:0 + flex 居中）。\n */\nimport { computed } from \"vue\";\nimport type { RadioGroupEvents, RadioGroupProps } from \"./types\";\n\nconst props = withDefaults(defineProps<RadioGroupProps>(), {\n  modelValue: \"\",\n  disabled: false,\n  direction: \"vertical\",\n  ariaLabel: undefined,\n});\nconst emit = defineEmits<RadioGroupEvents>();\n\nconst rootClass = computed(() => [\n  \"va-rg\",\n  `va-rg--${props.direction}`,\n  { \"va-rg--disabled\": props.disabled },\n]);\n\nfunction pick(value: string): void {\n  if (props.disabled || value === props.modelValue) return;\n  emit(\"update:modelValue\", value);\n  emit(\"change\", value);\n}\n</script>\n\n<template>\n  <div :class=\"rootClass\" role=\"radiogroup\" :aria-label=\"ariaLabel\">\n    <label\n      v-for=\"opt in options\"\n      :key=\"opt.value\"\n      class=\"va-rg__item\"\n    >\n      <input\n        type=\"radio\"\n        class=\"va-rg__radio\"\n        :value=\"opt.value\"\n        :checked=\"modelValue === opt.value\"\n        :disabled=\"disabled\"\n        :aria-label=\"opt.label\"\n        @change=\"pick(opt.value)\"\n      />\n      <span class=\"va-rg__label\">{{ opt.label }}</span>\n    </label>\n  </div>\n</template>\n\n<style>\n.va-rg {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n.va-rg--horizontal {\n  flex-direction: row;\n  gap: 14px;\n}\n.va-rg--disabled { opacity: 0.5; }\n\n.va-rg__item {\n  display: flex;\n  align-items: center;\n  gap: 5px;\n  cursor: pointer;\n  font-size: var(--va-fs-md, 13px);\n  color: var(--va-ink, #1a1917);\n}\n.va-rg--disabled .va-rg__item { cursor: not-allowed; }\n\n/* 原生 radio 的浏览器默认 margin 是圈圈与文案错位的根因——组内归零 */\n.va-rg__radio {\n  margin: 0;\n  flex: none;\n  width: 14px;\n  height: 14px;\n  cursor: pointer;\n  accent-color: var(--va-accent, #c2410c);\n}\n.va-rg--disabled .va-rg__radio { cursor: not-allowed; }\n\n.va-rg__label {\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n</style>\n"
+    },
+    {
+      "path": "components/ui/radio-group/index.ts",
+      "type": "registry:ui",
+      "target": "components/ui/radio-group/index.ts",
+      "content": "export { default as VaRadioGroup } from \"./VaRadioGroup.vue\";\nexport type { RadioGroupProps, RadioGroupEvents } from \"./types\";\n"
+    },
+    {
+      "path": "components/ui/radio-group/types.ts",
+      "type": "registry:ui",
+      "target": "components/ui/radio-group/types.ts",
+      "content": "/** VaRadioGroup 的类型定义（options 与 VaSelect 同形） */\nimport type { SelectOption } from \"../select\";\n\nexport interface RadioGroupProps {\n  /** 受控值（单选） */\n  modelValue?: string;\n  options: SelectOption[];\n  disabled?: boolean;\n  /** 纵向排列（默认）| 横向 */\n  direction?: \"vertical\" | \"horizontal\";\n  ariaLabel?: string;\n}\n\nexport interface RadioGroupEvents {\n  \"update:modelValue\": [value: string];\n  change: [value: string];\n}\n"
+    }
+  ]
+}

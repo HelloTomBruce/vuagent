@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { VaButton } from "../button";
 import { computed, ref, useTemplateRef } from "vue";
 import type { StepperFormEvents, StepperFormProps } from "./types";
 import { VaProgressTracker } from "../progress-tracker";
@@ -80,21 +81,21 @@ defineExpose({ shake });
     </div>
 
     <footer class="va-sf__foot">
-      <button
-        class="va-act va-sf__btn"
+      <VaButton class="va-sf__btn"
+       
         type="button"
         :disabled="step <= 0"
         @click="goBack"
-      >{{ props.backLabel ?? t('stepperForm.back') }}</button>
+      >{{ props.backLabel ?? t('stepperForm.back') }}</VaButton>
       <span class="va-sf__spacer" />
       <span class="va-sf__pos">{{ step + 1 }} / {{ steps.length }}</span>
-      <button
-        class="va-act va-act--primary va-sf__btn"
+      <VaButton variant="accent" class="va-sf__btn"
+       
         type="submit"
         :disabled="props.nextDisabled || props.submitting"
       >
         {{ isLast ? (props.submitting ? t('stepperForm.submitting') : (props.finishLabel ?? t('stepperForm.submit'))) : (props.nextLabel ?? t('stepperForm.next')) }}
-      </button>
+      </VaButton>
     </footer>
   </form>
 </template>

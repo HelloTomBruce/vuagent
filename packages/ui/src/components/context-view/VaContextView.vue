@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { VaButton } from "../button";
 import { computed, nextTick, ref, watch } from "vue";
 import { ChevronDown, ChevronRight, Copy, Crosshair, Download, RotateCw } from "@lucide/vue";
 import { VaContextWindow } from "../context-window";
@@ -225,9 +226,9 @@ const emptyHint = computed(() => {
         <div v-if="props.error" class="va-ctxv__error" role="alert">
           <b>{{ t("contextView.loadFailed") }}</b>
           <small>{{ props.error }}</small>
-          <button class="va-act va-act--sm" type="button" @click="emit('retry')">
+          <VaButton size="sm" type="button" @click="emit('retry')">
             <RotateCw :size="12" aria-hidden="true" />{{ t("contextView.retry") }}
-          </button>
+          </VaButton>
         </div>
 
         <p v-else-if="props.loading" class="va-ctxv__hint">{{ t("contextView.loading") }}</p>
@@ -297,21 +298,20 @@ const emptyHint = computed(() => {
             <span class="va-ctxv__detail-title">{{ selectedItem?.label ?? detail.id }}</span>
             <span class="va-ctxv__detail-tokens">{{ formatTokens(detail.tokens ?? 0) }}</span>
             <span v-if="detail.roles" class="va-ctxv__detail-roles">{{ detail.roles }}</span>
-            <button
-              class="va-act va-act--sm va-ctxv__detail-copy"
+            <VaButton size="sm" class="va-ctxv__detail-copy"
+             
               type="button"
               @click="emit('copyItem', detail.id)"
             >
               <Copy :size="12" aria-hidden="true" />{{ t("messageActions.copy") }}
-            </button>
-            <button
+            </VaButton>
+            <VaButton
               v-if="(selectedItem?.turnIndex ?? -1) >= 0"
-              class="va-act va-act--sm"
-              type="button"
+              size="sm"
               @click="emit('locateTurn', selectedItem!.turnIndex as number)"
             >
               <Crosshair :size="12" aria-hidden="true" />{{ t("contextView.locateInTrajectory") }}
-            </button>
+            </VaButton>
           </header>
 
           <p v-if="detail.description" class="va-ctxv__detail-desc">{{ detail.description }}</p>
@@ -350,12 +350,12 @@ const emptyHint = computed(() => {
     </div>
 
     <footer class="va-ctxv__foot">
-      <button class="va-act va-act--sm" type="button" @click="emit('copySystemPrompt')">
+      <VaButton size="sm" type="button" @click="emit('copySystemPrompt')">
         <Copy :size="12" aria-hidden="true" />{{ t("contextView.copySystemPrompt") }}
-      </button>
-      <button class="va-act va-act--sm" type="button" @click="emit('export')">
+      </VaButton>
+      <VaButton size="sm" type="button" @click="emit('export')">
         <Download :size="12" aria-hidden="true" />{{ t("contextView.exportSnapshot") }}
-      </button>
+      </VaButton>
       <span class="va-ctxv__spacer" />
       <span class="va-ctxv__foot-hint">
         {{ t("contextView.footnote") }}

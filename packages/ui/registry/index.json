@@ -274,6 +274,30 @@
       "type": "registry:ui"
     },
     {
+      "name": "input",
+      "title": "Input",
+      "description": "单行文本输入：text/password/email/search、可清除（clearable）、只读/禁用/校验失败态（红框 + aria-invalid）、sm/md 尺寸、focus 高亮走 --va-accent。",
+      "type": "registry:ui"
+    },
+    {
+      "name": "textarea",
+      "title": "Textarea",
+      "description": "多行文本输入：rows 行数、resize 方向（none/vertical/both）、只读/禁用/校验失败态，与 VaInput 同族主题。",
+      "type": "registry:ui"
+    },
+    {
+      "name": "radio-group",
+      "title": "Radio Group",
+      "description": "单选组：原生 radio + 库内主题（组内 margin:0 修复圈圈与文案错位），纵/横排列，options 与 VaSelect 同形（value/label/disabled）。",
+      "type": "registry:ui"
+    },
+    {
+      "name": "transfer",
+      "title": "Transfer",
+      "description": "穿梭选择框：双栏（可选/已选）+ 树形分组（父节点三态复选框整组勾选、▸ 展开折叠、组内计数）、左栏搜索、勾选为待移动批量集、中间 »« 移动按钮；options 复用 SelectOption（group 字段分组）。",
+      "type": "registry:ui"
+    },
+    {
       "name": "dropdown",
       "title": "Dropdown",
       "description": "动作下拉菜单（三点菜单，区别于 command-menu 命令面板 / filter-menu 多组过滤）：divider 分隔线、group 组标题、shortcut 提示、danger 项红字、checked 项对勾、一层子菜单（→ 展开 / ← 收起，独立浮层不被父菜单裁切）；完整键盘导航（↑↓/Home/End/Enter/Space/Esc 还原焦点/Tab 关闭），click / contextmenu（右键虚拟锚点）/ manual 三种触发。",

@@ -3,7 +3,6 @@
  * 每个组件目录：VaXxx.vue（薄模板）+ VaXxx.css（样式）+ types.ts（类型）+ useXxx.ts（逻辑）+ index.ts（出口）
  */
 // 按钮基类随聚合样式分发（registry 拷贝时生成器会自动内联到组件文件）
-import "./styles/button.css";
 
 // 共享动效工具类随聚合样式分发（.va-enter-*/.va-exit-*/.va-crossfade，TASK-102）
 import "./styles/motion.css";
@@ -196,6 +195,14 @@ export type { ComboboxEvents, ComboboxOption, ComboboxProps } from "./components
 
 // 纯选择型下拉（基于 VaPopover，单选/多选/可搜索/可清除）
 export { VaSelect, useSelect } from "./components/select";
+export { VaInput } from "./components/input";
+export type { InputProps, InputEvents, InputSize } from "./components/input";
+export { VaTextarea } from "./components/textarea";
+export type { TextareaProps, TextareaEvents } from "./components/textarea";
+export { VaRadioGroup } from "./components/radio-group";
+export type { RadioGroupProps, RadioGroupEvents } from "./components/radio-group";
+export { VaTransfer } from "./components/transfer";
+export type { TransferProps, TransferEvents, TransferSlots } from "./components/transfer";
 export type {
   SelectEvents,
   SelectOption,

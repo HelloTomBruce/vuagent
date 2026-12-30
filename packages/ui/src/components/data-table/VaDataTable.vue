@@ -1,11 +1,11 @@
 <script setup lang="ts">
+import { VaButton } from "../button";
 /**
  * VaDataTable（0.9.0 W3）：ui_data_table 的渲染组件（L2 结构化行采集）。
  * 可增删行 + 单元格编辑（text/number/boolean/select 四型列）；
  * 提交契约：values = 行对象数组（与派生 resultSchema 的 items 同形状）。
  */
 import { computed, ref } from "vue";
-import { VaButton } from "../button";
 import { VaSelect } from "../select";
 import { useVaCopy } from "../../locale";
 
@@ -170,10 +170,10 @@ function submitRows() {
     </div>
 
     <div class="va-data-table__foot">
-      <!-- 「加一行」走 va-act ghost 基类（虚线框改由组件 CSS 覆盖保留） -->
-      <button class="va-act va-act--sm va-act--ghost va-data-table__add" type="button" :disabled="disabled || rows.length >= maxRows" @click="addRow">
+      <!-- 「加一行」ghost 变体（虚线框改由组件 CSS 覆盖保留） -->
+      <VaButton variant="ghost" size="sm" class="va-data-table__add" type="button" :disabled="disabled || rows.length >= maxRows" @click="addRow">
         {{ t('dataTable.addRow') }}
-      </button>
+      </VaButton>
       <span class="va-data-table__spacer"></span>
       <!-- 提交/取消走组件库 VaButton（对齐 VaForm/审批卡的墨色主按钮体系） -->
       <VaButton variant="primary" :disabled="!canSubmit" @click="submitRows">

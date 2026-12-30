@@ -3,7 +3,7 @@ import { withDefaults } from "vue";
 import type { ButtonProps } from "./types";
 
 withDefaults(defineProps<ButtonProps>(), {
-  variant: "primary",
+  variant: "secondary",
   size: "md",
   type: "button",
   disabled: false,

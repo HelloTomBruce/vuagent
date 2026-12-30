@@ -65,7 +65,7 @@ describe("复制反馈（.va-copy 交叉结构）", () => {
     const wrapper = mount(VaCodeDiff, {
       props: { oldText: "a\nb", newText: "a\nc" },
     });
-    const btn = wrapper.find(".va-cdiff__btn.va-act");
+    const btn = wrapper.find(".va-cdiff__btn");
     const swap = btn.find(".va-copy");
     expect(swap.exists()).toBe(true);
     expect(swap.find(".va-copy__idle").text()).toBe("复制新文件");

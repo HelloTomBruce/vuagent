@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { VaButton } from "../button";
 import type { OnboardingEvents, OnboardingProps } from "./types";
 import { useVaCopy } from "../../locale";
 
@@ -18,15 +19,15 @@ const emit = defineEmits<OnboardingEvents>();
       <h1 class="va-ob__title">{{ props.title }}</h1>
       <p v-if="props.subtitle" class="va-ob__subtitle">{{ props.subtitle }}</p>
       <div class="va-ob__ctas">
-        <button class="va-act va-act--lg va-act--primary va-ob__cta" type="button" @click="emit('cta')">
+        <VaButton variant="accent" size="lg" class="va-ob__cta" type="button" @click="emit('cta')">
           {{ props.ctaLabel ?? t('onboarding.cta') }}
-        </button>
-        <button
+        </VaButton>
+        <VaButton size="lg" class="va-ob__cta"
           v-if="props.secondaryCtaLabel"
-          class="va-act va-act--lg va-ob__cta"
+         
           type="button"
           @click="emit('secondaryCta')"
-        >{{ props.secondaryCtaLabel }}</button>
+        >{{ props.secondaryCtaLabel }}</VaButton>
       </div>
       <slot name="hero-foot" />
     </div>

@@ -1,0 +1,46 @@
+.va-input {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  border: 1px solid var(--va-edge-strong, rgba(26, 25, 23, 0.22));
+  border-radius: var(--va-radius-s, 8px);
+  background: var(--va-card, #ffffff);
+  color: var(--va-ink, #1a1917);
+  transition: border-color var(--va-dur-1, 120ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.va-input--sm .va-input__field { font-size: var(--va-fs-sm, 12px); padding: 4px 8px; }
+.va-input--md .va-input__field { font-size: var(--va-fs-md, 13px); padding: 6px 10px; }
+.va-input--disabled { opacity: 0.5; }
+.va-input--invalid { border-color: var(--va-danger, #d5453c); }
+
+.va-input__field {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+}
+.va-input__field::placeholder { color: var(--va-muted, #6f6d66); }
+.va-input__field:disabled { cursor: not-allowed; }
+.va-input__field[readonly] { cursor: default; }
+
+.va-input:focus-within {
+  border-color: var(--va-accent, #c2410c);
+  outline: 2px solid var(--va-accent-soft, rgba(194, 65, 12, 0.1));
+  outline-offset: -1px;
+}
+
+.va-input__clear {
+  flex: none;
+  border: none;
+  background: transparent;
+  color: var(--va-muted, #6f6d66);
+  cursor: pointer;
+  font-size: 11px;
+  padding: 2px 4px;
+  border-radius: var(--va-radius-s, 8px);
+}
+.va-input__clear:hover { color: var(--va-ink, #1a1917); }

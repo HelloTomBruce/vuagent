@@ -1,0 +1,158 @@
+/* VaTransfer 穿梭框（主题 token 化；色值全走 --va-*，深浅色自适应） */
+.va-transfer {
+  display: flex;
+  align-items: stretch; /* 左右栏等高 */
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+}
+.va-transfer--disabled { opacity: 0.5; pointer-events: none; }
+
+/* 中间移动按钮：垂直排列、相对面板垂直居中 */
+.va-transfer__mid {
+  align-self: center;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.va-transfer__panel {
+  /* 左右栏固定等宽（穿梭框规范：面板宽度固定，不随内容伸缩） */
+  flex: none;
+  width: 300px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 1px solid var(--va-edge-strong, rgba(26, 25, 23, 0.22));
+  border-radius: var(--va-radius-m, 10px);
+  padding: 8px;
+  background: var(--va-bg, #f7f6f2);
+}
+
+.va-transfer__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--va-ink-muted, rgba(26, 25, 23, 0.6));
+}
+
+.va-transfer__title { font-weight: 600; }
+
+/* 面板头计数：勾选/总数（成熟 Transfer 的「1/96」清单语义） */
+.va-transfer__count {
+  font-size: 11px;
+  padding: 0 6px;
+  border-radius: var(--va-radius-pill, 999px);
+  background: var(--va-bg-subtle, #efede7);
+  color: var(--va-ink, #1a1917);
+}
+
+.va-transfer__search {
+  padding: 5px 8px;
+  font-size: 12px;
+  border: 1px solid var(--va-edge-strong, rgba(26, 25, 23, 0.22));
+  border-radius: var(--va-radius-s, 8px);
+  background: transparent;
+  color: var(--va-ink, #1a1917);
+}
+
+.va-transfer__tree,
+.va-transfer__children {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.va-transfer__tree {
+  height: 300px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+/* 子节点缩进（树形层级）；子项间留呼吸空隙，hover 背景不连片 */
+.va-transfer__children {
+  padding-left: 26px;
+  padding-top: 2px;
+  gap: 2px;
+  display: flex;
+  flex-direction: column;
+}
+
+.va-transfer__node {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: var(--va-radius-s, 8px);
+  font-size: 12.5px;
+  color: var(--va-ink, #1a1917);
+}
+.va-transfer__node--parent {
+  /* 组头底色与子项 hover 色区分：组头走更浅的哑光、hover 才上 subtle */
+  font-weight: 600;
+  margin-bottom: 2px; /* 组头与首子项的视觉分隔 */
+  background: color-mix(in srgb, var(--va-bg-subtle, #efede7) 55%, transparent);
+  border-radius: var(--va-radius-s, 8px);
+}
+.va-transfer__node--child:hover { background: var(--va-bg-subtle, #efede7); }
+
+.va-transfer__chevron {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--va-ink-2, #43413c);
+  cursor: pointer;
+  font-size: 11px;
+  line-height: 1;
+  transition: transform var(--va-dur-1, 120ms) var(--va-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.va-transfer__chevron--open { transform: rotate(90deg); }
+
+.va-transfer__checkbox {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  cursor: pointer;
+  accent-color: var(--va-accent, #c2410c);
+}
+
+.va-transfer__label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  min-width: 0;
+  flex: 1;
+}
+
+.va-transfer__label-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.va-transfer__group-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.va-transfer__node .va-transfer__count {
+  flex-shrink: 0;
+  font-size: 10.5px;
+}
+
+.va-transfer__empty {
+  font-size: 12px;
+  opacity: 0.55;
+  text-align: center;
+  padding: 12px 0;
+}

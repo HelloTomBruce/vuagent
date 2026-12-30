@@ -12,11 +12,21 @@ async function ssr(props: Record<string, unknown>, slot = "按钮") {
 }
 
 describe("VaButton SSR", () => {
-  it("默认渲染 primary/md 类", async () => {
+  it("缺省渲染 secondary/md（中性动作默认，TASK-191）", async () => {
     const html = await ssr({});
-    expect(html).toContain("va-btn--primary");
+    expect(html).toContain("va-btn--secondary");
     expect(html).toContain("va-btn--md");
     expect(html).toContain("按钮");
+  });
+
+  it("accent 变体：主题强调色实底（TASK-191）", async () => {
+    const html = await ssr({ variant: "accent" });
+    expect(html).toContain("va-btn--accent");
+  });
+
+  it("primary 显式选用：墨色终审主操作", async () => {
+    const html = await ssr({ variant: "primary" });
+    expect(html).toContain("va-btn--primary");
   });
 
   it("loading：aria-busy + 禁用（转圈走 CSS ::before 流内布局）", async () => {

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { VaButton } from "../button";
 import { computed, ref } from "vue";
 import { useStagger } from "../../composables/useStagger";
 import type { SettingsBillingEvents, SettingsBillingProps } from "./types";
@@ -73,13 +74,12 @@ const { delayStyle } = useStagger();
               <ul class="va-bill__features">
                 <li v-for="f in p.features" :key="f">{{ f }}</li>
               </ul>
-              <button
-                class="va-act va-bill__choose"
-                :class="p.current ? '' : 'va-act--primary'"
+              <VaButton class="va-bill__choose"
+                :variant="p.current ? 'secondary' : 'accent'"
                 type="button"
                 :disabled="p.current"
                 @click="emit('choosePlan', p as BillingPlan)"
-              >{{ p.current ? t('settingsBilling.currentPlan') : t('settingsBilling.switchPlan') }}</button>
+              >{{ p.current ? t('settingsBilling.currentPlan') : t('settingsBilling.switchPlan') }}</VaButton>
             </article>
           </div>
         </slot>

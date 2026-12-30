@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { VaButton } from "../button";
 import { computed, watch, ref } from "vue";
 import { useStagger } from "../../composables/useStagger";
 import type { SetupGuideEvents, SetupGuideProps } from "./types";
@@ -57,10 +58,10 @@ const { delayStyle } = useStagger();
           <span v-if="s.description" class="va-sg__desc">{{ s.description }}</span>
         </div>
         <div v-if="!s.status" class="va-sg__ops">
-          <button class="va-act va-act--sm va-act--primary va-sg__btn" type="button" @click="emit('complete', s.id)">
+          <VaButton variant="accent" size="sm" class="va-sg__btn" type="button" @click="emit('complete', s.id)">
             {{ s.actionLabel ?? t('setupGuide.done') }}
-          </button>
-          <button v-if="s.optional" class="va-act va-act--sm va-sg__btn" type="button" @click="emit('skip', s.id)">{{ t('setupGuide.skip') }}</button>
+          </VaButton>
+          <VaButton size="sm" class="va-sg__btn" v-if="s.optional" type="button" @click="emit('skip', s.id)">{{ t('setupGuide.skip') }}</VaButton>
         </div>
         <span v-else class="va-sg__state">{{ s.status === "done" ? t('setupGuide.statusDone') : t('setupGuide.statusSkipped') }}</span>
       </li>
