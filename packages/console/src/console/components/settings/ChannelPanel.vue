@@ -14,11 +14,14 @@ import { useConsoleCopy } from "../../locale";
 interface ChannelStatus {
   enabled: boolean;
   configured: boolean;
-  allowedUserIds: string[];
-  targetChatId?: string;
 }
 
 const { t } = useConsoleCopy();
+
+/** 白名单人数（来自已存配置回填——status 端点已按安全口径精简，不再回传名单） */
+const allowlistCount = computed(() =>
+  allowedUserIdsInput.value.split(",").map((s) => s.trim()).filter(Boolean).length
+);
 
 const status = ref<ChannelStatus | null>(null);
 const loadError = ref(false);
@@ -163,8 +166,8 @@ onMounted(() => {
       <div v-else-if="status" class="va-channel__status">
         <span>{{ t("console.settings.channel.currentState") }}</span>
         <strong :class="status.enabled ? 'va-channel__on' : 'va-channel__off'">{{ enabledLabel }}</strong>
-        <span v-if="status.allowedUserIds.length > 0" class="va-channel__users">
-          {{ t("console.settings.channel.allowlistCount", { count: String(status.allowedUserIds.length) }) }}
+        <span v-if="allowlistCount > 0" class="va-channel__users">
+          {{ t("console.settings.channel.allowlistCount", { count: String(allowlistCount) }) }}
         </span>
       </div>
 

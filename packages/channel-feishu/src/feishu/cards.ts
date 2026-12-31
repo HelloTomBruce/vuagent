@@ -6,6 +6,14 @@
 
 import type { ApprovalCardData, ApprovalResolution } from "../types.js";
 
+/**
+ * 用户可控文本进 markdown 组件前的转义（C7，低危：飞书 markdown 无脚本执行，
+ * 但 []() 可伪造链接样式、#/> 可伪造标题引用）。只转义结构字符，不破坏正文。
+ */
+export function escapeMd(text: string): string {
+  return text.replace(/([\[\]#>*`_~|])/g, "\\$1");
+}
+
 export function approvalCardJson(card: ApprovalCardData): string {
   return JSON.stringify({
     config: { wide_screen_mode: true },

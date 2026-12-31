@@ -88,7 +88,7 @@ describe("ApprovalBridge", () => {
     expect(updated[0].r).toMatchObject({ message: expect.stringContaining("已失效") });
   });
 
-  it("resolve 时 server 拒绝 → 仍置灰且返回 false", async () => {
+  it("resolve 时 server 拒绝 → 仍置灰且返回 false（条目留册可重试）", async () => {
     const { transport, updated } = makeTransport();
     const api = {
       listSuspended: async () => [ACTION],
@@ -128,5 +128,72 @@ describe("ApprovalBridge", () => {
     } as unknown as VuagentApiClient;
     const bridge = new ApprovalBridge(api, transport, { targetChatIds: ["c1"] });
     await expect(bridge.tick()).resolves.toBeUndefined();
+  });
+});
+
+describe("审批桥健壮性（评审 R3/R4）", () => {
+  it("并发双击 resolve 只调一次 API（进入即占位，check-then-act 竞态已修）", async () => {
+    const calls: Array<[string, boolean]> = [];
+    const release: (() => void)[] = [];
+    const api = {
+      listSuspended: async () => [ACTION],
+      // 第一次调用挂起，制造竞态窗口
+      resolveAction: async (id: string, ok: boolean) => {
+        calls.push([id, ok]);
+        if (calls.length === 1) await new Promise<void>((r) => release.push(r));
+      },
+    } as unknown as VuagentApiClient;
+    const bridge = new ApprovalBridge(api, makeTransport().transport, { targetChatIds: ["c1"] });
+    await bridge.tick();
+    const p1 = bridge.resolve("a1", true);
+    const p2 = bridge.resolve("a1", false); // 双击的第二下（可能落在第一下 await 期间）
+    release[0]?.();
+    const [r1, r2] = await Promise.all([p1, p2]);
+    expect(calls).toHaveLength(1); // 只有一次 API 写
+    expect(r1.handled).toBe(true);
+    expect(r2.handled).toBe(false); // 第二下被占位拦截
+    expect(r2.message).toContain("已被处置");
+  });
+
+  it("处置后条目留册（resolved）直到从 live 列表消失才出册（M4：防滞后重推）", async () => {
+    const { api } = makeApi([ACTION]);
+    const bridge = new ApprovalBridge(api, makeTransport().transport, { targetChatIds: ["c1"] });
+    await bridge.tick();
+    await bridge.resolve("a1", true);
+    // server 列表滞后窗口：仍含 a1 → 不出册（resolved 标志挡住重推）
+    expect(bridge.trackedActionIds).toContain("a1");
+    await bridge.tick(); // live 仍含 → 留册
+    expect(bridge.trackedActionIds).toContain("a1");
+    // server 列表摘除 → 下一拍出册（内存有界恢复）
+    const { api: api2 } = makeApi([]);
+    (bridge as unknown as { api: VuagentApiClient }).api = api2;
+    await bridge.tick();
+    expect(bridge.trackedActionIds).not.toContain("a1");
+    const again = await bridge.resolve("a1", true);
+    expect(again.handled).toBe(false);
+    expect(again.message).toContain("已被处置"); // 出册后重复点击口径
+  });
+
+  it("resolve 失败 → 卡片置灰失败文案但条目留册可重试（M2：回滚不再被覆盖）", async () => {
+    let fail = true;
+    const api = {
+      listSuspended: async () => [ACTION],
+      resolveAction: async () => {
+        if (fail) throw new Error("action expired");
+        return undefined;
+      },
+    } as unknown as VuagentApiClient;
+    const { transport } = makeTransport();
+    const bridge = new ApprovalBridge(api, transport, { targetChatIds: ["c1"] });
+    await bridge.tick();
+    const first = await bridge.resolve("a1", true);
+    expect(first.handled).toBe(false);
+    expect(first.message).toContain("action expired");
+    expect(bridge.trackedActionIds).toContain("a1"); // 留册（不再被 markResolved 出册）
+    // 重试成功
+    fail = false;
+    const second = await bridge.resolve("a1", true);
+    expect(second.handled).toBe(true);
+    expect(second.message).toContain("已批准");
   });
 });

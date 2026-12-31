@@ -52,3 +52,32 @@ describe("SessionState", () => {
     expect(out).toContain("改动文件");
   });
 });
+
+describe("轮结论聚合（「结论」命令数据源）", () => {
+  it("turn_end 封口本轮结论文本；空文本轮不计；多轮累积", () => {
+    const s = new SessionState();
+    s.observe({ type: "text_delta", delta: "第一轮结论" });
+    s.observe({ type: "turn_end" });
+    s.observe({ type: "text_delta", delta: "" });
+    s.observe({ type: "turn_end" }); // 空文本轮
+    s.observe({ type: "text_delta", delta: "第二" });
+    s.observe({ type: "text_delta", delta: "轮结论" });
+    s.observe({ type: "turn_end" });
+    const snap = s.snapshot();
+    expect(snap.turnCount).toBe(3);
+    expect(snap.turnConclusions).toEqual([
+      { turn: 1, text: "第一轮结论" },
+      { turn: 3, text: "第二轮结论" }, // 空轮不占结论列表，轮号按实际轮计
+    ]);
+  });
+
+  it("全量回放场景：历史事件序列重建各轮结论", () => {
+    const s = new SessionState();
+    for (let i = 1; i <= 3; i++) {
+      s.observe({ type: "text_delta", delta: `第${i}轮的结论内容` });
+      s.observe({ type: "turn_end" });
+    }
+    expect(s.snapshot().turnConclusions.map((c) => c.turn)).toEqual([1, 2, 3]);
+    expect(s.renderOutput()).toContain("第3轮的结论内容");
+  });
+});

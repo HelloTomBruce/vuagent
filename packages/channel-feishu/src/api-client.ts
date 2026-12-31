@@ -24,6 +24,22 @@ export interface SessionMeta {
   isRunning?: boolean;
   envoyAlive?: boolean;
   updatedAt?: number;
+  /**
+   * 持久化轮次（GET /api/sessions/:id 详情返回；列表端点不含）。
+   * 「结论」命令的冷会话兜底数据源——与 steward session_turn_detail 同源
+   * （TASK-092 拆表模型），本地/Redis 形态通吃。
+   */
+  turns?: SessionTurn[];
+}
+
+/** 轮次的最小只读投影（TurnEntity 子集——「结论」命令只需要这些） */
+export interface SessionTurn {
+  id: string;
+  content?: string;
+  prompt?: string;
+  status?: string;
+  stepCount?: number;
+  telemetry?: { totalTokens?: number };
 }
 
 export interface SuspendedActionInfo {
@@ -203,18 +219,28 @@ export class VuagentApiClient {
   }
 
   /**
-   * 订阅会话实时流（GET /api/sessions/:id/stream）——「进展/产出」只读聚合的
-   * 数据源（tool_call_result 记改动、usage 记成本、suspended/resumed 记审批态）。
-   * 返回 stop()：中断底层 reader 结束订阅。
+   * 订阅会话实时流（GET /api/sessions/:id/stream?fromSeq=0）——「进展/产出」只读
+   * 聚合的数据源（tool_call_result 记改动、usage 记成本、suspended/resumed 记审批态）。
+   *
+   * fromSeq=0：显式全量回放——冷会话（run 已淘汰/服务重启后）server 侧 eventLog
+   * 只有带 fromSeq 才回放，无 fromSeq 会直接返回 JSON {isRunning:false}（非 SSE），
+   * 聚合态将永远为空（即「IM 看不到进展/产出」的根因）。每次聚焦都新建
+   * SessionState，全量回放幂等。返回 stop()：中断底层 reader 结束订阅。
    */
   async streamSession(sessionId: string, onEvent: (ev: StreamEvent) => void): Promise<() => void> {
     const res = await this.req(
-      `/api/sessions/${encodeURIComponent(sessionId)}/stream`,
+      `/api/sessions/${encodeURIComponent(sessionId)}/stream?fromSeq=0`,
       { raw: true, headers: { accept: "text/event-stream" } }
     );
     if (!res.ok) {
       const body = await res.text().catch(() => "");
       throw new ApiError(`stream -> ${res.status}`, res.status, body);
+    }
+    // 冷会话且 eventLog 无事件时 server 返回 JSON（非 SSE）——不误当流解析
+    const contentType = res.headers.get("content-type") ?? "";
+    if (!contentType.includes("text/event-stream")) {
+      await res.text().catch(() => "");
+      return () => {};
     }
     if (!res.body) return () => {};
     const reader = res.body.getReader();

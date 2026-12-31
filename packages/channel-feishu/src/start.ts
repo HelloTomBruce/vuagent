@@ -10,7 +10,7 @@ import { CommandRouter } from "./router.js";
 import { SessionState } from "./session-state.js";
 import { VuagentApiClient } from "./api-client.js";
 import * as lark from "@larksuiteoapi/node-sdk";
-import type { ChannelConfig, ChannelTransport } from "./types.js";
+import type { ChannelConfig, ChannelTransport, ImMessage, ImReply } from "./types.js";
 
 export interface ChannelRuntime {
   start(): Promise<void>;
@@ -50,27 +50,96 @@ export function createChannelRuntime(
     }
   }
 
+  // 单聊 chatId 集合：审批卡推送目标只接受 p2p（群聊收到含 bash 命令/路径的
+  // 审批摘要 = 信息泄漏；chat_type 缺失时 fail-closed 不学目标）
+  const p2pChats = new Set<string>();
+  function learnApprovalTarget(chatId: string): void {
+    if (!p2pChats.has(chatId)) return;
+    if (adminChatIds.has(chatId)) return;
+    adminChatIds.add(chatId);
+    log(`[channel] 审批卡推送目标: ${chatId}（单聊）`);
+  }
+  /** runtime 生命周期：stop 后所有在途订阅退避/回填全部短路（M5） */
+  let disposed = false;
+  /** 每会话订阅代际（C1）：快速「聚焦→切走→切回」时旧订阅的未决回填作废 */
+  const subGeneration = new Map<string, number>();
+  /** 聚焦会话流订阅（含断线重试：SSE 断开 → 退避重订，进展数据不再静默过期） */
+  function subscribeSession(sessionId: string): void {
+    const state = new SessionState();
+    router.sessionStates.set(sessionId, state);
+    const gen = (subGeneration.get(sessionId) ?? 0) + 1;
+    subGeneration.set(sessionId, gen);
+    let attempts = 0;
+    const attempt = () => {
+      if (disposed || subGeneration.get(sessionId) !== gen) return; // runtime 已停 / 已被新订阅取代
+      void api
+        .streamSession(sessionId, (ev) => state.observe(ev))
+        .then((stop) => {
+          if (disposed || subGeneration.get(sessionId) !== gen) {
+            stop(); // 迟到的订阅：立即释放，不写回 stopStreamers（防旧流泄漏/双流）
+            return;
+          }
+          attempts = 0; // 成功后重置退避
+          stopStreamers.set(sessionId, stop);
+        })
+        .catch((err) => {
+          if (disposed || subGeneration.get(sessionId) !== gen) return;
+          if (attempts >= 3) {
+            log(`[channel] stream 订阅放弃（进展数据停更）：${err}`);
+            return;
+          }
+          const backoff = [1000, 2000, 4000][attempts] ?? 4000;
+          attempts++;
+          setTimeout(attempt, backoff);
+        });
+    };
+    attempt();
+  }
   // 聚焦指针恢复（P1-b：重启不丢 IM 聚焦）
   router.initialFocus = opts?.initialFocus;
   router.loadFocus();
+  // 持久化回调顶层接线（契约 3：原写在 onFocusChange 回调内部导致首次聚焦必丢）
+  router.onFocusPersist = opts?.onFocusPersist;
+  // 开 turn ack（契约 5）：chat 发出即回执，长 turn 不再沉默
+  router.onTurnAck = (chatId) => {
+    void transport.sendText(chatId, "✅ 已收到，会话开跑中…（完成后自动回复）").catch(() => {});
+  };
   // 聚焦变化 → 建立会话流订阅喂 SessionState（进展/产出数据源）+ 学习管理员 chatId
   router.onFocusChange = (chatId, sessionId) => {
-    if (!adminChatIds.has(chatId)) {
-      adminChatIds.add(chatId);
-      log(`[channel] 审批卡推送目标: ${chatId}`);
-    }
-    router.onFocusPersist = opts?.onFocusPersist;
+    learnApprovalTarget(chatId);
     stopStreamers.get(sessionId)?.();
-    const state = new SessionState();
-    router.sessionStates.set(sessionId, state);
-    void api
-      .streamSession(sessionId, (ev) => state.observe(ev))
-      .then((stop) => stopStreamers.set(sessionId, stop))
-      .catch((err) => log(`[channel] stream subscribe failed: ${err}`));
+    subscribeSession(sessionId);
     evictOldestIfNeeded();
   };
 
-  transport.onMessage(async (msg) => {
+  /**
+   * per-chatId 串行队列（契约 2）：同一会话（chatId）的消息顺序处理，不同会话并发。
+   * 排队中的第二条消息立即回执「已排队」，消除长 turn 期间的沉默体感。
+   */
+  const chatQueues = new Map<string, Promise<ImReply[]>>();
+  /**
+   * busy 判定并入队列同步段（C2）：进入即同步 add、链尾 finally 同步 delete——
+   * 不再依赖「await 返回后的清理与 finally 同属一个微任务批」的时序细节。
+   */
+  const busyChats = new Set<string>();
+  function serializeByChat(chatId: string, run: () => Promise<ImReply[]>): Promise<ImReply[]> {
+    const prev = chatQueues.get(chatId) ?? Promise.resolve([] as ImReply[]);
+    busyChats.add(chatId); // 同步段：排队判定即刻可见
+    const next = prev
+      .catch(() => [] as ImReply[])
+      .then(() => run())
+      .finally(() => {
+        // 队尾回收：自己就是链尾时删除队列项与 busy 标记（同一同步段，无窗口）
+        if (chatQueues.get(chatId) === next) {
+          chatQueues.delete(chatId);
+          busyChats.delete(chatId);
+        }
+      });
+    chatQueues.set(chatId, next);
+    return next;
+  }
+
+  const onTransportMessage = async (msg: ImMessage): Promise<ImReply[]> => {
     // 审批卡按钮回调走 bridge（幂等处置 + 置灰），普通消息走 router
     if (msg.action?.kind === "approval") {
       const r = bridge
@@ -78,10 +147,25 @@ export function createChannelRuntime(
         : { handled: false, message: "审批桥未就绪" };
       return [{ kind: "text", text: r.message ?? "已处置。" }];
     }
-    // 管理员聊天自动学习为审批卡推送目标
-    if (adminChatIds.size === 0) adminChatIds.add(msg.chatId);
-    return router.handle(msg);
-  });
+    // 管理员聊天自动学习为审批卡推送目标（仅单聊；fail-closed：chat_type 缺失不学）
+    if (msg.chatType === "p2p") p2pChats.add(msg.chatId);
+    learnApprovalTarget(msg.chatId);
+    // 排队回执（契约 2）：前面还有在途消息时立即告知（不等处理完）；
+    // busy 标记由 serializeByChat 同步段统一管理
+    const queued = busyChats.has(msg.chatId);
+    if (queued) {
+      void transport
+        .sendText(msg.chatId, "⏳ 前一条消息还在处理中，本条已排队（处理完会依次回复）。")
+        .catch(() => {});
+    }
+    return serializeByChat(msg.chatId, () => router.handle(msg));
+  };
+  // 绑定放 start() 内：stop() 会置空 handler（契约 4 逻辑死亡），
+  // 重启必须重新绑定（真实 enable 流程新建 runtime+transport 也走这里）
+  function bindTransport(): void {
+    transport.onMessage(onTransportMessage);
+  }
+  bindTransport();
 
   return {
     adminChatIds,
@@ -89,18 +173,22 @@ export function createChannelRuntime(
       return bridge;
     },
     async start() {
+      disposed = false; // 同 runtime 重启路径复位
       bridge = new ApprovalBridge(api, transport, {
         pollMs: 3000,
         targetChatIds: () => [...adminChatIds],
       });
+      bindTransport();
       await transport.start();
       bridge.start();
       log("[channel] feishu channel started");
     },
     async stop() {
+      disposed = true; // 在途订阅退避/回填全部短路（M5）
       bridge?.stop();
       for (const stop of stopStreamers.values()) stop();
       stopStreamers.clear();
+      subGeneration.clear();
       await transport.stop();
       log("[channel] feishu channel stopped");
     },
@@ -134,12 +222,17 @@ export async function bootFeishuChannel(opts?: {
     },
   });
 
+  // 冷启动与 enable 统一走 mgmt.startRuntime()（契约 1：owner 锁门禁先于启动；
+  // 冲突时本实例不消费事件，mgmt 内部已记录并打日志）
   if (mgmt.isEnabled()) {
-    const cfg = mgmt.getConfig();
-    if (cfg) {
-      current = createChannelRuntime(cfg, { log });
-      await current.start().catch((err) => log(`[channel] 启动失败（检查 appId/secret 与网络）: ${err}`));
-    }
+    await mgmt.startRuntime();
+  }
+
+  // 优雅退出释放 owner 锁（契约 1：正常 stop 清锁；崩溃残留靠 90s 心跳过期）
+  for (const sig of ["SIGINT", "SIGTERM"] as const) {
+    process.once(sig, () => {
+      void mgmt.dispose().catch(() => {});
+    });
   }
   return mgmt;
 }

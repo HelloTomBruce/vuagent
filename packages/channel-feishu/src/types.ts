@@ -12,6 +12,8 @@ export interface ImMessage {
   userId: string;
   /** 会话维度：单聊为 userId，群聊为 chatId */
   chatId: string;
+  /** 会话形态：单聊 p2p / 群聊 group。审批卡推送目标只接受 p2p（安全口径） */
+  chatType?: "p2p" | "group";
   /** 用户输入的原始文本（已 trim） */
   text: string;
   /** 卡片回调场景可携带结构化动作（如审批按钮），普通文本消息为 undefined */

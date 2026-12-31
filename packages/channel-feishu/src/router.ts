@@ -11,40 +11,33 @@ import {
   type SessionMeta,
   type WorkspaceInfo,
 } from "./api-client.js";
-import { SessionState } from "./session-state.js";
+import { SessionState, conclusionsFromTurns } from "./session-state.js";
+import { escapeMd } from "./feishu/cards.js";
 import os from "node:os";
 import type { ChannelConfig, ImMessage, ImReply } from "./types.js";
 
-type Command =
-  | { name: "help" }
-  | { name: "workspaces" }
-  | { name: "sessions"; workspace?: string }
-  | { name: "use"; index: number }
-  | { name: "new"; title?: string }
-  | { name: "stop" }
-  | { name: "progress" }
-  | { name: "output" }
-  | { name: "suspended" }
-  | { name: "missions" }
-  | { name: "unbind" }
+/**
+ * 命令注册表（单一事实源）：关键词 / 参数形态 / HELP 文案 / 分发实现
+ * 一表定义——此前 Command 联合类型、parse 关键词分支、switch case、HELP 手写
+ * 清单四处分写，新增一条命令要改四处（评审结构性问题 #1）。
+ */
+export interface CommandDef {
+  /** 命令名（parse 结果与 dispatch 键） */
+  name: string;
+  /** 触发关键词 [中文, 英文]（/xxx 取英文段） */
+  keys: readonly [string, string];
+  /** 参数形态：none=忽略余文；number=必填正整数；number?=可选正整数；text?=可选文本 */
+  arg: "none" | "number" | "number?" | "text?";
+  /** HELP 清单行（由注册表派生，不再手写平行表） */
+  help: string;
+  run: (chatId: string, arg: number | string | undefined) => Promise<ImReply[]>;
+}
+
+/** 解析结果：命令（带归一参数）或对话/未识别兜底 */
+export type Command =
+  | { name: string; arg?: number | string }
   | { name: "chat"; text: string }
   | { name: "unknown"; raw: string };
-
-const HELP = [
-  "📖 命令清单（斜杠与中文等价）",
-  "/new [标题] ｜ 新建 [标题] —— 新开会话并聚焦",
-  "/list [工作区] ｜ 会话 [工作区] —— 列出会话及状态",
-  "/use <序号> ｜ 进入 <序号> —— 切换聚焦会话",
-  "/workspaces ｜ 工作区 —— 工作区概览",
-  "/missions ｜ 任务 —— envoy 特使任务列表",
-  "/status ｜ 进展 —— 聚焦会话实时进展",
-  "/diff ｜ 产出 —— 聚焦会话改动文件",
-  "/suspended ｜ 挂起 —— 待审批清单",
-  "/stop ｜ 停 —— 中止聚焦会话",
-  "/unbind ｜ 解绑 —— 解除聚焦（下条消息自动新建会话）",
-  "/help ｜ 帮助 —— 本清单",
-  "其他任意文本 —— 发给聚焦会话（无聚焦时自动新建会话）",
-].join("\n");
 
 /** ~ 展开为用户主目录（channels.json 里配置可能是 ~/code 形态） */
 function expandTilde(p: string): string {
@@ -60,11 +53,15 @@ function statusMark(s: SessionMeta): string {
 }
 
 export class CommandRouter {
-  /** chatId → 聚焦会话 id；chatId → 最近一次列出的工作区（新建会话落点） */
+  /** chatId → 聚焦会话 id */
   private focus = new Map<string, string>();
-  private lastWorkspace = new Map<string, string>();
   /** use 列表序号 → 会话 id 的最近一次快照（切聚焦用） */
   private lastListing = new Map<string, SessionMeta[]>();
+  /**
+   * 建会话 in-flight 锁（契约 2）：无聚焦时连发两条消息，第二条复用第一条
+   * 正在创建的会话（Promise 合并），不再各建一个会话。
+   */
+  private pendingSession = new Map<string, Promise<string>>();
 
   /** 聚焦变化钩子：宿主据此订阅/切换会话流（session-state 数据源） */
   onFocusChange?: (chatId: string, sessionId: string) => void;
@@ -72,8 +69,100 @@ export class CommandRouter {
   onFocusPersist?: (chatId: string, sessionId: string) => void;
   /** 聚焦指针初值（宿主在构造后、loadFocus() 前注入） */
   initialFocus?: Record<string, string>;
+  /**
+   * 开 turn ack（契约 5）：chat() 发出后立即回调（宿主接 transport.sendText），
+   * 消除长 turn 期间「消息没被消费」的沉默体感。仅真实对话 turn 触发，快命令不触发。
+   */
+  onTurnAck?: (chatId: string) => void;
   /** 聚焦会话的实时聚合状态（宿主注入；有数据时「产出」走聚合摘要层） */
   readonly sessionStates = new Map<string, SessionState>();
+
+  /** 命令注册表（单一事实源——新增命令只改这里） */
+  private readonly defs: CommandDef[] = [
+    {
+      name: "help", keys: ["帮助", "help"], arg: "none",
+      help: "/help ｜ 帮助 —— 本清单",
+      run: async () => [{ kind: "text", text: this.helpText() }],
+    },
+    {
+      name: "new", keys: ["新建", "new"], arg: "text?",
+      help: "/new [标题] ｜ 新建 [标题] —— 新开会话并聚焦",
+      run: (chatId, arg) => this.createSession(chatId, typeof arg === "string" ? arg : undefined),
+    },
+    {
+      name: "sessions", keys: ["会话", "list"], arg: "text?",
+      help: "/list [工作区] ｜ 会话 [工作区] —— 列出会话及状态",
+      run: (chatId, arg) => this.listSessions(chatId, typeof arg === "string" ? arg : undefined),
+    },
+    {
+      name: "use", keys: ["进入", "use"], arg: "number",
+      help: "/use <序号> ｜ 进入 <序号> —— 切换聚焦会话",
+      run: (chatId, arg) => this.use(chatId, Number(arg)),
+    },
+    {
+      name: "workspaces", keys: ["工作区", "ws"], arg: "none",
+      help: "/workspaces ｜ 工作区 —— 工作区概览",
+      run: () => this.listWorkspaces(),
+    },
+    {
+      name: "missions", keys: ["任务", "missions"], arg: "none",
+      help: "/missions ｜ 任务 —— envoy 特使任务列表",
+      run: () => this.listMissions(),
+    },
+    {
+      name: "progress", keys: ["进展", "status"], arg: "none",
+      help: "/status ｜ 进展 —— 聚焦会话实时进展",
+      run: (chatId) => this.progress(chatId),
+    },
+    {
+      name: "output", keys: ["产出", "diff"], arg: "none",
+      help: "/diff ｜ 产出 —— 聚焦会话改动文件",
+      run: (chatId) => this.output(chatId),
+    },
+    {
+      name: "conclusion", keys: ["结论", "conclusion"], arg: "number?",
+      help: "/conclusion [轮] ｜ 结论 —— 某轮结论（不带轮号 = 清单）",
+      run: (chatId, arg) => this.conclusion(chatId, typeof arg === "number" ? arg : undefined),
+    },
+    {
+      name: "suspended", keys: ["挂起", "suspended"], arg: "none",
+      help: "/suspended ｜ 挂起 —— 待审批清单",
+      run: () => this.listSuspended(),
+    },
+    {
+      name: "stop", keys: ["停", "stop"], arg: "none",
+      help: "/stop ｜ 停 —— 中止聚焦会话",
+      run: (chatId) => this.stop(chatId),
+    },
+    {
+      name: "unbind", keys: ["解绑", "unbind"], arg: "none",
+      help: "/unbind ｜ 解绑 —— 解除聚焦（下条消息自动新建会话）",
+      run: async (chatId) => {
+        this.focus.delete(chatId);
+        return [{ kind: "text", text: "🔓 已解除聚焦。下一条文本将自动新建会话（管家工作区）。" }];
+      },
+    },
+  ];
+
+  /** 关键词 → 命令查找表（keys 展平；含斜杠英文段） */
+  private readonly keyMap: Map<string, CommandDef> = (() => {
+    const m = new Map<string, CommandDef>();
+    for (const d of this.defs) {
+      m.set(d.keys[0], d);
+      m.set(d.keys[1], d);
+    }
+    return m;
+  })();
+
+  /** HELP 全文：由注册表派生（不再手写平行清单） */
+  private helpText(): string {
+    const lines = this.defs.map((d) => d.help);
+    return [
+      "📖 命令清单（斜杠与中文等价）",
+      ...lines,
+      "其他任意文本 —— 发给聚焦会话（无聚焦时自动新建会话）",
+    ].join("\n");
+  }
 
   constructor(
     private api: VuagentApiClient,
@@ -101,68 +190,59 @@ export class CommandRouter {
     if (msg.action?.kind === "approval") {
       return this.resolveApproval(msg);
     }
-    const cmd = this.parse(msg.text);
-    switch (cmd.name) {
-      case "help":
-        return [{ kind: "text", text: HELP }];
-      case "workspaces":
-        return this.listWorkspaces();
-      case "sessions":
-        return this.listSessions(msg.chatId, cmd.workspace);
-      case "use":
-        return this.use(msg.chatId, cmd.index);
-      case "new":
-        return this.createSession(msg.chatId, cmd.title);
-      case "stop":
-        return this.stop(msg.chatId);
-      case "progress":
-        return this.progress(msg.chatId);
-      case "output":
-        return this.output(msg.chatId);
-      case "suspended":
-        return this.listSuspended();
-      case "missions":
-        return this.listMissions();
-      case "unbind":
-        this.focus.delete(msg.chatId);
-        return [{ kind: "text", text: "🔓 已解除聚焦。下一条文本将自动新建会话（管家工作区）。" }];
-      case "chat":
-        return this.chat(msg.chatId, cmd.text);
-      case "unknown":
-        return [
-          {
-            kind: "text",
-            text: `未识别指令「${cmd.raw}」。\n回复「帮助」查看命令清单；直接发文本即对话（需先 进入/新建 会话）。`,
-          },
-        ];
+    const cmd: Command = this.parse(msg.text);
+    if (cmd.name === "chat" && "text" in cmd) return this.chat(msg.chatId, cmd.text);
+    if (cmd.name === "unknown" && "raw" in cmd) {
+      return [
+        {
+          kind: "text",
+          text: `未识别指令「${escapeMd(cmd.raw)}」。\n回复「帮助」查看命令清单；直接发文本即对话（需先 进入/新建 会话）。`,
+        },
+      ];
     }
+    const def = this.defs.find((d) => d.name === cmd.name);
+    if (!def) return this.chat(msg.chatId, msg.text); // 不可能路径：防御性回落对话
+    const arg = "arg" in cmd ? cmd.arg : undefined;
+    return def.run(msg.chatId, arg);
   }
 
   /* ------------------------------- 命令解析 ------------------------------- */
 
   parse(raw: string): Command {
     const t = raw.trim();
+    // 自然语式归一（否则会被当对话发给 agent）：
+    // 「看/查看/显示」前缀剥一层再解析（看进展 → 进展）；
+    // 「第 N 轮(的)结论」→ 结论 N（含带前缀的「看第 2 轮的结论」）。
+    const conclusionForm = t.match(/^第\s*(\d+)\s*轮的?结论$/);
+    if (conclusionForm) return { name: "conclusion", arg: Number(conclusionForm[1]) };
+    const prefixed = t.match(/^(?:看|查看|显示)\s*(.+)$/);
+    if (prefixed) {
+      const inner = prefixed[1].trim();
+      const cm = inner.match(/^第\s*(\d+)\s*轮的?结论$/);
+      if (cm) return { name: "conclusion", arg: Number(cm[1]) };
+      const sub = this.parse(inner);
+      if (sub.name !== "chat") return sub; // 前缀内是命令 → 走命令
+      // 否则整体仍是对话（「看到结果了吗」不能被吞）
+    }
     // 关键词 = 首个空白前的词；/xxx 形式取斜杠段，中文命令取首词
     const tokens = t.split(/\s+/);
     const first = tokens[0] ?? "";
     const slash = first.match(/^\/(\w+)$/);
     const kw = slash ? slash[1] : first;
     const rest = tokens.slice(1).join(" ").trim();
-    if (kw === "帮助" || kw === "help") return { name: "help" };
-    if (kw === "工作区" || kw === "ws") return { name: "workspaces" };
-    if (kw === "会话" || kw === "list") return { name: "sessions", workspace: rest || undefined };
-    if (kw === "进入" || kw === "use") {
+    const def = this.keyMap.get(kw);
+    if (!def) return { name: "chat", text: t };
+    // 参数形态校验（单一实现点，此前散在各关键词分支）
+    if (def.arg === "number" || def.arg === "number?") {
+      if (rest === "") {
+        if (def.arg === "number") return { name: "unknown", raw: t };
+        return { name: def.name };
+      }
       const n = Number(rest);
-      return Number.isInteger(n) && n > 0 ? { name: "use", index: n } : { name: "unknown", raw: t };
+      if (!Number.isInteger(n) || n <= 0) return { name: "unknown", raw: t };
+      return { name: def.name, arg: n };
     }
-    if (kw === "新建" || kw === "new") return { name: "new", title: rest || undefined };
-    if (kw === "停" || kw === "stop") return { name: "stop" };
-    if (kw === "进展" || kw === "status") return { name: "progress" };
-    if (kw === "产出" || kw === "diff") return { name: "output" };
-    if (kw === "挂起" || kw === "suspended") return { name: "suspended" };
-    if (kw === "任务" || kw === "missions") return { name: "missions" };
-    if (kw === "解绑" || kw === "unbind") return { name: "unbind" };
-    return { name: "chat", text: t };
+    return rest === "" ? { name: def.name } : { name: def.name, arg: rest };
   }
 
   /* --------------------------------- 实现 --------------------------------- */
@@ -206,7 +286,7 @@ export class CommandRouter {
       target = ws[0];
     }
     if (!target) return [{ kind: "text", text: "暂无工作区。" }];
-    this.lastWorkspace.set(chatId, target.id);
+    // 无参「会话」不再隐式改写新建落点（契约 3：lastWorkspace 概念已删除）
 
     const sessions = (await this.api.listSessions(target.id)).sort(
       (a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)
@@ -238,19 +318,44 @@ export class CommandRouter {
     return [{ kind: "text", text: `✅ 已聚焦「${s.title || "(未命名)"}」｜ ${statusMark(s)}。直接发文本即对话。` }];
   }
 
-  private async createSession(chatId: string, title?: string): Promise<ImReply[]> {
-    const wsId = this.lastWorkspace.get(chatId);
-    let workspaceId = wsId;
-    if (!workspaceId) {
-      const ws = await this.api.listWorkspaces();
-      workspaceId = ws[0]?.id;
+  /**
+   * 唯一落点函数（契约 3）：/new 与「开口即对话」共用。
+   * 配置的管家工作区按 id / 名称 / rootPath（~ 展开）匹配；未配置或匹配不到 →
+   * 抛错（含可用工作区清单），绝不静默落第一个——「先列表后新建」落错工作区
+   * 的病灶（lastWorkspace 隐式状态）已随本函数删除。
+   */
+  private async resolveStewardWorkspace(): Promise<WorkspaceInfo> {
+    const ws = await this.api.listWorkspaces().catch(() => []);
+    const want = this.cfg.steward?.workspace;
+    const target = want
+      ? ws.find(
+          (w) => w.id === want || w.name === want || w.rootPath === expandTilde(want),
+        )
+      : undefined;
+    if (!target) {
+      const available = ws.map((w) => `· ${w.name}（${w.rootPath}）`).join("\n");
+      throw new Error(
+        want
+          ? `配置的管家工作区「${want}」在当前服务上不存在。可用工作区：\n${available}\n\n请在 console（同一服务）里重新选择目录并启用。`
+          : `未配置管家工作区${ws.length > 0 ? `。可用工作区：\n${available}\n\n` : "（请先创建工作区）。"}请在 console 的 IM 通道面板选择会话落点目录。`,
+      );
     }
-    if (!workspaceId) return [{ kind: "text", text: "暂无工作区，无法新建会话。" }];
-    const s = await this.api.createSession(workspaceId, title, this.cfg.steward?.mode);
+    return target;
+  }
+
+  private async createSession(chatId: string, title?: string): Promise<ImReply[]> {
+    let target: WorkspaceInfo;
+    try {
+      target = await this.resolveStewardWorkspace();
+    } catch (err) {
+      // /new 的落点错误以文本回执呈现（不中断命令面）
+      return [{ kind: "text", text: `⚠️ ${err instanceof Error ? err.message : String(err)}` }];
+    }
+    const s = await this.api.createSession(target.id, title, this.cfg.steward?.mode);
     this.focus.set(chatId, s.id);
     this.onFocusPersist?.(chatId, s.id);
     this.onFocusChange?.(chatId, s.id);
-    return [{ kind: "text", text: `🆕 会话已创建并聚焦「${s.title || title || "(未命名)"}」。直接发文本开始对话。` }];
+    return [{ kind: "text", text: `🆕 会话已创建并聚焦「${s.title || title || "(未命名)"}」（${target.name}）。直接发文本开始对话。` }];
   }
 
   private async stop(chatId: string): Promise<ImReply[]> {
@@ -306,6 +411,49 @@ export class CommandRouter {
     ];
   }
 
+  /** 「结论」：按轮查看 assistant 结论文本（不带轮号 = 近期各轮清单） */
+  private async conclusion(chatId: string, turn?: number): Promise<ImReply[]> {
+    const id = this.focus.get(chatId);
+    if (!id) return [{ kind: "text", text: "当前没有聚焦会话。先「会话」+「进入 <序号>」。" }];
+    // 首选：SSE 聚合（live/回放）；冷会话聚合空时兜底直读持久化轮次
+    // （GET /api/sessions/:id 的 turns——本地/Redis 形态通吃，跨重启可见）
+    let conclusions = this.sessionStates.get(id)?.snapshot().turnConclusions ?? [];
+    if (conclusions.length === 0) {
+      const s = await this.api.getSession(id).catch(() => null);
+      conclusions = conclusionsFromTurns(s?.turns ?? []);
+    }
+    if (conclusions.length === 0) {
+      return [
+        {
+          kind: "text",
+          text: "该会话暂无轮结论（可能尚无已完成轮次）。",
+        },
+      ];
+    }
+    if (turn === undefined) {
+      // 清单：每轮截断 120 字，最多列最近 10 轮
+      const lines = conclusions.slice(-10).map(
+        (c) => `第 ${c.turn} 轮 ｜ ${c.text.length > 120 ? c.text.slice(0, 120) + "…" : c.text}`
+      );
+      return [
+        {
+          kind: "text",
+          text: `💬 轮结论（共 ${conclusions.length} 轮，最近 ${Math.min(conclusions.length, 10)} 轮）\n\n${lines.join("\n\n")}\n\n回复「结论 <轮号>」看完整内容。`,
+        },
+      ];
+    }
+    const hit = conclusions.find((c) => c.turn === turn);
+    if (!hit) {
+      return [
+        {
+          kind: "text",
+          text: `第 ${turn} 轮没有结论（可用轮号：${conclusions.map((c) => c.turn).join("、")}）。`,
+        },
+      ];
+    }
+    return [{ kind: "text", text: `💬 第 ${turn} 轮结论\n\n${hit.text}` }];
+  }
+
   private async listMissions(): Promise<ImReply[]> {
     const rows = (await this.api.listMissions()) ?? [];
     if (rows.length === 0) return [{ kind: "text", text: "🚀 暂无 envoy 任务。派发：聚焦会话里直接说，或用 dispatch（工具面）。" }];
@@ -342,35 +490,18 @@ export class CommandRouter {
       // 落点 = 配置的管家工作区（按 id / 名称 / rootPath 匹配，~ 展开）。
       // 匹配不到 → **显式报错并列出可用工作区**，绝不静默落第一个
       // （静默错着陆 = agent 在错误目录干活，评审 Required 口径）。
-      const ws = await this.api.listWorkspaces().catch(() => []);
-      const want = this.cfg.steward?.workspace;
-      const target = want
-        ? ws.find(
-            (w) => w.id === want || w.name === want || w.rootPath === expandTilde(want),
-          )
-        : ws[0];
-      if (!target) {
-        const available = ws.map((w) => `· ${w.name}（${w.rootPath}）`).join("\n");
-        return [
-          {
-            kind: "text",
-            text: want
-              ? `⚠️ 配置的管家工作区「${want}」在当前服务上不存在。\n可用工作区：\n${available}\n\n请在 console（同一服务）里重新选择目录并启用。`
-              : "暂无工作区，无法开始对话；请先创建工作区。",
-          },
-        ];
+      // in-flight 合并（契约 2）：并发第二条消息复用同一次创建，不重复建会话。
+      let creating = this.pendingSession.get(chatId);
+      if (!creating) {
+        creating = this.createStewardSession(chatId, text).finally(() => {
+          this.pendingSession.delete(chatId);
+        });
+        this.pendingSession.set(chatId, creating);
       }
-      const created = await this.api.createSession(
-        target.id,
-        text.slice(0, 24),
-        this.cfg.steward?.mode
-      );
-      id = created.id;
-      this.lastWorkspace.set(chatId, target.id);
-      this.focus.set(chatId, id);
-      this.onFocusPersist?.(chatId, id);
-      this.onFocusChange?.(chatId, id);
+      id = await creating;
     }
+    // 开 turn ack（契约 5）：不等 turn 结束，用户先收到「在跑了」
+    this.onTurnAck?.(chatId);
     const { text: reply, suspended, usage } = await this.api.chat(id, text);
     const parts: string[] = [];
     if (reply) parts.push(reply);
@@ -378,6 +509,20 @@ export class CommandRouter {
     if (suspended) parts.push("\n⏸️ 会话已挂起，等待你的审批/答复（稍后推送卡片）。");
     if (parts.length === 0) parts.push("(agent 未产出文本回复)");
     return [{ kind: "text", text: parts.join("\n") }];
+  }
+
+  /** 无聚焦时的会话创建（含管家工作区解析与聚焦登记）；失败向上抛由队列层回执 */
+  private async createStewardSession(chatId: string, text: string): Promise<string> {
+    const target = await this.resolveStewardWorkspace();
+    const created = await this.api.createSession(
+      target.id,
+      text.slice(0, 24),
+      this.cfg.steward?.mode
+    );
+    this.focus.set(chatId, created.id);
+    this.onFocusPersist?.(chatId, created.id);
+    this.onFocusChange?.(chatId, created.id);
+    return created.id;
   }
 
   /* ------------------------------- 审批处置 ------------------------------- */

@@ -58,6 +58,13 @@ export class ApprovalBridge {
       const suspended = await this.api.listSuspended();
       const liveIds = new Set(suspended.map((a) => a.actionId));
 
+      // 终态出册（M4）：已处置且已从 server 挂起列表消失 → 出册。
+      // 不在 tick 开头删：处置完成瞬间 server 列表可能滞后，此时若出册，
+      // 下一拍会把同一 action 当新挂起重推活卡（幂等护栏被拆）。
+      for (const [actionId, tracked] of this.#cards) {
+        if (tracked.resolved && !liveIds.has(actionId)) this.#cards.delete(actionId);
+      }
+
       // 新挂起 → 推卡；已登记但 messageIds 为空（推卡时无目标/全部失败）→ 重试。
       // 场景：管理员 chatId 是首条 IM 消息后才学到的，晚于首个挂起被发现——
       // 不能因为目标晚到就永远丢卡（design §3 审批桥核心语义）。
@@ -121,12 +128,18 @@ export class ApprovalBridge {
     if (!tracked || tracked.resolved) {
       return { handled: false, message: "该审批已被处置，无需重复操作。" };
     }
+    // 进入即占位（评审 R4：check-then-act 竞态——快速双击的两次回调都能通过
+    // resolved 检查导致双写甚至 approve→deny 翻转）；失败回滚允许重试
+    tracked.resolved = true;
     try {
       await this.api.resolveAction(actionId, approved, note);
     } catch (err) {
-      // server 拒绝（已超时/已处置）：仍置灰卡片，避免用户反复点
+      // 失败路径（M2 修正）：置灰卡片提示失败，但**不出册、resolved 复位 false**
+      // ——用户可重试（此前回滚后立即被 markResolved 覆盖，出册且显失败态，
+      // 「可重试」承诺落空）。幂等护栏：占位期间第二次点击仍会被拦截。
+      tracked.resolved = false;
       const message = err instanceof Error ? `处置失败：${err.message}` : "处置失败";
-      await this.markResolved(actionId, { actionId, approved: false, message });
+      await this.markFailed(actionId, message);
       return { handled: false, message };
     }
     const message = approved ? `✅ 已批准（${actionId.slice(0, 8)}…），会话将继续。` : `❌ 已拒绝（${actionId.slice(0, 8)}…）。`;
@@ -145,6 +158,26 @@ export class ApprovalBridge {
         // 单目标置灰失败可容忍（卡片仍可点，resolve 幂等兜底）
       }
     }
-    // 终结的卡片保留在 tracked 里直到动作过期清理（内存量级：单管理员日常 <<100）
+    // 出册延迟到 tick（M4）：立刻删除会让「server 列表尚未摘除」的滞后窗口里
+    // 下一拍 tick 视其为新挂起重推活卡。tick 中「resolved && 从 live 列表消失」
+    // 才出册——内存仍有界（挂起动作 server 侧有超时回收），且幂等护栏不破。
+  }
+
+  /** 失败置灰：卡片标注失败文案，但条目留册且可重试（M2） */
+  private async markFailed(actionId: string, message: string): Promise<void> {
+    const tracked = this.#cards.get(actionId);
+    if (!tracked) return;
+    tracked.resolved = false; // 失败非终态：保留重试资格
+    for (const messageId of tracked.messageIds.values()) {
+      try {
+        await this.transport.updateApprovalCardAsResolved(messageId, {
+          actionId,
+          approved: false,
+          message,
+        });
+      } catch {
+        // 置灰失败可容忍
+      }
+    }
   }
 }

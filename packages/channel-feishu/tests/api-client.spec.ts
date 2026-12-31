@@ -139,3 +139,46 @@ describe("summarizeSuspension", () => {
     expect(s.endsWith("…")).toBe(true);
   });
 });
+
+describe("streamSession 全量回放（IM 进展/产出数据源修复）", () => {
+  function sseResponse(events: unknown[]): Response {
+    const body = events.map((e) => `data: ${JSON.stringify(e)}`).join("\n\n") + "\n\ndata: [DONE]\n\n";
+    return new Response(body, {
+      headers: { "content-type": "text/event-stream" },
+    });
+  }
+
+  it("订阅带 fromSeq=0（冷会话全量回放，否则 server 返回 JSON 聚合态永远为空）", async () => {
+    let seenPath = "";
+    const api = makeClient((path) => {
+      seenPath = path;
+      return sseResponse([{ type: "usage", totalTokens: 100 }]);
+    });
+    const events: unknown[] = [];
+    await api.streamSession("s1", (ev) => events.push(ev));
+    expect(seenPath).toContain("fromSeq=0");
+    expect(events.length).toBe(1);
+  });
+
+  it("server 返回 JSON（非 SSE，无历史的冷会话）：不炸、不产生事件", async () => {
+    const api = makeClient(() => new Response('{"isRunning":false}', { headers: { "content-type": "application/json" } }));
+    const events: unknown[] = [];
+    const stop = await api.streamSession("s1", (ev) => events.push(ev));
+    expect(events).toHaveLength(0);
+    expect(typeof stop).toBe("function");
+  });
+
+  it("历史事件回放进入 onEvent（进展/产出重建）", async () => {
+    const api = makeClient(() =>
+      sseResponse([
+        { type: "tool_call_result", toolName: "fs_edit", args: { path: "/tmp/a.ts" }, status: "done" },
+        { type: "text_delta", delta: "改好了" },
+        { type: "turn_end" },
+      ])
+    );
+    const events: unknown[] = [];
+    await api.streamSession("s1", (ev) => events.push(ev));
+    expect(events.length).toBe(3);
+    expect((events[0] as { toolName: string }).toolName).toBe("fs_edit");
+  });
+});

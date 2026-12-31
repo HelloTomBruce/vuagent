@@ -65,7 +65,7 @@ describe("CommandRouter", () => {
     const r = new CommandRouter(fakeApi(), CFG);
     expect(r.parse("帮助").name).toBe("help");
     expect(r.parse("/ws").name).toBe("workspaces");
-    expect(r.parse("进入 2")).toEqual({ name: "use", index: 2 });
+    expect(r.parse("进入 2")).toEqual({ name: "use", arg: 2 });
 
     const wsReply = await r.handle(msg("工作区"));
     expect(wsReply[0].text).toContain("工作区概览");
@@ -116,11 +116,16 @@ describe("CommandRouter", () => {
     expect(created.length).toBe(1);
   });
 
-  it("开口即对话：无工作区时给引导回复", async () => {
+  it("开口即对话：无工作区时抛错（transport 兜底回执给用户）", async () => {
     const api = fakeApi({ listWorkspaces: async () => [] });
     const r = new CommandRouter(api, CFG);
-    const reply = await r.handle(msg("你好"));
-    expect(reply[0].text).toContain("暂无工作区");
+    await expect(r.handle(msg("你好"))).rejects.toThrow("未配置管家工作区");
+  });
+
+  it("未配置管家工作区但服务上有工作区：报错并列出可用清单（绝不静默落第一个）", async () => {
+    const api = fakeApi();
+    const r = new CommandRouter(api, CFG); // CFG 无 steward
+    await expect(r.handle(msg("你好"))).rejects.toThrow(/未配置管家工作区[\s\S]*demo/);
   });
 
   it("挂起命令列出待审批及摘要", async () => {
@@ -157,5 +162,136 @@ describe("CommandRouter", () => {
     const reply = await r.handle(msg("停"));
     expect(reply[0].text).toContain("中止");
     expect(aborted).toEqual(["s1"]);
+  });
+});
+
+describe("投递语义（契约 2）", () => {
+  it("并发两条无聚焦消息只建一个会话（in-flight 合并），两条消息进同一会话", async () => {
+    let created = 0;
+    const chatCalls: Array<[string, string]> = [];
+    const api = fakeApi({
+      createSession: async () => {
+        created++;
+        await new Promise((r) => setTimeout(r, 20)); // 模拟创建延迟（竞态窗口）
+        return { id: "s3", title: "新会话", workspaceId: "w1" };
+      },
+      chat: async (...a: unknown[]) => {
+        chatCalls.push([String(a[0]), String(a[1])]);
+        return { text: "done", suspended: false };
+      },
+    });
+    const r = new CommandRouter(api, { ...CFG, steward: { workspace: "w1", mode: "steward" } });
+    const [r1, r2] = await Promise.all([r.handle(msg("第一条")), r.handle(msg("第二条"))]);
+    expect(created).toBe(1); // 只建一个会话
+    expect(chatCalls.map(([id]) => id)).toEqual(["s3", "s3"]); // 两条消息进同一会话
+    expect(r1[0].text).toContain("done");
+    expect(r2[0].text).toContain("done");
+  });
+
+  it("管家工作区不匹配时抛错（由 transport 兜底回执），不再静默落第一个", async () => {
+    const api = fakeApi({
+      listWorkspaces: async () => [{ id: "w1", name: "demo", rootPath: "/tmp" }],
+    });
+    const r = new CommandRouter(api, { ...CFG, steward: { workspace: "不存在的目录" } });
+    await expect(r.handle(msg("随便聊"))).rejects.toThrow("不存在的目录");
+  });
+});
+
+describe("落点策略唯一化（契约 3）", () => {
+  it("/new 落配置的管家工作区（不是列表第一个）；无参「会话」不再隐式改写落点", async () => {
+    const created: Array<{ ws: string; mode?: string }> = [];
+    const api = fakeApi({
+      listWorkspaces: async () => [
+        { id: "w1", name: "第一个", rootPath: "/a" },
+        { id: "w2", name: "管家目录", rootPath: "/b" },
+      ],
+      createSession: async (...a: unknown[]) => {
+        created.push({ ws: String(a[0]), mode: a[2] as string | undefined });
+        return { id: "s9", title: "新", workspaceId: String(a[0]) };
+      },
+    });
+    const r = new CommandRouter(api, { ...CFG, steward: { workspace: "管家目录", mode: "steward" } });
+    await r.handle(msg("会话")); // 列表（旧行为会隐式把落点写成 w1）
+    const reply = await r.handle(msg("新建"));
+    expect(reply[0].text).toContain("管家目录"); // /new 落管家目录而非第一个
+    expect(created).toEqual([{ ws: "w2", mode: "steward" }]);
+  });
+
+  it("/new 未配置管家工作区 → 显式报错文本（不静默）", async () => {
+    const r = new CommandRouter(fakeApi(), CFG);
+    const reply = await r.handle(msg("新建"));
+    expect(reply[0].text).toContain("未配置管家工作区");
+  });
+});
+
+describe("「结论」命令", () => {
+  it("无聚焦 → 引导；不带轮号 → 各轮清单；带轮号 → 完整结论", async () => {
+    const r = new CommandRouter(fakeApi(), { ...CFG, steward: { workspace: "w1" } });
+    await expect(r.handle(msg("结论"))).resolves.toEqual([
+      { kind: "text", text: expect.stringContaining("没有聚焦") },
+    ] as never);
+
+    // 聚焦 s1 后：注入 SessionState（宿主职责，router 只读）
+    await r.handle(msg("会话"));
+    await r.handle(msg("进入 1"));
+    const { SessionState } = await import("../src/session-state.js");
+    const st = new SessionState();
+    st.observe({ type: "text_delta", delta: "第一轮：完成了 A" });
+    st.observe({ type: "turn_end" });
+    st.observe({ type: "text_delta", delta: "第二轮：完成了 B，细节很多很多" + "x".repeat(200) });
+    st.observe({ type: "turn_end" });
+    r.sessionStates.set("s1", st);
+
+    const list = await r.handle(msg("结论"));
+    expect(list[0].text).toContain("共 2 轮");
+    expect(list[0].text).toContain("第一轮：完成了 A");
+    expect(list[0].text).toContain("…"); // 截断标记
+
+    const detail = await r.handle(msg("结论 2"));
+    expect(detail[0].text).toContain("第 2 轮结论");
+    expect(detail[0].text).toContain("完成了 B");
+
+    const miss = await r.handle(msg("结论 9"));
+    expect(miss[0].text).toContain("没有结论");
+  });
+});
+
+describe("自然语式命令归一（否则会被当对话发给 agent）", () => {
+  it("「看第 2 轮的结论」/「第2轮结论」/「看结论」→ 结论命令；「看到结果了吗」仍是对话", () => {
+    const r = new CommandRouter(fakeApi(), { ...CFG, steward: { workspace: "w1" } });
+    const p = (text: string) => r.parse(text);
+    expect(p("看第 2 轮的结论")).toEqual({ name: "conclusion", arg: 2 });
+    expect(p("第2轮结论")).toEqual({ name: "conclusion", arg: 2 });
+    expect(p("看结论")).toEqual({ name: "conclusion" });
+    expect(p("查看第 3 轮的结论")).toEqual({ name: "conclusion", arg: 3 });
+    expect(p("看进展")).toEqual({ name: "progress" });
+    expect(p("看会话")).toEqual({ name: "sessions" });
+    expect(p("看到结果了吗")).toEqual({ name: "chat", text: "看到结果了吗" });
+    expect(p("看一下进展")).toEqual({ name: "chat", text: "看一下进展" }); // 中缀动词不吞，安全侧
+  });
+});
+
+describe("「结论」冷会话兜底（REST 持久轮次）", () => {
+  it("SSE 聚合为空（冷会话）时从 GET /api/sessions/:id 的 turns 重建轮结论", async () => {
+    const api = fakeApi({
+      getSession: async () => ({
+        id: "s1",
+        title: "老会话",
+        workspaceId: "w1",
+        turns: [
+          { id: "t1", content: "历史第一轮结论", status: "done", stepCount: 2 },
+          { id: "t2", content: "", status: "done", stepCount: 1 }, // 空内容轮过滤
+          { id: "t3", content: "历史第三轮结论", status: "done", stepCount: 4 },
+        ],
+      }),
+    });
+    const r = new CommandRouter(api, { ...CFG, steward: { workspace: "w1" } });
+    await r.handle(msg("会话"));
+    await r.handle(msg("进入 1")); // 聚焦但无 SSE 聚合（未注入 sessionStates）
+    const list = await r.handle(msg("结论"));
+    expect(list[0].text).toContain("历史第一轮结论");
+    expect(list[0].text).toContain("历史第三轮结论");
+    const detail = await r.handle(msg("结论 3"));
+    expect(detail[0].text).toContain("历史第三轮结论");
   });
 });
