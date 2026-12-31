@@ -62,7 +62,7 @@ export const components = [
     ],
   },
   {
-    dir: "context-view", slug: "context-view", title: "Context View", category: "Agent-Ops", components: ["VaContextView"], deps: ["context-window"],
+    dir: "context-view", slug: "context-view", title: "Context View", category: "Agent-Ops", components: ["VaContextView"], deps: ["context-window", "button"],
     desc: "上下文审视面：水位带 + 系统提示/工具/历史/其他四组清单 + 主从详情，回答“窗口里到底装了什么”。",
     descEn: "Context inspection surface: a water-level meter plus four inventory groups (system prompt / tools / history / other) with master-detail view — answers \"what exactly is in the window\".",
     props: [
@@ -77,7 +77,7 @@ export const components = [
     ],
   },
   {
-    dir: "tool-call", slug: "tool-call", title: "Tool Call / Group", category: "Agent-Ops", components: ["VaToolCallCard", "VaToolCallGroup"],
+    dir: "tool-call", slug: "tool-call", title: "Tool Call / Group", category: "Agent-Ops", components: ["VaToolCallCard", "VaToolCallGroup"], deps: ["button"],
     desc: "agent 的一次工具调用：实时秒表、失败自动展开并给出重试；Group 自动汇总多张卡。",
     descEn: "A single agent tool call: live stopwatch, auto-expand on failure with retry; Group aggregates multiple cards automatically.",
     props: [
@@ -104,7 +104,7 @@ export const components = [
     ],
   },
   {
-    dir: "approval-card", slug: "approval-card", title: "Approval Card", category: "Agent-Ops", components: ["VaApprovalCard"],
+    dir: "approval-card", slug: "approval-card", title: "Approval Card", category: "Agent-Ops", components: ["VaApprovalCard"], deps: ["button"],
     desc: "审批门：风险徽章 + 命令预览 + 倒计时自动拒绝（悬停/聚焦暂停）+ alertdialog 初始聚焦与 aria-modal；快捷键安全默认 Enter/Esc 均拒绝，approveShortcut 开启后 Enter 才批准，决策后 morph 成结果行。",
     descEn: "Approval gate: risk badge + command preview + countdown auto-deny (paused on hover/focus) + alertdialog initial focus and aria-modal. Safe shortcut defaults: both Enter and Esc deny; Enter approves only when approveShortcut is on. Morphs into a result row after decision.",
     props: [
@@ -125,7 +125,7 @@ export const components = [
     ],
   },
   {
-    dir: "decision-inbox", slug: "decision-inbox", title: "Decision Inbox", category: "Agent-Ops", components: ["VaDecisionInbox"],
+    dir: "decision-inbox", slug: "decision-inbox", title: "Decision Inbox", category: "Agent-Ops", components: ["VaDecisionInbox"], deps: ["button"],
     desc: "业务决策收件箱：每条两个答案，选完确认并折叠离开列表。",
     descEn: "Business decision inbox: each item offers two answers; confirm a choice and the item collapses out of the list.",
     props: [
@@ -143,7 +143,7 @@ export const components = [
     ],
   },
   {
-    dir: "context-window", slug: "context-window", title: "Context Window", category: "Agent-Ops", components: ["VaContextWindow"],
+    dir: "context-window", slug: "context-window", title: "Context Window", category: "Agent-Ops", components: ["VaContextWindow"], deps: ["button"],
     desc: "上下文可视化：按 token 占比的格子场，悬停点亮、文件可移除、压缩对话时历史微光收缩。",
     descEn: "Context visualization: a grid field sized by token share — hover to light up, files removable, history glow shrinks while compacting.",
     props: [
@@ -154,7 +154,7 @@ export const components = [
     ],
   },
   {
-    dir: "inline-diff", slug: "inline-diff", title: "Inline Diff", category: "Agent-Ops", components: ["VaInlineDiff"],
+    dir: "inline-diff", slug: "inline-diff", title: "Inline Diff", category: "Agent-Ops", components: ["VaInlineDiff"], deps: ["button"],
     desc: "AI 文案修改逐词接受/拒绝：CJK 逐字分词的零依赖 diff、撤销栈、全部决断后应用。",
     descEn: "Word-by-word accept/reject of AI copy edits: zero-dependency diff with CJK per-character tokenization, undo stack, and apply after all decisions.",
     props: [
@@ -163,7 +163,7 @@ export const components = [
     ],
   },
   {
-    dir: "memory-panel", slug: "memory-panel", title: "Memory Panel", category: "Agent-Ops", components: ["VaMemoryPanel"],
+    dir: "memory-panel", slug: "memory-panel", title: "Memory Panel", category: "Agent-Ops", components: ["VaMemoryPanel"], deps: ["button"],
     desc: "助手记忆面板：分类过滤、就地编辑、暂停/遗忘（带撤销托盘）、总开关。",
     descEn: "Assistant memory panel: category filter, in-place editing, pause/forget (with undo tray), and a master switch.",
     props: [
@@ -457,7 +457,7 @@ export const components = [
 
   /* ---------- M5 · Agent 客户端刚需 ---------- */
   {
-    dir: "code-diff", slug: "code-diff", title: "Code Diff", category: "Agent-Ops", components: ["VaCodeDiff"],
+    dir: "code-diff", slug: "code-diff", title: "Code Diff", category: "Agent-Ops", components: ["VaCodeDiff"], deps: ["button"],
     desc: "文件级代码 diff：±行渲染、行内词级高亮、上下文折叠与展开、+N −M 统计、复制新文件——agent 改代码的验收主界面。",
     descEn: "File-level code diff: ± line rendering, inline word-level highlighting, context collapse/expand, +N −M stats, and copy-new-file — the main acceptance surface for agent code changes.",
     props: [
@@ -493,7 +493,7 @@ export const components = [
     ],
   },
   {
-    dir: "checkpoint-list", slug: "checkpoint-list", title: "Checkpoint List", category: "Agent-Ops", components: ["VaCheckpointList"],
+    dir: "checkpoint-list", slug: "checkpoint-list", title: "Checkpoint List", category: "Agent-Ops", components: ["VaCheckpointList"], deps: ["button"],
     desc: "检查点/回滚时间线：每步快照摘要与相对时间、当前位标记、diff 预览入口、二次确认的一键恢复（3 秒武器化窗口）。",
     descEn: "Checkpoint/rollback timeline: per-step snapshot summary with relative time, current-position marker, diff preview entry, and double-confirmed one-click restore (3-second undo window).",
     props: [
@@ -503,7 +503,7 @@ export const components = [
     ],
   },
   {
-    dir: "comment-thread", slug: "comment-thread", title: "Comment Thread", category: "Chat", components: ["VaCommentThread"], deps: ["checkpoint-list"],
+    dir: "comment-thread", slug: "comment-thread", title: "Comment Thread", category: "Chat", components: ["VaCommentThread"], deps: ["checkpoint-list", "button"],
     desc: "评论线程：agent 起草待审条目（采纳/重写/丢弃操作条）、人发评论、首字母头像、⌘/Ctrl+Enter 发布。",
     descEn: "Comment thread: agent-drafted pending items (adopt/rewrite/discard action bar), human comments, initial-letter avatars, and ⌘/Ctrl+Enter to post.",
     props: [
@@ -514,7 +514,7 @@ export const components = [
     ],
   },
   {
-    dir: "usage-meter", slug: "usage-meter", title: "Usage Meter", category: "基础", components: ["VaUsageMeter"],
+    dir: "usage-meter", slug: "usage-meter", title: "Usage Meter", category: "基础", components: ["VaUsageMeter"], deps: ["button"],
     desc: "用量仪表：多段堆叠条（fast/slow tokens、credits）+ 图例 + 限额预警（默认 80%）/超限态与「管理额度」入口。",
     descEn: "Usage meter: multi-segment stacked bar (fast/slow tokens, credits) + legend + quota warning (default 80%)/over-limit state and a \"manage quota\" entry.",
     props: [
@@ -598,7 +598,7 @@ export const components = [
     ],
   },
   {
-    dir: "radio-group", slug: "radio-group", title: "Radio Group", category: "基础", components: ["VaRadioGroup"],
+    dir: "radio-group", slug: "radio-group", title: "Radio Group", category: "基础", components: ["VaRadioGroup"], deps: ["select"],
     desc: "单选组：原生 radio + 库内主题（组内 margin:0 修复圈圈与文案错位），纵/横排列，options 与 VaSelect 同形（value/label/disabled）。",
     descEn: "Radio group: native radios themed (in-group margin:0 fixes circle/label misalignment), vertical/horizontal layout, options shaped like VaSelect (value/label/disabled).",
     props: [
@@ -610,7 +610,7 @@ export const components = [
     ],
   },
   {
-    dir: "transfer", slug: "transfer", title: "Transfer", category: "基础", components: ["VaTransfer"],
+    dir: "transfer", slug: "transfer", title: "Transfer", category: "基础", components: ["VaTransfer"], deps: ["button", "select"],
     desc: "穿梭选择框：双栏（可选/已选）+ 树形分组（父节点三态复选框整组勾选、▸ 展开折叠、组内计数）、左栏搜索、勾选为待移动批量集、中间 »« 移动按钮；options 复用 SelectOption（group 字段分组）。",
     descEn: "Transfer picker: dual panels (available/selected) + grouped tree (parent tri-state checkbox toggles whole group, chevron expand/collapse, group counts), left-panel search, panel checks stage batch moves, middle »« buttons execute; options reuse SelectOption (group field).",
     props: [
@@ -681,7 +681,7 @@ export const components = [
     ],
   },
   {
-    dir: "confirm", slug: "confirm", title: "Confirm", category: "基础", components: ["VaConfirmHost"], deps: ["dialog"],
+    dir: "confirm", slug: "confirm", title: "Confirm", category: "基础", components: ["VaConfirmHost"], deps: ["dialog", "button"],
     desc: "命令式确认框：await vaConfirm() 返回 Promise<boolean>，宿主 VaConfirmHost 渲染（基于 VaDialog，role=alertdialog）；tone=danger/warning 时确认按钮危险配色且初始聚焦取消（安全默认），requireText 需逐字输入才可确认，checkboxLabel 勾选态经 vaConfirm.details 返回；并发调用按队列串行，closeAll() 一键拒绝；无宿主时开发期警告并 fail-closed 返回 false。",
     descEn: "Imperative confirm box: await vaConfirm() returns Promise<boolean>; the host VaConfirmHost renders it (built on VaDialog, role=alertdialog). With tone=danger/warning the confirm button uses danger colors and initial focus lands on cancel (safe default); requireText demands exact typed input to confirm; the checkbox state of checkboxLabel is returned via vaConfirm.details. Concurrent calls are serialized in a queue; closeAll() rejects all at once; without a host it warns in development and fails closed by returning false.",
     props: [
@@ -696,7 +696,7 @@ export const components = [
     ],
   },
   {
-    dir: "filter-menu", slug: "filter-menu", title: "Filter Menu", category: "基础", components: ["VaFilterMenu"],
+    dir: "filter-menu", slug: "filter-menu", title: "Filter Menu", category: "基础", components: ["VaFilterMenu"], deps: ["button"],
     desc: "过滤条件下拉：checkbox 多选组 + radio 单选组，触发按钮带激活计数徽章，一键清除全部。",
     descEn: "Filter dropdown: checkbox multi-select groups + radio single-select groups; the trigger button carries an active-count badge; one-click clear all.",
     props: [
@@ -726,7 +726,7 @@ export const components = [
     ],
   },
   {
-    dir: "stepper-form", slug: "stepper-form", title: "Stepper Form", category: "表单", components: ["VaStepperForm"], deps: ["progress-tracker"],
+    dir: "stepper-form", slug: "stepper-form", title: "Stepper Form", category: "表单", components: ["VaStepperForm"], deps: ["progress-tracker", "button"],
     desc: "分步表单壳：步骤条 + 每步具名插槽（#step-{id}）+ 上一步/下一步导航，nextDisabled 承接宿主校验，最后一步转提交。",
     descEn: "Stepper form shell: step bar + a named slot per step (#step-{id}) + back/next navigation; nextDisabled accepts host validation; the last step turns into submit.",
     props: [
@@ -747,7 +747,7 @@ export const components = [
     ],
   },
   {
-    dir: "setup-guide", slug: "setup-guide", title: "Setup Guide", category: "表单", components: ["VaSetupGuide"],
+    dir: "setup-guide", slug: "setup-guide", title: "Setup Guide", category: "表单", components: ["VaSetupGuide"], deps: ["button"],
     desc: "上手引导清单：逐项完成/跳过（optional 步骤）、进度计数、全部就绪收尾提示，完成时触发 allDone。",
     descEn: "Onboarding checklist: complete/skip per item (optional steps), progress counter, all-ready closing note; fires allDone when finished.",
     props: [
@@ -756,7 +756,7 @@ export const components = [
     ],
   },
   {
-    dir: "smart-recommendation", slug: "smart-recommendation", title: "Smart Recommendation", category: "反馈", components: ["VaSmartRecommendation"],
+    dir: "smart-recommendation", slug: "smart-recommendation", title: "Smart Recommendation", category: "反馈", components: ["VaSmartRecommendation"], deps: ["button"],
     desc: "agent 建议卡：标题 + 理由 + 收益标签 + 主/次操作按钮，可关闭忽略。",
     descEn: "Agent recommendation card: title + rationale + benefit label + primary/secondary action buttons; dismissible.",
     props: [
@@ -778,7 +778,7 @@ export const components = [
     ],
   },
   {
-    dir: "prompt-library", slug: "prompt-library", title: "Prompt Library", category: "表单", components: ["VaPromptLibrary"],
+    dir: "prompt-library", slug: "prompt-library", title: "Prompt Library", category: "表单", components: ["VaPromptLibrary"], deps: ["button"],
     desc: "提示词库：搜索（标题/正文/标签）+ 分类 tab + 卡片网格 + 使用按钮。",
     descEn: "Prompt library: search (title/body/tags) + category tabs + card grid + use button.",
     props: [
@@ -788,7 +788,7 @@ export const components = [
     ],
   },
   {
-    dir: "date-range-picker", slug: "date-range-picker", title: "Date Range Picker", category: "表单", components: ["VaDateRangePicker"],
+    dir: "date-range-picker", slug: "date-range-picker", title: "Date Range Picker", category: "表单", components: ["VaDateRangePicker"], deps: ["button"],
     desc: "日期范围选择：双月日历（周一起始、零依赖手写）、两次点击选范围（反向自动交换）、悬停预览区间、今天/7天/30天预设。",
     descEn: "Date range picker: dual-month calendar (weeks start Monday; hand-written, zero dependencies), two clicks to pick a range (reversed order auto-swapped), hover range preview, and today/7-day/30-day presets.",
     props: [
@@ -799,7 +799,7 @@ export const components = [
     ],
   },
   {
-    dir: "integration", slug: "integration", title: "Integration Picker / Settings", category: "表单", components: ["VaIntegrationPicker", "VaIntegrationSettings"],
+    dir: "integration", slug: "integration", title: "Integration Picker / Settings", category: "表单", components: ["VaIntegrationPicker", "VaIntegrationSettings"], deps: ["button"],
     desc: "集成对接两件套：Picker 是服务卡片网格（已连接态、点击切换）；Settings 是配置面板（开关 + API key 等字段 + 保存/断开）。",
     descEn: "Integration pairing set: Picker is a service-card grid (connected state, click to toggle); Settings is a config panel (switch + fields like API key + save/disconnect).",
     props: [
@@ -907,7 +907,7 @@ export const components = [
     ],
   },
   {
-    dir: "experiment-card", slug: "experiment-card", title: "Experiment Card", category: "图表", components: ["VaExperimentCard"],
+    dir: "experiment-card", slug: "experiment-card", title: "Experiment Card", category: "图表", components: ["VaExperimentCard"], deps: ["button"],
     desc: "A/B 实验对比卡：变体并列（胜者描边 + ✓）、置信度条与结论（未达显著给「继续观察」）、running 态实时时长 + 结束/重开。",
     descEn: "A/B experiment comparison card: variants side by side (winner outlined + ✓), confidence bar and conclusion (\"keep observing\" below significance), live duration while running + stop/reopen.",
     props: [
@@ -1047,7 +1047,7 @@ export const components = [
     ],
   },
   {
-    dir: "onboarding", slug: "onboarding", title: "Onboarding", category: "Screens", components: ["VaOnboarding"],
+    dir: "onboarding", slug: "onboarding", title: "Onboarding", category: "Screens", components: ["VaOnboarding"], deps: ["button"],
     desc: "上手引导页：居中 hero（品牌徽标 + 大标题 + 主/次 CTA）+ 步骤区插槽（放 SetupGuide 等）。",
     descEn: "Onboarding page: centered hero (brand badge + headline + primary/secondary CTA) + steps-area slot (for SetupGuide etc.).",
     props: [
@@ -1057,7 +1057,7 @@ export const components = [
     ],
   },
   {
-    dir: "settings-billing", slug: "settings-billing", title: "Settings / Billing", category: "Screens", components: ["VaSettingsBilling"],
+    dir: "settings-billing", slug: "settings-billing", title: "Settings / Billing", category: "Screens", components: ["VaSettingsBilling"], deps: ["button"],
     desc: "设置/账单页：左侧设置导航（哨兵受控）+ 用量插槽 + 套餐卡网格（当前/推荐态、特性清单、切换回调）。",
     descEn: "Settings/billing page: left settings nav (sentinel-controlled) + usage slot + plan-card grid (current/recommended states, feature list, switch callback).",
     props: [
@@ -1080,7 +1080,7 @@ export const components = [
     ],
   },
   {
-    dir: "workspace-blocks", slug: "workspace-blocks", title: "Pricing Plans / AI Workspace", category: "Blocks", components: ["VaPricingPlans", "VaAIWorkspace"], deps: ["file-tree"],
+    dir: "workspace-blocks", slug: "workspace-blocks", title: "Pricing Plans / AI Workspace", category: "Blocks", components: ["VaPricingPlans", "VaAIWorkspace"], deps: ["file-tree", "button"],
     desc: "Blocks 两件：PricingPlans 定价卡组（推荐/当前态 + 特性清单 + CTA）；AIWorkspace 文件栏 + 预览区双栏工作块（M/A/D 徽标、选中联动、作用域插槽传当前文件）。",
     descEn: "Two blocks: PricingPlans pricing-card set (recommended/current states + feature list + CTA); AIWorkspace dual-pane work block with file rail + preview area (M/A/D badges, selection linkage, scoped slot passing the current file).",
     props: [

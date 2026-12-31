@@ -655,6 +655,61 @@ AI 消息的操作条：复制、再生成、点赞点踩（拒绝附原因输�
 | `@update:modelValue / @change / @clear / @visibleChange` | `-` | - | 值同步 / 选中 / 清除 / 弹层开关 |
 | `#option / #empty / #value` | `-` | - | 自定义选项 / 无匹配 / 选中回显插槽 |
 
+### Input
+
+单行文本输入：text/password/email/search、可清除（clearable）、只读/禁用/校验失败态（红框 + aria-invalid）、sm/md 尺寸、focus 高亮走 --va-accent。
+
+组件：VaInput
+
+| Prop / 事件 | 类型 | 默认 | 说明 |
+|---|---|---|---|
+| `v-model` | `string` | "" | 受控值 |
+| `type / placeholder / maxlength` | `string / number` | "text" / - / - | 原生属性透传 |
+| `clearable / readonly / disabled / invalid` | `boolean` | false | 可清除 / 只读 / 禁用 / 错误态 |
+| `size` | `"sm" | "md"` | "md" | 尺寸 |
+| `@update:modelValue / @input / @change` | `-` | - | 值同步 |
+
+### Textarea
+
+多行文本输入：rows 行数、resize 方向（none/vertical/both）、只读/禁用/校验失败态，与 VaInput 同族主题。
+
+组件：VaTextarea
+
+| Prop / 事件 | 类型 | 默认 | 说明 |
+|---|---|---|---|
+| `v-model` | `string` | "" | 受控值 |
+| `rows / resize / maxlength` | `number / string` | 3 / vertical / - | 行数 / 拖拽方向 / 原生 maxlength |
+| `readonly / disabled / invalid` | `boolean` | false | 只读 / 禁用 / 错误态 |
+| `@update:modelValue / @input / @change` | `-` | - | 值同步 |
+
+### Radio Group
+
+单选组：原生 radio + 库内主题（组内 margin:0 修复圈圈与文案错位），纵/横排列，options 与 VaSelect 同形（value/label/disabled）。
+
+组件：VaRadioGroup
+
+| Prop / 事件 | 类型 | 默认 | 说明 |
+|---|---|---|---|
+| `v-model` | `string` | "" | 受控选中值 |
+| `options` | `SelectOption[]` | - | value/label/disabled |
+| `direction` | `"vertical" | "horizontal"` | "vertical" | 排列方向 |
+| `disabled / ariaLabel` | `boolean / string` | false / - | 整组禁用 / aria-label |
+| `@update:modelValue / @change` | `-` | - | 值同步 |
+
+### Transfer
+
+穿梭选择框：双栏（可选/已选）+ 树形分组（父节点三态复选框整组勾选、▸ 展开折叠、组内计数）、左栏搜索、勾选为待移动批量集、中间 »« 移动按钮；options 复用 SelectOption（group 字段分组）。
+
+组件：VaTransfer
+
+| Prop / 事件 | 类型 | 默认 | 说明 |
+|---|---|---|---|
+| `v-model` | `string[]` | [] | 受控选中集（右栏） |
+| `options` | `SelectOption[]` | [] | 全集（group 字段分组） |
+| `searchable / disabled` | `boolean` | true / false | 左栏搜索 / 禁用 |
+| `sourceTitle / targetTitle` | `string` | - | 栏标题（缺省走库内 i18n） |
+| `@update:modelValue` | `-` | - | 选中集同步 |
+
 ### Dropdown
 
 动作下拉菜单（三点菜单，区别于 command-menu 命令面板 / filter-menu 多组过滤）：divider 分隔线、group 组标题、shortcut 提示、danger 项红字、checked 项对勾、一层子菜单（→ 展开 / ← 收起，独立浮层不被父菜单裁切）；完整键盘导航（↑↓/Home/End/Enter/Space/Esc 还原焦点/Tab 关闭），click / contextmenu（右键虚拟锚点）/ manual 三种触发。

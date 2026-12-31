@@ -6,8 +6,8 @@
   "type": "registry:ui",
   "dependencies": [],
   "registryDependencies": [
-    "@vuagent/locale",
-    "@vuagent/button"
+    "@vuagent/button",
+    "@vuagent/locale"
   ],
   "docs": "- `items` (IntegrationItem[]，默认 -)：Picker：服务列表\n- `v-model:enabled / v-model:values` (boolean / Record，默认 -)：Settings：开关与表单值\n- `fields` (IntegrationField[]，默认 -)：Settings：label/secret/required/error\n- `@toggle / @save / @disconnect` (-，默认 -)：连接切换 / 保存 / 断开",
   "files": [
