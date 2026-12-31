@@ -12,6 +12,7 @@ import {
   type WorkspaceInfo,
 } from "./api-client.js";
 import { SessionState } from "./session-state.js";
+import os from "node:os";
 import type { ChannelConfig, ImMessage, ImReply } from "./types.js";
 
 type Command =
@@ -44,6 +45,13 @@ const HELP = [
   "/help ｜ 帮助 —— 本清单",
   "其他任意文本 —— 发给聚焦会话（无聚焦时自动新建会话）",
 ].join("\n");
+
+/** ~ 展开为用户主目录（channels.json 里配置可能是 ~/code 形态） */
+function expandTilde(p: string): string {
+  if (p === "~") return os.homedir();
+  if (p.startsWith("~/")) return os.homedir() + p.slice(1);
+  return p;
+}
 
 function statusMark(s: SessionMeta): string {
   if (s.isRunning) return "🟢 运行中";
@@ -331,12 +339,27 @@ export class CommandRouter {
     let id = this.focus.get(chatId);
     if (!id) {
       // 开口即对话（steward-mode-design P1-b）：无聚焦会话时自动建会话——
-      // 落点 = 配置的管家工作区（workspace 按名称/id 匹配）> 第一个工作区；
-      // 模式固定 steward（api-client 自动携带 x-vuagent-channel 头）
+      // 落点 = 配置的管家工作区（按 id / 名称 / rootPath 匹配，~ 展开）。
+      // 匹配不到 → **显式报错并列出可用工作区**，绝不静默落第一个
+      // （静默错着陆 = agent 在错误目录干活，评审 Required 口径）。
       const ws = await this.api.listWorkspaces().catch(() => []);
       const want = this.cfg.steward?.workspace;
-      const target = ws.find((w) => w.id === want || w.name === want) ?? ws[0];
-      if (!target) return [{ kind: "text", text: "暂无工作区，无法开始对话；请先创建工作区。" }];
+      const target = want
+        ? ws.find(
+            (w) => w.id === want || w.name === want || w.rootPath === expandTilde(want),
+          )
+        : ws[0];
+      if (!target) {
+        const available = ws.map((w) => `· ${w.name}（${w.rootPath}）`).join("\n");
+        return [
+          {
+            kind: "text",
+            text: want
+              ? `⚠️ 配置的管家工作区「${want}」在当前服务上不存在。\n可用工作区：\n${available}\n\n请在 console（同一服务）里重新选择目录并启用。`
+              : "暂无工作区，无法开始对话；请先创建工作区。",
+          },
+        ];
+      }
       const created = await this.api.createSession(
         target.id,
         text.slice(0, 24),
