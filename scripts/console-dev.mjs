@@ -28,7 +28,13 @@ const procs = [
   // channel 独立管理进程（im-channel-design.md D2b dev 链路）：/api/channel/*
   // 不落在 server（6881），由本进程裸起管理面供 vite 代理分流；进程挂了不影响
   // server/web——面板会显示「无法读取通道状态」而不是崩整个 dev
-  { name: "channel", args: ["--filter", "@vuagent/channel-feishu", "dev"], env: { CHANNEL_MGMT_PORT: CHANNEL_PORT } },
+  {
+    name: "channel",
+    args: ["--filter", "@vuagent/channel-feishu", "dev"],
+    // PORT=API_PORT：resolveChannelConfig 的 baseUrl 取 PORT||6880——channel 进程
+    // 建会话须指向本栈 dev server（6881），否则静默落到 CLI 服务（数据目录不同）
+    env: { CHANNEL_MGMT_PORT: CHANNEL_PORT, PORT: API_PORT },
+  },
   { name: "web", args: ["--filter", "@vuagent/console", "dev"], env: { CONSOLE_API_PORT: API_PORT } },
 ];
 
