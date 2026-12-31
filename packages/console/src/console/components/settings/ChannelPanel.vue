@@ -3,11 +3,12 @@
  * IM 通道设置面板（im-channel-design.md D2b）：飞书通道的动态开关与配置。
  * 数据面 = channel 管理面（/api/channel/feishu，CLI fetch 组合挂载，非 server 路由）。
  * 组件自足：不发 props/emit，面板内自取自存——对既有设置面板零侵入。
- * 文案全走 i18n（console.settings.channel.*，locale:check 裸中文守卫）。
+ * 文案全走 i18n（console.settings.channel.*，locale:check 裸中文守卫）；
+ * 按钮/确认/反馈统一组件库（VaButton / vaConfirm / vaToaster）。
  */
 import { computed, onMounted, ref } from "vue";
-import { httpGet, httpSend, listWorkspaces } from "../../api/client";
-import { VaSelect } from "@vuagent/ui";
+import { httpGet, httpSend, pickDirectory } from "../../api/client";
+import { VaButton, vaToaster } from "@vuagent/ui";
 import { useConsoleCopy } from "../../locale";
 
 interface ChannelStatus {
@@ -26,20 +27,48 @@ const appId = ref("");
 const appSecret = ref("");
 const allowedUserIdsInput = ref("");
 const notice = ref<"enabled" | "disabled" | "failed" | "">("");
-/** 管家工作区（IM 新建会话落点；存 workspace id，router 按 id/name 匹配） */
+/** 管家工作区（IM 新建会话落点；存 workspace id，目录选择器创建/去重后回填） */
 const workspaceId = ref("");
+/** 已选工作区展示（名称+路径） */
+const pickedWorkspaceLabel = ref("");
 
-const enabledLabel = computed(() => (status.value?.enabled ? t("console.settings.channel.stateOn") : t("console.settings.channel.stateOff")));
+const enabledLabel = computed(() =>
+  status.value?.enabled ? t("console.settings.channel.stateOn") : t("console.settings.channel.stateOff"),
+);
 
-/** 工作区选项（value=id；label=名称+路径） */
-const workspaceOptions = ref<Array<{ value: string; label: string }>>([]);
+function toast(kind: "success" | "danger" | "warning", titleKey: string, description?: string): void {
+  vaToaster.add({ title: t(titleKey), ...(description ? { description } : {}), kind });
+}
 
-async function fetchWorkspaces(): Promise<void> {
-  const ws = await listWorkspaces();
-  workspaceOptions.value = (ws ?? []).map((w) => ({
-    value: w.id,
-    label: `${w.name}（${w.rootPath}）`,
-  }));
+/** 系统目录选择（同「新建工作区」流程）：pick → 去重建工作区 → 设为管家落点 */
+async function pickStewardWorkspace(): Promise<void> {
+  const outcome = await pickDirectory(t);
+  if (outcome.kind === "cancelled") return;
+  if (outcome.kind === "busy") {
+    toast("warning", "console.settings.channel.pickBusyTitle", outcome.error);
+    return;
+  }
+  if (outcome.kind === "unavailable") {
+    toast("danger", "console.settings.channel.pickUnavailableTitle", outcome.error);
+    return;
+  }
+  const ws = outcome.workspace;
+  workspaceId.value = ws.id ?? "";
+  pickedWorkspaceLabel.value = `${ws.name ?? ""}（${ws.rootPath ?? ""}）`;
+  if (outcome.existed) {
+    toast("success", "console.settings.channel.duplicateTitle");
+  }
+}
+
+/** 回填展示：按 id/name 反查工作区 label（重启/他人配置场景） */
+async function resolveSavedWorkspaceLabel(): Promise<void> {
+  if (!workspaceId.value) return;
+  const ws = await httpGet<Array<{ id: string; name: string; rootPath: string }>>("/api/workspaces");
+  const found = (ws ?? []).find((w) => w.id === workspaceId.value || w.name === workspaceId.value);
+  if (found) {
+    workspaceId.value = found.id;
+    pickedWorkspaceLabel.value = `${found.name}（${found.rootPath}）`;
+  }
 }
 
 async function fetchStatus(): Promise<void> {
@@ -112,7 +141,7 @@ async function fetchSavedConfig(): Promise<void> {
 onMounted(() => {
   void fetchStatus();
   void fetchSavedConfig();
-  void fetchWorkspaces();
+  void resolveSavedWorkspaceLabel();
 });
 </script>
 
@@ -162,12 +191,12 @@ onMounted(() => {
         </label>
         <label class="va-channel__field">
           <span>{{ t("console.settings.channel.workspaceLabel") }}</span>
-          <VaSelect
-            size="sm"
-            :model-value="workspaceId"
-            :options="workspaceOptions"
-            @update:model-value="(v: unknown) => (workspaceId = String(Array.isArray(v) ? v[0] ?? '' : v))"
-          />
+          <div class="va-channel__ws-row">
+            <VaButton variant="secondary" size="sm" :disabled="busy" @click="pickStewardWorkspace">
+              {{ t("console.settings.channel.pickBtn") }}
+            </VaButton>
+            <span v-if="pickedWorkspaceLabel" class="va-channel__ws-picked">{{ pickedWorkspaceLabel }}</span>
+          </div>
         </label>
         <label class="va-channel__field">
           <span>{{ t("console.settings.channel.allowedIdsLabel") }}</span>
@@ -188,21 +217,12 @@ onMounted(() => {
       </p>
 
       <div class="va-channel__actions">
-        <button
-          class="va-channel__btn va-channel__btn--primary"
-          :disabled="busy"
-          @click="enable"
-        >
-          {{ busy ? t("console.settings.channel.busy") : t("console.settings.channel.enableBtn") }}
-        </button>
-        <button
-          v-if="status?.enabled"
-          class="va-channel__btn"
-          :disabled="busy"
-          @click="disable"
-        >
+        <VaButton variant="primary" size="sm" :loading="busy" @click="enable">
+          {{ t("console.settings.channel.enableBtn") }}
+        </VaButton>
+        <VaButton v-if="status?.enabled" variant="secondary" size="sm" :disabled="busy" @click="disable">
           {{ t("console.settings.channel.disableBtn") }}
-        </button>
+        </VaButton>
       </div>
     </div>
   </div>
@@ -249,8 +269,8 @@ onMounted(() => {
 }
 .va-channel__field input {
   padding: 7px 10px;
-  border: 1px solid var(--va-border-color, rgba(128, 128, 128, 0.3));
-  border-radius: var(--va-radius-m, 10px);
+  border: 1px solid var(--va-edge-strong, rgba(26, 25, 23, 0.22));
+  border-radius: var(--va-radius-s, 8px);
   background: transparent;
   color: inherit;
   font-size: 13px;
@@ -262,26 +282,16 @@ onMounted(() => {
 .va-channel__notice--error {
   color: var(--va-danger, #d5453c);
 }
-.va-channel__actions {
+.va-channel__ws-row {
   display: flex;
+  align-items: center;
   gap: 10px;
 }
-.va-channel__btn {
-  padding: 7px 18px;
-  border: 1px solid var(--va-border-color, rgba(128, 128, 128, 0.3));
-  border-radius: var(--va-radius-m, 10px);
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-  font-size: 13px;
-}
-.va-channel__btn--primary {
-  background: var(--va-accent, #c2410c);
-  border-color: transparent;
-  color: #fff;
-}
-.va-channel__btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
+.va-channel__ws-picked {
+  font-size: 12.5px;
+  color: var(--va-ink, #1a1917);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 </style>
