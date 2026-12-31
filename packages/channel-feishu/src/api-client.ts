@@ -41,6 +41,14 @@ export interface StreamEvent {
   [k: string]: unknown;
 }
 
+export interface MissionRow {
+  id: string;
+  title?: string;
+  status?: string;
+  pendingAnswer?: boolean;
+  lineage?: { parentSessionId?: string };
+}
+
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -243,6 +251,13 @@ export class VuagentApiClient {
       stopped = true;
       void reader.cancel().catch(() => {});
     };
+  }
+
+  /* ------------------------------ envoy 任务 ------------------------------ */
+
+  /** envoy mission 台账（GET /api/envoy/missions；steward 会话用 check_missions 亦可） */
+  listMissions(): Promise<MissionRow[] | null> {
+    return this.json<MissionRow[]>("/api/envoy/missions").catch(() => null);
   }
 
   /* --------------------------------- 审批 --------------------------------- */

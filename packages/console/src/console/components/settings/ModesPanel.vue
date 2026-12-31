@@ -363,6 +363,6 @@ onMounted(() => void fetchAll());
 .va-modes__radio-row label { display: flex; align-items: center; gap: 4px; }
 .va-modes__radio-row input[type="radio"] { margin: 0; accent-color: var(--va-accent, #c2410c); }
 .va-modes__textarea { resize: vertical; }
-.va-modes__actions { display: flex; gap: 10px; }
+.va-modes__actions { display: flex; justify-content: flex-end; gap: 10px; }
 .va-modes__notice { margin: 0; font-size: 12.5px; }
 </style>

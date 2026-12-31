@@ -24,20 +24,25 @@ type Command =
   | { name: "progress" }
   | { name: "output" }
   | { name: "suspended" }
+  | { name: "missions" }
+  | { name: "unbind" }
   | { name: "chat"; text: string }
   | { name: "unknown"; raw: string };
 
 const HELP = [
-  "📖 命令清单",
-  "工作区 / /ws — 列出所有工作区",
-  "会话 [工作区] — 列出会话及状态",
-  "进入 <序号> — 切换聚焦会话",
-  "新建 [标题] — 在聚焦工作区新建会话",
-  "进展 — 聚焦会话当前进展",
-  "产出 — 聚焦会话改动文件（回复 diff 看差异层）",
-  "挂起 — 查看待审批",
-  "停 — 中止聚焦会话",
-  "其他任意文本 — 发给聚焦会话",
+  "📖 命令清单（斜杠与中文等价）",
+  "/new [标题] ｜ 新建 [标题] —— 新开会话并聚焦",
+  "/list [工作区] ｜ 会话 [工作区] —— 列出会话及状态",
+  "/use <序号> ｜ 进入 <序号> —— 切换聚焦会话",
+  "/workspaces ｜ 工作区 —— 工作区概览",
+  "/missions ｜ 任务 —— envoy 特使任务列表",
+  "/status ｜ 进展 —— 聚焦会话实时进展",
+  "/diff ｜ 产出 —— 聚焦会话改动文件",
+  "/suspended ｜ 挂起 —— 待审批清单",
+  "/stop ｜ 停 —— 中止聚焦会话",
+  "/unbind ｜ 解绑 —— 解除聚焦（下条消息自动新建会话）",
+  "/help ｜ 帮助 —— 本清单",
+  "其他任意文本 —— 发给聚焦会话（无聚焦时自动新建会话）",
 ].join("\n");
 
 function statusMark(s: SessionMeta): string {
@@ -108,6 +113,11 @@ export class CommandRouter {
         return this.output(msg.chatId);
       case "suspended":
         return this.listSuspended();
+      case "missions":
+        return this.listMissions();
+      case "unbind":
+        this.focus.delete(msg.chatId);
+        return [{ kind: "text", text: "🔓 已解除聚焦。下一条文本将自动新建会话（管家工作区）。" }];
       case "chat":
         return this.chat(msg.chatId, cmd.text);
       case "unknown":
@@ -142,6 +152,8 @@ export class CommandRouter {
     if (kw === "进展" || kw === "status") return { name: "progress" };
     if (kw === "产出" || kw === "diff") return { name: "output" };
     if (kw === "挂起" || kw === "suspended") return { name: "suspended" };
+    if (kw === "任务" || kw === "missions") return { name: "missions" };
+    if (kw === "解绑" || kw === "unbind") return { name: "unbind" };
     return { name: "chat", text: t };
   }
 
@@ -284,6 +296,17 @@ export class CommandRouter {
         text: `📊 「${s.title || "(未命名)"}」｜ ${statusMark(s)}\n暂无实时聚合数据（重新「进入」该会话即可建立订阅）。`,
       },
     ];
+  }
+
+  private async listMissions(): Promise<ImReply[]> {
+    const rows = (await this.api.listMissions()) ?? [];
+    if (rows.length === 0) return [{ kind: "text", text: "🚀 暂无 envoy 任务。派发：聚焦会话里直接说，或用 dispatch（工具面）。" }];
+    const title = (r: { title?: string }) => r.title || "(未命名)";
+    const lines = rows
+      .slice(0, 10)
+      .map((r) => `${r.pendingAnswer ? "⚠️ 等答复" : r.status === "running" ? "🟢" : "✅"} ${title(r)}（${r.status ?? "?"}）`);
+    if (rows.length > 10) lines.push(`… 共 ${rows.length} 条`);
+    return [{ kind: "text", text: `🚀 envoy 任务（${rows.length}）\n${lines.join("\n")}` }];
   }
 
   private async listSuspended(): Promise<ImReply[]> {

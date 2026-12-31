@@ -217,7 +217,7 @@ onMounted(() => {
       </p>
 
       <div class="va-channel__actions">
-        <VaButton variant="primary" size="sm" :loading="busy" @click="enable">
+        <VaButton variant="accent" size="sm" :loading="busy" @click="enable">
           {{ t("console.settings.channel.enableBtn") }}
         </VaButton>
         <VaButton v-if="status?.enabled" variant="secondary" size="sm" :disabled="busy" @click="disable">
