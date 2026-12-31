@@ -62,6 +62,25 @@ describe.each(drivers)("ModeRepository [$name]", ({ make }) => {
     expect((await repo.get(created.id))?.mcp).toEqual({ enabled: ["m1"] });
   });
 
+  it("builtin 内容漂移自愈：存量旧 steward 行重启后长出 systemContext/skills（createdAt 保留）", async () => {
+    const repo = new ModeRepository(make());
+    // 预置旧格式 steward 行（无 systemContext/skills，模拟升级前的存量库）
+    const now = Date.now();
+    await (repo as unknown as { driver: { set: (c: string, id: string, v: unknown) => Promise<void> } }).driver.set(
+      "modes", "steward",
+      {
+        id: "steward", name: "管家", builtin: true, selectable: false,
+        tools: { stewardToolset: true },
+        createdAt: 1700000000000, updatedAt: 1700000000000,
+      },
+    );
+    await repo.list(); // 触发 ensureSeeded 自愈
+    const steward = await repo.get("steward");
+    expect(steward?.systemContext).toContain("vuagent 管家");
+    expect(steward?.skills?.enabled).toEqual([]);
+    expect(steward?.createdAt).toBe(1700000000000); // createdAt 不漂移
+  });
+
   it("builtin 拒改拒删；非 builtin 可删", async () => {
     const repo = new ModeRepository(make());
     await expect(repo.update("global", { name: "改名" })).rejects.toThrow(/builtin/);

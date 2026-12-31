@@ -178,6 +178,11 @@ describe("resolveModeRefs + filterByRefSet（P0-c 技能/MCP 过滤矩阵）", (
     expect(out.map((x) => x.name)).toEqual(["b", "gone"]);
   });
 
+  it("enabled 空数组 = 白名单为空 → 全禁（steward 技能面语义）", () => {
+    const out = filterByRefSet(skills, { enabled: [] });
+    expect(out).toEqual([]);
+  });
+
   it("未设置引用面 → 全量透传（浅拷贝）", () => {
     const out = filterByRefSet(skills, undefined);
     expect(out).toEqual(skills);

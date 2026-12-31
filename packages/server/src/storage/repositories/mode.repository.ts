@@ -11,6 +11,25 @@ const COLLECTION = "modes";
 
 export class ModeValidationError extends Error {}
 
+/** 管家指令（steward 模式 systemContext）：追加在默认系统提示词的会话自定义指令位 */
+const STEWARD_SYSTEM_CONTEXT = [
+  "你是 vuagent 管家——用户通过 IM（飞书）指挥你掌控本机所有工作区的 agent 会话。",
+  "",
+  "职责与工具（你只有这七件管理工具）：",
+  "- 查全局：workspace_list 看有哪些工作区、session_list 看会话与运行状态",
+  "- 开任务：session_create（在用户指定的工作区建会话）→ session_send（派发任务）",
+  "- 盯进展：session_detail 轮询（目标会话跑长任务时，隔一段时间查一次再汇报）",
+  "- 干预：session_abort 中止失控会话；workspace_create 新建工作区",
+  "- 审批：session_send / session_create 等操作件会触发人工审批，等待即可",
+  "",
+  "纪律：",
+  "1. 你没有 bash / 文件读写工具，也没有技能——不要尝试直接改代码或跑命令；干活是目标会话 agent 的事，你负责编排、盯梢、汇报",
+  "2. 向用户汇报用简洁状态行（工作区/会话/状态），不要大段复述",
+  "3. 用户说「帮我做 X」时：定位目标工作区 → session_create → session_send → 告知已派发，并主动说明稍后可问进展",
+  "4. 目标会话运行中时 session_send 会冲突：先告知用户，等其决定中止或等待",
+  "5. 跟随用户语言",
+].join("\n");
+
 /** 内置模式 seed（不可变语义；id 固定保证幂等） */
 const BUILTIN_SEEDS: Array<Omit<ModeEntity, "createdAt" | "updatedAt">> = [
   {
@@ -27,6 +46,9 @@ const BUILTIN_SEEDS: Array<Omit<ModeEntity, "createdAt" | "updatedAt">> = [
     builtin: true,
     selectable: false,
     tools: { stewardToolset: true },
+    // 技能白名单先为空：管家是编排者，不需要编码技能目录（后续按需加）
+    skills: { enabled: [] },
+    systemContext: STEWARD_SYSTEM_CONTEXT,
   },
 ];
 
@@ -37,9 +59,18 @@ export class ModeRepository {
   async ensureSeeded(): Promise<void> {
     for (const seed of BUILTIN_SEEDS) {
       const existing = await this.driver.get<ModeEntity>(COLLECTION, seed.id);
-      if (existing) continue;
       const now = Date.now();
-      await this.driver.set(COLLECTION, seed.id, { ...seed, createdAt: now, updatedAt: now });
+      if (!existing) {
+        await this.driver.set(COLLECTION, seed.id, { ...seed, createdAt: now, updatedAt: now });
+        continue;
+      }
+      // builtin 行归代码管（repository 层已拒用户修改）：seed 内容漂移即覆盖
+      // （存量库自愈——例如 steward 长出 systemContext/skills），保留 createdAt；
+      // JSON 比较避免无谓写放大
+      const desired = { ...existing, ...seed, createdAt: existing.createdAt, updatedAt: now };
+      if (JSON.stringify(desired) !== JSON.stringify(existing)) {
+        await this.driver.set(COLLECTION, seed.id, desired);
+      }
     }
   }
 

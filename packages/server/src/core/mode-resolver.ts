@@ -70,7 +70,9 @@ export function filterByRefSet<T extends { name: string }>(
   ref: ModeRefSet | undefined
 ): T[] {
   if (!ref) return [...items];
-  if (ref.enabled && ref.enabled.length > 0) {
+  // enabled 一旦声明（即使空数组）= 白名单语义：空名单 = 全禁
+  // （steward 技能白名单先为空的用法，mode-profile-design §7）
+  if (ref.enabled) {
     const enabled = new Set(ref.enabled);
     return items.filter((item) => enabled.has(item.name));
   }
