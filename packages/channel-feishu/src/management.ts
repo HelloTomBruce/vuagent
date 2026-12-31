@@ -11,6 +11,15 @@ import type { ChannelConfig } from "./types.js";
 
 export const DEFAULT_CHANNELS_FILE = join(homedir(), ".vuagent", "channels.json");
 
+/**
+ * 每实例通道状态隔离（VUAGENT_CHANNELS_FILE）：dev 栈（pnpm console）与 CLI
+ * serve 数据目录不同，通道的 enable 状态/凭据/聚焦指针也应各持一份——dev 用
+ * <data-dir>/channels.json，CLI 用 ~/.vuagent/channels.json，互不干扰。
+ */
+export function channelsFileFor(env: NodeJS.ProcessEnv): string {
+  return env.VUAGENT_CHANNELS_FILE?.trim() || DEFAULT_CHANNELS_FILE;
+}
+
 /** 掩码标记前缀：带此前缀的值 = 服务端已存值的脱敏回显，保存时视为未修改 */
 export const SECRET_MASK_PREFIX = "****";
 
@@ -85,7 +94,8 @@ export function createManagement(opts?: {
   env?: NodeJS.ProcessEnv;
   log?: (msg: string) => void;
 }): ManagementHandle {
-  const file = opts?.file ?? DEFAULT_CHANNELS_FILE;
+  // file 延迟解析（env 在下方解构；显式 file 参数优先于 env 覆盖）
+  const fileOf = () => opts?.file ?? channelsFileFor(env);
   const env = opts?.env ?? process.env;
   const log = opts?.log ?? (() => {});
   let runtime: { start(): Promise<void>; stop(): Promise<void> } | null = null;
@@ -102,7 +112,7 @@ export function createManagement(opts?: {
    * 开发环境永远无法启用 channel。
    */
   function authorized(req: Request): boolean {
-    const expected = env.VUAGENT_TOKEN || readState(file).feishu?.token;
+    const expected = env.VUAGENT_TOKEN || readState(fileOf()).feishu?.token;
     if (!expected) return true; // 本地基线模式
     const got = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
     return got === expected;
@@ -114,21 +124,21 @@ export function createManagement(opts?: {
     },
 
     isEnabled() {
-      return resolveChannelConfig(readState(file), env) !== null;
+      return resolveChannelConfig(readState(fileOf()), env) !== null;
     },
 
     readFocus() {
-      return readState(file).feishu?.focus ?? {};
+      return readState(fileOf()).feishu?.focus ?? {};
     },
 
     saveFocus(chatId, sessionId) {
-      const state = readState(file);
+      const state = readState(fileOf());
       const focus = { ...(state.feishu?.focus ?? {}), [chatId]: sessionId };
-      writeState(file, { ...state, feishu: { ...state.feishu, focus, enabled: state.feishu?.enabled === true } });
+      writeState(fileOf(), { ...state, feishu: { ...state.feishu, focus, enabled: state.feishu?.enabled === true } });
     },
 
     getConfig() {
-      return resolveChannelConfig(readState(file), env);
+      return resolveChannelConfig(readState(fileOf()), env);
     },
 
     async handle(req): Promise<Response | null> {
@@ -138,7 +148,7 @@ export function createManagement(opts?: {
       if (sub === null) return null;
 
       if (req.method === "GET" && (sub === "" || sub === "status")) {
-        const state = readState(file);
+        const state = readState(fileOf());
         return json({
           enabled: state.feishu?.enabled === true,
           configured: Boolean(state.feishu?.appId || env.VUAGENT_FEISHU_APP_ID),
@@ -152,7 +162,7 @@ export function createManagement(opts?: {
         // 匹配；本地基线模式放行）。appSecret 走掩码回显（评审 Required：避免
         // 明文密钥多出一个网络可读端点）——带掩码标记的值提交时被视为未修改。
         if (!authorized(req)) return json({ error: "unauthorized" }, 401);
-        const f = readState(file).feishu;
+        const f = readState(fileOf()).feishu;
         const secret = f?.appSecret ?? "";
         return json({
           appId: f?.appId ?? "",
@@ -170,7 +180,7 @@ export function createManagement(opts?: {
 
       if (req.method === "POST" && url.pathname === "/api/channel/feishu/enable") {
         const body = (await req.json().catch(() => ({}))) as Partial<NonNullable<ChannelsFile["feishu"]>>;
-        const state = readState(file);
+        const state = readState(fileOf());
         const merged: NonNullable<ChannelsFile["feishu"]> = {
           ...state.feishu,
           ...body,
@@ -180,8 +190,8 @@ export function createManagement(opts?: {
         if (merged.appSecret?.startsWith(SECRET_MASK_PREFIX)) {
           merged.appSecret = state.feishu?.appSecret;
         }
-        writeState(file, { ...state, feishu: merged });
-        const cfg = resolveChannelConfig(readState(file), env);
+        writeState(fileOf(), { ...state, feishu: merged });
+        const cfg = resolveChannelConfig(readState(fileOf()), env);
         if (cfg && runtime) {
           await runtime.start().catch((err) => log(`channel start failed: ${err}`));
         }
@@ -189,9 +199,9 @@ export function createManagement(opts?: {
       }
 
       if (req.method === "POST" && url.pathname === "/api/channel/feishu/disable") {
-        const state = readState(file);
+        const state = readState(fileOf());
         if (state.feishu) state.feishu.enabled = false;
-        writeState(file, state);
+        writeState(fileOf(), state);
         await runtime?.stop().catch(() => {});
         return json({ ok: true, enabled: false });
       }

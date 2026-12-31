@@ -9,6 +9,7 @@ import { bootFeishuChannel } from "./index.js";
 const port = Number(process.env.CHANNEL_MGMT_PORT || 6882);
 
 const mgmt = await bootFeishuChannel({
+  env: process.env, // VUAGENT_CHANNELS_FILE 隔离 dev/CLI 通道状态（console-dev 注入）
   log: (m) => console.log(`[channel-mgmt] ${m}`),
 });
 

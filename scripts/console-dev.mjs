@@ -20,6 +20,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const API_PORT = process.env.CONSOLE_API_PORT ?? "6881";
+const API_DIR = "packages/server/.vuagent";
 const CHANNEL_PORT = process.env.CHANNEL_MGMT_PORT ?? "6882";
 
 const useShell = process.platform === "win32";
@@ -33,7 +34,13 @@ const procs = [
     args: ["--filter", "@vuagent/channel-feishu", "dev"],
     // PORT=API_PORT：resolveChannelConfig 的 baseUrl 取 PORT||6880——channel 进程
     // 建会话须指向本栈 dev server（6881），否则静默落到 CLI 服务（数据目录不同）
-    env: { CHANNEL_MGMT_PORT: CHANNEL_PORT, PORT: API_PORT },
+    env: {
+      CHANNEL_MGMT_PORT: CHANNEL_PORT,
+      PORT: API_PORT,
+      // 通道状态按实例隔离：dev 用 dev server 数据目录旁的 channels.json，
+      // 与 CLI 的 ~/.vuagent/channels.json 互不干扰（enable 状态/凭据/聚焦独立）
+      VUAGENT_CHANNELS_FILE: `${API_DIR}/channels.json`,
+    },
   },
   { name: "web", args: ["--filter", "@vuagent/console", "dev"], env: { CONSOLE_API_PORT: API_PORT } },
 ];

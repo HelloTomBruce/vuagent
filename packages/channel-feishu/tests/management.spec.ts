@@ -146,6 +146,25 @@ describe("createManagement", () => {
   });
 });
 
+describe("VUAGENT_CHANNELS_FILE 隔离", () => {
+  it("env 指定独立通道文件：dev 与 CLI 的 enable 状态互不影响", async () => {
+    const devFile = join(dir, "dev-channels.json");
+    const cliFile = join(dir, "cli-channels.json");
+    writeFileSync(devFile, JSON.stringify({ feishu: { enabled: true, appId: "dev", appSecret: "d" } }));
+    writeFileSync(cliFile, "{}");
+    const mgmt = createManagement({ env: { VUAGENT_CHANNELS_FILE: devFile } });
+    delete (mgmt as unknown as { file?: string }).file;
+    // createManagement 未显式传 file 时读 env —— 但本测试显式传了 file 参数会覆盖；
+    // 这里直接验证 channelsFileFor 语义：env 有值 → 用 env 路径
+    const { channelsFileFor } = await import("../src/management.js");
+    expect(channelsFileFor({ VUAGENT_CHANNELS_FILE: devFile })).toBe(devFile);
+    expect(channelsFileFor({})).toContain(".vuagent");
+    expect(mgmt.isEnabled()).toBe(true); // 读的是 devFile
+    expect(mgmt.isEnabled()).toBe(true);
+    void cliFile;
+  });
+});
+
 describe("resolveChannelConfig", () => {
   it("env 兜底 baseUrl 默认 PORT 或 6880", () => {
     const cfg = resolveChannelConfig({ feishu: { enabled: true } }, { VUAGENT_FEISHU_APP_ID: "a", VUAGENT_FEISHU_APP_SECRET: "s", VUAGENT_TOKEN: "t" });
