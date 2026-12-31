@@ -30,7 +30,7 @@ const appId = ref("");
 const appSecret = ref("");
 const allowedUserIdsInput = ref("");
 const notice = ref<"enabled" | "disabled" | "failed" | "">("");
-/** 管家工作区（IM 新建会话落点；存 workspace id，目录选择器创建/去重后回填） */
+/** IM 工作区（会话落点目录；存 workspace id，目录选择器创建/去重后回填） */
 const workspaceId = ref("");
 /** 已选工作区展示（名称+路径） */
 const pickedWorkspaceLabel = ref("");
@@ -43,7 +43,7 @@ function toast(kind: "success" | "danger" | "warning", titleKey: string, descrip
   vaToaster.add({ title: t(titleKey), ...(description ? { description } : {}), kind });
 }
 
-/** 系统目录选择（同「新建工作区」流程）：pick → 去重建工作区 → 设为管家落点 */
+/** 系统目录选择（同「新建工作区」流程）：pick → 去重建工作区 → 设为落点 */
 async function pickStewardWorkspace(): Promise<void> {
   const outcome = await pickDirectory(t);
   if (outcome.kind === "cancelled") return;
@@ -139,12 +139,13 @@ async function fetchSavedConfig(): Promise<void> {
     allowedUserIdsInput.value = saved.allowedUserIds.join(", ");
   }
   if (workspaceId.value === "" && saved.workspace) workspaceId.value = saved.workspace;
+  // 回显必须在 workspaceId 就位后反查（此前 onMounted 并行调用，读到的恒为空）
+  await resolveSavedWorkspaceLabel();
 }
 
 onMounted(() => {
   void fetchStatus();
   void fetchSavedConfig();
-  void resolveSavedWorkspaceLabel();
 });
 </script>
 
@@ -284,6 +285,11 @@ onMounted(() => {
 }
 .va-channel__notice--error {
   color: var(--va-danger, #d5453c);
+}
+.va-channel__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
 }
 .va-channel__ws-row {
   display: flex;

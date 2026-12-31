@@ -611,7 +611,7 @@ export const consoleZhCN = {
   "console.settings.channel.pickBusyTitle": "目录选择器忙",
   "console.settings.channel.pickUnavailableTitle": "无法打开系统目录选择器",
   "console.settings.channel.duplicateTitle": "目录已对应既有工作区，已为你选中",
-  "console.settings.channel.workspaceLabel": "管家工作区（IM 新建会话落点）",
+  "console.settings.channel.workspaceLabel": "IM 工作区（会话落点目录）",
   "console.settings.channel.enabledNotice": "✅ 已启用，飞书长连接已建立。",
   "console.settings.channel.disabledNotice": "🛑 已停用。",
   "console.settings.channel.failedNotice": "操作失败，请检查凭据与网络后重试。",

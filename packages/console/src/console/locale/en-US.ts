@@ -610,7 +610,7 @@ export const consoleEnUS: Record<keyof typeof consoleZhCN, string> = {
   "console.settings.channel.pickBusyTitle": "Directory picker busy",
   "console.settings.channel.pickUnavailableTitle": "Cannot open the system directory picker",
   "console.settings.channel.duplicateTitle": "Directory already maps to an existing workspace; selected it for you",
-  "console.settings.channel.workspaceLabel": "Steward workspace (landing dir for IM-created sessions)",
+  "console.settings.channel.workspaceLabel": "IM workspace (landing dir for new sessions)",
   "console.settings.channel.enabledNotice": "✅ Enabled. Feishu long connection established.",
   "console.settings.channel.disabledNotice": "🛑 Disabled.",
   "console.settings.channel.failedNotice": "Operation failed. Check credentials and network, then retry.",
