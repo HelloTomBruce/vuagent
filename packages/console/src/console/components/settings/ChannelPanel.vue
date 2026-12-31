@@ -6,7 +6,8 @@
  * 文案全走 i18n（console.settings.channel.*，locale:check 裸中文守卫）。
  */
 import { computed, onMounted, ref } from "vue";
-import { httpGet, httpSend } from "../../api/client";
+import { httpGet, httpSend, listWorkspaces } from "../../api/client";
+import { VaSelect } from "@vuagent/ui";
 import { useConsoleCopy } from "../../locale";
 
 interface ChannelStatus {
@@ -25,8 +26,21 @@ const appId = ref("");
 const appSecret = ref("");
 const allowedUserIdsInput = ref("");
 const notice = ref<"enabled" | "disabled" | "failed" | "">("");
+/** 管家工作区（IM 新建会话落点；存 workspace id，router 按 id/name 匹配） */
+const workspaceId = ref("");
 
 const enabledLabel = computed(() => (status.value?.enabled ? t("console.settings.channel.stateOn") : t("console.settings.channel.stateOff")));
+
+/** 工作区选项（value=id；label=名称+路径） */
+const workspaceOptions = ref<Array<{ value: string; label: string }>>([]);
+
+async function fetchWorkspaces(): Promise<void> {
+  const ws = await listWorkspaces();
+  workspaceOptions.value = (ws ?? []).map((w) => ({
+    value: w.id,
+    label: `${w.name}（${w.rootPath}）`,
+  }));
+}
 
 async function fetchStatus(): Promise<void> {
   loadError.value = false;
@@ -43,6 +57,8 @@ async function enable(): Promise<void> {
       ...(appId.value ? { appId: appId.value } : {}),
       // 掩码回显未被修改 → 不提交（服务端沿用已存明文）
       ...(appSecret.value && !appSecret.value.startsWith("****") ? { appSecret: appSecret.value } : {}),
+      // 管家工作区落点（空 = 不指定，回落第一个工作区）
+      ...(workspaceId.value ? { workspace: workspaceId.value } : {}),
       allowedUserIds: allowedUserIdsInput.value
         .split(/[,，\s]+/)
         .map((s) => s.trim())
@@ -82,6 +98,7 @@ async function fetchSavedConfig(): Promise<void> {
     appId: string;
     appSecret: string;
     allowedUserIds: string[];
+    workspace?: string;
   }>("/api/channel/feishu/config");
   if (!saved) return;
   if (!appId.value && saved.appId) appId.value = saved.appId;
@@ -89,11 +106,13 @@ async function fetchSavedConfig(): Promise<void> {
   if (allowedUserIdsInput.value === "" && saved.allowedUserIds.length > 0) {
     allowedUserIdsInput.value = saved.allowedUserIds.join(", ");
   }
+  if (workspaceId.value === "" && saved.workspace) workspaceId.value = saved.workspace;
 }
 
 onMounted(() => {
   void fetchStatus();
   void fetchSavedConfig();
+  void fetchWorkspaces();
 });
 </script>
 
@@ -139,6 +158,15 @@ onMounted(() => {
             :placeholder="t('console.settings.channel.secretPlaceholder')"
             autocomplete="new-password"
             :disabled="busy"
+          />
+        </label>
+        <label class="va-channel__field">
+          <span>{{ t("console.settings.channel.workspaceLabel") }}</span>
+          <VaSelect
+            size="sm"
+            :model-value="workspaceId"
+            :options="workspaceOptions"
+            @update:model-value="(v: unknown) => (workspaceId = String(Array.isArray(v) ? v[0] ?? '' : v))"
           />
         </label>
         <label class="va-channel__field">

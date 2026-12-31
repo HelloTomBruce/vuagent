@@ -128,8 +128,8 @@ describe("createManagement", () => {
         headers: { authorization: "Bearer tok" },
       })
     );
-    const body = (await res!.json()) as { appId: string; appSecret: string; allowedUserIds: string[] };
-    expect(body).toEqual({ appId: "cli_x", appSecret: "****" + "sec".slice(-4), allowedUserIds: ["u1"] });
+    const body = (await res!.json()) as { appId: string; appSecret: string; allowedUserIds: string[]; workspace?: string };
+    expect(body).toEqual({ appId: "cli_x", appSecret: "****" + "sec".slice(-4), allowedUserIds: ["u1"], workspace: "" });
 
     // 本地基线模式（无 token 配置）→ 免鉴权可读
     writeFileSync(file, JSON.stringify({ feishu: { enabled: true, appId: "a", appSecret: "s", allowedUserIds: [] } }));

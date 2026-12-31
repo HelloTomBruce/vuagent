@@ -607,6 +607,7 @@ export const consoleZhCN = {
   "console.settings.channel.allowlistCount": "（白名单 {count} 人）",
   "console.settings.channel.secretPlaceholder": "留空沿用已保存的凭据",
   "console.settings.channel.allowedIdsLabel": "允许的用户 Open ID（逗号分隔，空 = 拒绝所有人）",
+  "console.settings.channel.workspaceLabel": "管家工作区（IM 新建会话落点）",
   "console.settings.channel.enabledNotice": "✅ 已启用，飞书长连接已建立。",
   "console.settings.channel.disabledNotice": "🛑 已停用。",
   "console.settings.channel.failedNotice": "操作失败，请检查凭据与网络后重试。",

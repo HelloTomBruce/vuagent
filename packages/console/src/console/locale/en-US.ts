@@ -606,6 +606,7 @@ export const consoleEnUS: Record<keyof typeof consoleZhCN, string> = {
   "console.settings.channel.allowlistCount": "({count} user(s) allowlisted)",
   "console.settings.channel.secretPlaceholder": "Leave empty to reuse saved credentials",
   "console.settings.channel.allowedIdsLabel": "Allowed user Open IDs (comma separated; empty = deny all)",
+  "console.settings.channel.workspaceLabel": "Steward workspace (landing dir for IM-created sessions)",
   "console.settings.channel.enabledNotice": "✅ Enabled. Feishu long connection established.",
   "console.settings.channel.disabledNotice": "🛑 Disabled.",
   "console.settings.channel.failedNotice": "Operation failed. Check credentials and network, then retry.",

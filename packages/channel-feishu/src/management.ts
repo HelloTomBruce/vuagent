@@ -158,6 +158,7 @@ export function createManagement(opts?: {
           appId: f?.appId ?? "",
           appSecret: secret ? SECRET_MASK_PREFIX + secret.slice(-4) : "",
           allowedUserIds: f?.allowedUserIds ?? [],
+          workspace: f?.workspace ?? "",
           ...(f?.baseUrl ? { baseUrl: f.baseUrl } : {}),
           ...(f?.token ? { token: f.token } : {}),
         });
