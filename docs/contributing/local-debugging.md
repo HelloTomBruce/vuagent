@@ -7,7 +7,7 @@
 ## 1. 改 console 界面：HMR（秒级）
 
 ```bash
-pnpm console        # = server dev(6881) + apps/console dev(6996)，双进程并起（scripts/console-dev.mjs）
+pnpm console        # = server dev(6881) + channel 管理进程(6882) + apps/console dev(6996)，三进程并起（scripts/console-dev.mjs）
 # 浏览器打开 http://localhost:6996/console
 ```
 
@@ -16,7 +16,8 @@ pnpm console        # = server dev(6881) + apps/console dev(6996)，双进程并
 - `apps/console` 是 Vite dev server，`/api` 代理目标跟随 `CONSOLE_API_PORT`（默认 **6881**，与 CLI 启动实例的
   默认端口 6880 错开，两边可同时跑；单独 `pnpm console:web` 不设该 env 时回落 6880，对接 CLI 实例）；
 - 改 `packages/console/src/**`（组件/composable/样式）**热更新即时生效**，不用重建、不用发布；
-- 端口冲突时改 `apps/console/vite.config.ts` 的 `server.port`，或用 `CONSOLE_API_PORT=<n> pnpm console` 换 API 端口。
+- 端口冲突时改 `apps/console/vite.config.ts` 的 `server.port`，或用 `CONSOLE_API_PORT=<n> pnpm console` 换 API 端口；
+- channel 管理进程（6882）承载 `/api/channel/*`（IM 通道设置面），`VUAGENT_CHANNELS_FILE` 隔离 dev 与 CLI 的通道状态；进程挂了不影响 server/web——面板显示「无法读取通道状态」而已。
 
 ## 2. 改 CLI 自身（命令、参数、doctor/backup/migrate…）：源码直跑
 

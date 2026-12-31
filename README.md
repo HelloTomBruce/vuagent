@@ -29,6 +29,10 @@ envelope（启动契约）声明的每项预算**必填**（无预算不启动�
 
 **编排（P1）**：console 会话内的 agent 持有九件编排工具（`dispatch_mission` / `check_missions` / `get_missions` / `list_models` / `get_mission_report` / `answer_mission` / `pause·resume·cancel_mission`）——任务拆解后可并行派发多个特使（`modelProfileId` 缺省继承父会话模型；429/限流失败可 `resumeOf` 换模型从 checkpoint 续跑，已完成工作不重做）、对特使询问**主动答复**（指导语顺管道进入子任务上下文，裁决回执闭环）；特使事件由 server 自动以 prose 通知开新轮次送达主 agent（无需轮询）。人在会话「特使」页签观测全部特使状态与结果（实时详情 + 完整回放），并可暂停/取消/删除；侧栏「特使活跃」徽标与主轮次运行态分维度呈现。子进程工具面白名单起步（技能/MCP 缺省关闭、编排工具不注册——禁止嵌套派发）。设计详见 [docs/design/envoy-orchestration-p1-design.md](./docs/design/envoy-orchestration-p1-design.md)。
 
+## IM 通道 + 管家模式（P0/P1，`packages/channel-feishu`）
+
+第三张脸——**面向人的移动端入口**：飞书长连接（无公网回调要求，内网可用）作为大管家通道。IM 里查看全部工作区/会话状态、发消息驱动 agent、交互卡片审批挂起动作；开口即对话自动落管家模式（`steward`：白名单管理工具面——建会话/派任务/盯进展/回看轮详情，无 shell 无文件写）。单一消费者 owner 锁防双实例串台，独立私有包零侵入主线（server 依赖树零新增）。接入与命令面见文档站「IM 通道」页；契约设计见 [docs/design/im-channel-reliability-plan.md](./docs/design/im-channel-reliability-plan.md)。
+
 ## 定位
 
 AI agent 产品缺的不是又一个聊天壳，而是完整的**运行时操作层**：agent 的执行计划怎么展示？危险操作谁来审批？工具调用链、上下文水位、后台任务收件箱、跨会话经验沉淀长什么样？Vuagent 把这一层沉淀为三个包：**协议契约（@vuagent/protocol）→ 执行引擎（@vuagent/server）→ 操作界面（@vuagent/ui）**，关系见下节。

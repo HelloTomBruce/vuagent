@@ -67,6 +67,8 @@ export default defineConfig({
               text: "官方 Harness Server",
               items: [
                 { text: "服务端总体架构", link: "/server/overview" },
+                { text: "模式体系：场景预设包", link: "/server/modes" },
+                { text: "IM 通道：飞书大管家入口", link: "/server/im-channel" },
                 { text: "执行枢纽与断线重连", link: "/server/execution-hub" },
                 { text: "权限模型与 HITL 协程挂起", link: "/server/permissions-and-hitl" },
                 { text: "Envoy：agent 派发任务的执行器（特使）", link: "/server/envoy" },
