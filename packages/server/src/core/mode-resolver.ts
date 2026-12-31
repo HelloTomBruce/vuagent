@@ -26,6 +26,7 @@ export const STEWARD_TOOLSET = new Set([
   "workspace_create",
   "session_list",
   "session_detail",
+  "session_turn_detail",
   "session_create",
   "session_abort",
   "session_send",

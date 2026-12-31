@@ -371,6 +371,7 @@ export const serverEnUS: Record<ServerCopyKey, string> = {
   "s.tools.workspace_create.description": "Create a workspace (name + absolute rootPath). rootPath must be an existing directory on this machine; permission is fixed to read-write.",
   "s.tools.session_list.description": "List sessions with state (running/idle). Omit workspaceId to list across all workspaces; sorted by last update descending.",
   "s.tools.session_detail.description": "Single session detail: title/state/owning workspace/last update time/turn count.",
+  "s.tools.session_turn_detail.description": "Per-turn session detail: assistant conclusion, tool actions and tokens of each turn. Without `turn`, returns the conclusion list of all turns; with `turn`, returns that turn's full conclusion, user prompt and action sequence. Historical (already finished) turns are visible — use it when the user asks what turn N of a session said or did; never claim it is unreadable.",
   "s.tools.session_create.description": "Create a session in the given workspace (optional title). Use session_send afterwards to dispatch a task.",
   "s.tools.session_abort.description": "Abort the running turn of the target session (idempotent: returns success even when not running).",
   "s.tools.session_send.description": "Send a user message to the target session (drives its agent). NON-BLOCKING: returns turnId immediately; poll session_detail for progress. Returns a conflict if the target session is already running (session_abort first, or retry later).",

@@ -185,7 +185,7 @@ import type { IModelDriver } from "./adapters/model-driver.js";
 import { OpenAICompatibleDriver } from "./adapters/openai-driver.js";
 import { FsEditTool, FsReadTool, FsWriteTool } from "./tools/system/fs-tools.js";
 import { BashRunTool, createBashRunTool } from "./tools/system/bash-tool.js";
-import { createStewardTools } from "./tools/steward/index.js";
+import { createStewardTools, makeStewardDefaultPermission } from "./tools/steward/index.js";
 import { SeatbeltSandboxProvider } from "./core/sandbox/seatbelt-provider.js";
 import { WindowsAccountSandboxProvider } from "./core/sandbox/windows-account.js";
 import { resolveDataPaths } from "./storage/paths.js";
@@ -1109,22 +1109,15 @@ export function createHarnessServer(options: ServerOptions = {}) {
 
   // 管家工具集（steward-mode-design §D2 / mode-profile-design P1）：全量注册；
   // 可见性由 modeDisabledTools 面管——仅 modeId=steward 的会话可见，其余会话全禁。
-  // 缺省权限档兜底值与 chat 路由同源（security.defaultPermissionMode，缺省 review）——
-  // 运行期改档不影响已注册闭包（session_send 的权限链主源是 target.session.permission）
-  // 非阻塞预取（createHarnessServer 顶层非 async）：会话 send 真正执行时读变量，
-  // security 命名空间改档后下次 session_send 即生效
-  let stewardDefaultPermission = "review";
-  void configResolver
-    .resolve("security")
-    .then((v) => {
-      stewardDefaultPermission = String(v?.defaultPermissionMode ?? "review");
-    })
-    .catch(() => {});
+  // 缺省权限档兜底值与 chat 路由同源（security.defaultPermissionMode，缺省 review）。
+  // 传 getter 惰性解析（bug 修复：此前传启动时刻的值快照，闭包永久捕获初始
+  // "review"——运行期在设置里改 auto 后 session_send 派发的目标会话仍是 review）。
+  // 每次派发重新 resolve，与 chat 路由的请求时解析同语义
   for (const t of createStewardTools({
     workspaceRepo,
     sessionRepo,
     executionHub,
-    defaultPermissionMode: stewardDefaultPermission,
+    defaultPermissionMode: makeStewardDefaultPermission(configResolver),
   })) {
     registerBuiltIn(t);
   }

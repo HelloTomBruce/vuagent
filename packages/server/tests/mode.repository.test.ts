@@ -65,7 +65,6 @@ describe.each(drivers)("ModeRepository [$name]", ({ make }) => {
   it("builtin 内容漂移自愈：存量旧 steward 行重启后长出 systemContext/skills（createdAt 保留）", async () => {
     const repo = new ModeRepository(make());
     // 预置旧格式 steward 行（无 systemContext/skills，模拟升级前的存量库）
-    const now = Date.now();
     await (repo as unknown as { driver: { set: (c: string, id: string, v: unknown) => Promise<void> } }).driver.set(
       "modes", "steward",
       {
@@ -98,5 +97,46 @@ describe.each(drivers)("ModeRepository [$name]", ({ make }) => {
       tools: { enabled: [], disabled: ["bash_run"] },
     });
     expect(created.tools).toEqual({ disabled: ["bash_run"] }); // 空 enabled 被剔除
+  });
+});
+
+describe("ensureSeeded 写放大修复（S3）+ 三清单守卫", () => {
+  const make = () => new MemoryStorageDriver();
+  it("S3: 内容未变时 ensureSeeded 零写入（不再每读重写）", async () => {
+    const driver = make();
+    const repo1 = new ModeRepository(driver);
+    await repo1.list(); // 首次 seed 落库
+    let sets = 0;
+    const baseSet = driver.set.bind(driver);
+    const counting = Object.assign(driver, {
+      set: async (c: string, id: string, v: unknown) => {
+        sets++;
+        return baseSet(c, id, v);
+      },
+    });
+    const repo2 = new ModeRepository(counting);
+    await repo2.list(); // 内容已稳定 → 不应再写
+    await repo2.get("steward");
+    expect(sets).toBe(0);
+  });
+
+  it("守卫: STEWARD_TOOLSET 与 createStewardTools 注册名集相等（三清单漂移即报红）", async () => {
+    const { createStewardTools } = await import("../src/tools/steward/index.js");
+    const { STEWARD_TOOLSET } = await import("../src/core/mode-resolver.js");
+    const tools = createStewardTools({
+      workspaceRepo: { list: async () => [] } as never,
+      sessionRepo: { list: async () => [], get: async () => null } as never,
+      executionHub: { isRunning: () => false, getEventLog: () => undefined } as never,
+      defaultPermissionMode: "review",
+    });
+    const registered = tools.map((t) => t.name).sort();
+    expect([...STEWARD_TOOLSET].sort()).toEqual(registered);
+  });
+
+  it("守卫: seed 文案不含工具数量声明（数量随注册漂移，改为无数字文案）", async () => {
+    const repo = new ModeRepository(make());
+    const steward = await repo.get("steward");
+    expect(steward?.systemContext).not.toMatch(/\d+\s*件/); // 不再有会过期的计数
+    expect(steward?.systemContext).toContain("session_turn_detail"); // 新工具在册
   });
 });

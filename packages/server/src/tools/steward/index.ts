@@ -22,8 +22,21 @@ export interface StewardToolDeps {
   workspaceRepo: WorkspaceRepository;
   sessionRepo: SessionRepository;
   executionHub: SessionExecutionHub;
-  /** 会话派生轮次的缺省权限档（chat 路由同源的 defaultPermissionMode） */
-  defaultPermissionMode: string;
+  /**
+   * 会话派生轮次的缺省权限档（chat 路由同源的 defaultPermissionMode）。
+   * 传 **getter** 时每次派发惰性解析（运行期在设置里改档，下次 session_send
+   * 即生效——此前传值快照，启动时刻的 "review" 被闭包永久捕获，改档不生效）；
+   * 传字符串仍兼容（固定档）。
+   */
+  defaultPermissionMode: string | (() => string | Promise<string>);
+}
+
+const TURN_PERMISSIONS = new Set(["review", "auto", "readonly"]);
+/** 窄化到 claimTurn 枚举：别名 "read-only" ≡ readonly（PERMISSION_RANK 同档 3，
+ *  语义保持"只读最严"而非折到 review 放松约束）；未识别串保守落 review（fail-closed） */
+function normalizePermission(v: string): "review" | "auto" | "readonly" {
+  if (v === "read-only") return "readonly";
+  return TURN_PERMISSIONS.has(v) ? (v as "review" | "auto" | "readonly") : "review";
 }
 
 function statusLine(isRunning: boolean): string {
@@ -163,6 +176,104 @@ export function createStewardTools(deps: StewardToolDeps): HarnessTool[] {
     },
   };
 
+  /**
+   * 轮级详情：直读会话仓储的持久化轮次（TASK-092 拆表模型，本地/Redis 形态通吃、
+   * 跨重启可见）。每轮 = assistant 结论（content）+ prompt + 状态 + 步数 + tokens
+   * + 工具动作明细（telemetry.events 的 tool 泳道）。
+   */
+  const SessionTurnDetailTool: HarnessTool = {
+    name: "session_turn_detail",
+    description:
+      "按轮查看会话详情：每轮的 assistant 结论、工具动作与 tokens。turn 缺省返回各轮结论清单；指定 turn 返回该轮完整结论、用户 prompt 与动作序列。历史轮（含已结束）均可见——用户问「某会话第 N 轮说了什么/干了什么」时用它，不要回答读不到。",
+    parameters: Type.Object({
+      sessionId: Type.String({ description: "会话 id（session_list / session_detail 拿）" }),
+      turn: Type.Optional(Type.Number({ description: "轮号（1 起）；缺省返回各轮清单" })),
+    }),
+    riskLevel: "low",
+    requiresApproval: false,
+    writesWorkspace: false,
+    category: "system",
+    deferrable: false,
+    execute: async (ctx) => {
+      const { sessionId, turn } = ctx.args as { sessionId: string; turn?: number };
+      const s = await sessionRepo.get(sessionId).catch(() => null);
+      if (!s) return { error: `会话不存在：${sessionId}` };
+      const turns = s.turns ?? [];
+      if (turns.length === 0) {
+        return {
+          error: "该会话暂无轮次。",
+          fallback: { ...summarizeSession(s, executionHub.isRunning(sessionId)), turnCount: s.turnCount ?? 0 },
+        };
+      }
+      const rows = turns.map((t, i) => ({
+        turn: i + 1,
+        id: t.id,
+        status: t.status,
+        conclusion: (t.content ?? "").trim(),
+        prompt: t.prompt,
+        steps: t.stepCount ?? 0,
+        tokens: t.telemetry?.totalTokens ?? 0,
+        durationMs: t.telemetry?.durationMs ?? 0,
+        errorMessage: t.errorMessage,
+        toolCalls: (t.telemetry?.events ?? [])
+          .filter((e) => e.lane === "tool")
+          .map((e) => ({
+            toolName: e.title,
+            summary: ((e.detail ?? "") as string).slice(0, 200),
+          })),
+      }));
+      if (turn === undefined) {
+        return {
+          sessionId,
+          title: s.title,
+          turnCount: s.turnCount ?? turns.length,
+          // 实际可查轮数（Redis 行淘汰/行丢失时与主文档 turnCount 可能不一致，
+          // 透出实际值供对齐——避免「清单说 3 轮、turn=3 却不存在」的自相矛盾）
+          availableTurns: rows.length,
+          turns: rows.map((r) => ({
+            turn: r.turn,
+            status: r.status,
+            conclusion: r.conclusion.slice(0, 160) + (r.conclusion.length > 160 ? "…" : ""),
+            steps: r.steps,
+            tokens: r.tokens,
+          })),
+          hint: "指定 turn 可取该轮完整结论、prompt 与动作序列。",
+        };
+      }
+      const hit = rows.find((r) => r.turn === turn);
+      if (!hit) {
+        // 轮号列表有界（评审 S1-consider：千轮会话的清单不该灌进错误通道）
+        const nums = rows.map((r) => r.turn);
+        const range = nums.length > 30 ? `${Math.min(...nums)}..${Math.max(...nums)}（共 ${nums.length} 轮）` : nums.join("、");
+        return { error: `第 ${turn} 轮不存在（可用轮号：${range}）。` };
+      }
+      // 输出上限（评审 S1：长轮全文/几百次工具调用直灌 LLM 上下文）
+      const CONCLUSION_MAX = 4000;
+      const TOOLCALLS_KEEP = 30;
+      const conclusion = hit.conclusion.slice(0, CONCLUSION_MAX);
+      const toolCalls = hit.toolCalls.slice(-TOOLCALLS_KEEP); // 保留最近的（早期动作价值递减）
+      return {
+        sessionId,
+        title: s.title,
+        turn: hit.turn,
+        turnId: hit.id,
+        status: hit.status,
+        conclusion,
+        ...(conclusion.length < hit.conclusion.length || hit.toolCalls.length > TOOLCALLS_KEEP
+          ? {
+              truncated: true,
+              truncatedNote: `结论 ${hit.conclusion.length} 字（已截 ${CONCLUSION_MAX}）；工具动作 ${hit.toolCalls.length} 条（已留最近 ${TOOLCALLS_KEEP}）。全文在 console 该会话内查看。`,
+            }
+          : {}),
+        prompt: hit.prompt,
+        steps: hit.steps,
+        tokens: hit.tokens,
+        errorMessage: hit.errorMessage,
+        toolCalls,
+      };
+    },
+  };
+
   const SessionCreateTool: HarnessTool = {
     name: "session_create",
     description: "在指定工作区新建会话（可选标题）。创建后用 session_send 发任务。",
@@ -229,12 +340,16 @@ export function createStewardTools(deps: StewardToolDeps): HarnessTool[] {
       if (!target) return { error: `会话不存在：${sessionId}` };
       const prompt = rawPrompt.trim();
       if (!prompt) return { error: "prompt 不能为空" };
+      const fallbackPermission = String(
+        typeof defaultPermissionMode === "function" ? await defaultPermissionMode() : defaultPermissionMode
+      );
       const claim = await executionHub.claimTurn({
         sessionId: target.id,
         workspaceId: target.workspaceId,
         prompt,
-        permission:
-          (target.permission as "review" | "auto" | "readonly") || defaultPermissionMode,
+        // 目标会话档（别名形态 "read-only" 由服务端 PERMISSION_RANK 映射最高
+        // 约束档；这里窄化到 claimTurn 的枚举，未知串保守落 review）
+        permission: normalizePermission(target.permission || fallbackPermission),
       });
       if (!claim.ok) {
         return {
@@ -259,8 +374,26 @@ export function createStewardTools(deps: StewardToolDeps): HarnessTool[] {
     WorkspaceCreateTool,
     SessionListTool,
     SessionDetailTool,
+    SessionTurnDetailTool,
     SessionCreateTool,
     SessionAbortTool,
     SessionSendTool,
   ];
+}
+
+/**
+ * 缺省权限档 getter 工厂（S2）：每次调用重新 resolve——运行期改设置即生效。
+ * 独立导出供直测（接线语义此前只到工具层，server.ts 退回快照赋值时无测试报警）。
+ */
+export function makeStewardDefaultPermission(
+  resolver: { resolve(ns: string): Promise<{ defaultPermissionMode?: unknown } | null | undefined> },
+): () => Promise<string> {
+  return async () => {
+    try {
+      const v = await resolver.resolve("security");
+      return String(v?.defaultPermissionMode ?? "review");
+    } catch {
+      return "review";
+    }
+  };
 }

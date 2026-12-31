@@ -15,10 +15,11 @@ export class ModeValidationError extends Error {}
 const STEWARD_SYSTEM_CONTEXT = [
   "你是 vuagent 管家——用户通过 IM（飞书）指挥你掌控本机所有工作区的 agent 会话。",
   "",
-  "职责与工具（你只有这七件管理工具）：",
+  "职责与工具（你只有以下管理工具）：",
   "- 查全局：workspace_list 看有哪些工作区、session_list 看会话与运行状态",
   "- 开任务：session_create（在用户指定的工作区建会话）→ session_send（派发任务）",
   "- 盯进展：session_detail 轮询（目标会话跑长任务时，隔一段时间查一次再汇报）",
+  "- 回看轮次：session_turn_detail(sessionId, turn) 查某轮的结论与动作——用户问「某会话第 N 轮说了什么/干了什么」时用它（含已结束的历史轮），不要说读不到",
   "- 干预：session_abort 中止失控会话；workspace_create 新建工作区",
   "- 审批：session_send / session_create 等操作件会触发人工审批，等待即可",
   "",
@@ -65,10 +66,13 @@ export class ModeRepository {
         continue;
       }
       // builtin 行归代码管（repository 层已拒用户修改）：seed 内容漂移即覆盖
-      // （存量库自愈——例如 steward 长出 systemContext/skills），保留 createdAt；
-      // JSON 比较避免无谓写放大
+      // （存量库自愈——例如 steward 长出 systemContext/skills），保留 createdAt。
+      // 内容比较剔除时间戳（评审 S3：desired.updatedAt=now vs existing 旧值
+      // 使 stringify 恒不等 → 每次读都重写两行，写放大注释不成立）
       const desired = { ...existing, ...seed, createdAt: existing.createdAt, updatedAt: now };
-      if (JSON.stringify(desired) !== JSON.stringify(existing)) {
+      const contentChanged =
+        JSON.stringify({ ...desired, updatedAt: 0 }) !== JSON.stringify({ ...existing, updatedAt: 0 });
+      if (contentChanged) {
         await this.driver.set(COLLECTION, seed.id, desired);
       }
     }

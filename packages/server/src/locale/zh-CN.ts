@@ -354,6 +354,7 @@ export const serverZhCN = {
   "s.tools.workspace_create.description": "创建工作区（name + rootPath 绝对路径）。rootPath 必须是本机已存在的目录；权限固定 read-write。",
   "s.tools.session_list.description": "列出会话及状态（运行中/空闲）。workspaceId 缺省列全部工作区的会话；按更新时间倒序。",
   "s.tools.session_detail.description": "单会话详情：标题/状态/所在工作区/最近更新时间/轮次数。",
+  "s.tools.session_turn_detail.description": "按轮查看会话详情：每轮的 assistant 结论、工具动作与 tokens。turn 缺省返回各轮结论清单；指定 turn 返回该轮完整结论、用户 prompt 与动作序列。历史轮（含已结束）均可见——用户问「某会话第 N 轮说了什么/干了什么」时用它，不要回答读不到。",
   "s.tools.session_create.description": "在指定工作区新建会话（可选标题）。创建后用 session_send 发任务。",
   "s.tools.session_abort.description": "中止目标会话的运行中轮次（幂等：未在运行也返回成功）。",
   "s.tools.session_send.description": "向目标会话派发一条用户消息（驱动其 agent 开跑）。**非阻塞**：立即返回 turnId，进展用 session_detail 轮询。目标会话运行中会返回冲突（先 session_abort 或稍后再试）。",
