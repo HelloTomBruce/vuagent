@@ -8,6 +8,7 @@
  * - 左栏搜索过滤。纯受控：选中集由 modelValue 持有。
  */
 import { computed, ref } from "vue";
+import { VaButton } from "../button";
 import type { SelectOption } from "../select";
 import type { TransferProps } from "./types";
 import { useVaCopy } from "../../locale";
@@ -182,26 +183,26 @@ function toggleCollapse(group: string | null): void {
       </ul>
     </div>
 
-    <!-- 中间移动按钮 -->
+    <!-- 中间移动按钮（VaButton ghost：图标型中性动作，与其余组件库按钮同源） -->
     <div class="va-transfer__mid">
-      <button
-        type="button"
-        class="va-transfer__move"
+      <VaButton
+        variant="ghost"
+        size="sm"
         :disabled="disabled || sourceChecked.size === 0"
         :aria-label="t('transfer.moveToTarget')"
         @click="move('source')"
       >
         »
-      </button>
-      <button
-        type="button"
-        class="va-transfer__move"
+      </VaButton>
+      <VaButton
+        variant="ghost"
+        size="sm"
         :disabled="disabled || targetChecked.size === 0"
         :aria-label="t('transfer.moveToSource')"
         @click="move('target')"
       >
         «
-      </button>
+      </VaButton>
     </div>
 
     <!-- 右栏：已选集 -->
