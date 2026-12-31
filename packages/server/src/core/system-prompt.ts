@@ -362,12 +362,19 @@ export function buildUiInteractionBlock(capabilities?: UiInteractionCapabilities
  * 技能目录块（TASK-095）：只注入 name+description 摘要级目录，正文经 skill 工具
  * 按需加载。空目录返回空串（不注入，避免无技能部署多花 token）。
  */
-export function buildSkillCatalogBlock(catalog: SkillSummary[]): string {
-  if (catalog.length === 0) return "";
+export function buildSkillCatalogBlock(catalog: SkillSummary[], restricted = false): string {
+  if (catalog.length === 0) {
+    if (!restricted) return "";
+    return [
+      "## 可用技能",
+      "当前模式已限制技能面，未开放任何可加载的技能；不要尝试通过文件或命令工具读取技能目录。",
+    ].join("\n");
+  }
   const lines = catalog.map((s) => `- \`${s.name}\`: ${s.description}`);
   return [
     "## 可用技能",
     "以下技能封装了特定任务的操作知识。需要执行相应任务时调用 skill 工具按名加载完整正文，不要凭训练印象臆测其内容。",
+    ...(restricted ? ["当前模式已限制可用技能，仅以上技能可用；不要尝试通过文件或命令工具读取其他技能目录。"] : []),
     ...lines,
   ].join("\n");
 }
@@ -463,6 +470,9 @@ export interface BuildSystemPromptOptions {
   promptConfig?: PromptAssemblyConfig;
   /** 技能目录（TASK-095）：name+description 摘要级；空数组/缺省不注入 */
   skillCatalog?: SkillSummary[];
+  /** 模式限制了技能面（mode.skills 已声明）：空目录也明示「无可用技能」，并提示
+   *  不要绕过目录去技能目录翻找（仅提示词层，硬边界在 skill 工具/斜杠注入门控） */
+  skillsRestricted?: boolean;
   /** 外部知识源（TASK-096）：已解析（存在性验证）的声明；空数组/缺省不注入 */
   references?: ResolvedReference[];
   /** 延迟加载工具目录（name + catalogSummary/description 摘要；空数组/缺省不注入） */
@@ -719,7 +729,7 @@ export const systemPromptRegistry = new PromptSectionRegistry()
     label: "可用技能",
     source: "builtin",
     order: 70,
-    render: (opts) => textBlock(buildSkillCatalogBlock(opts.skillCatalog ?? [])),
+    render: (opts) => textBlock(buildSkillCatalogBlock(opts.skillCatalog ?? [], opts.skillsRestricted === true)),
   })
   .register({
     id: "deferred-tools",

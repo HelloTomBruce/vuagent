@@ -2,7 +2,7 @@
 import { describe, it, expect } from "vitest";
 import { mount } from "@vue/test-utils";
 import McpPanel from "../components/settings/McpPanel.vue";
-import type { McpServerItem } from "../api/client";
+import type { McpServerItem, ToolItem } from "../api/client";
 
 describe("McpPanel MCP 服务管理面板", () => {
   const sampleServers: McpServerItem[] = [
@@ -141,6 +141,49 @@ describe("McpPanel MCP 服务管理面板", () => {
         defer: true,
       },
     ]);
+  });
+
+  it("展开后按 server 暴露的工具渲染工具行：风险/审批徽标 + 启停开关，点击 emit toggle-tool", async () => {
+    const tools: ToolItem[] = [
+      {
+        name: "mcp__filesystem__read_file",
+        description: "读取文件内容",
+        riskLevel: "medium",
+        writesWorkspace: false,
+        requiresApproval: true,
+        enabled: true,
+        source: "mcp",
+      },
+      {
+        name: "mcp__filesystem__list_directory",
+        description: "列出目录",
+        riskLevel: "low",
+        writesWorkspace: false,
+        requiresApproval: false,
+        enabled: false,
+        source: "mcp",
+      },
+    ];
+    const wrapper = mountPanel({ servers: [sampleServers[0]], tools });
+
+    await wrapper.find(".va-settings__mcp-tools-toggle").trigger("click");
+    const box = wrapper.find(".va-settings__mcp-tools-box");
+    expect(box.text()).toContain("中风险");
+    expect(box.text()).toContain("人工审批");
+    expect(box.text()).toContain("低风险");
+    expect(box.findAll(".va-settings__switch")).toHaveLength(2);
+
+    await box.find('button[aria-label="启用 mcp__filesystem__list_directory"]').trigger("click");
+    const emitted = wrapper.emitted("toggle-tool");
+    expect(emitted).toHaveLength(1);
+    expect(emitted![0][0]).toEqual(tools[1]);
+  });
+
+  it("工具清单缺失时展开仍退化为只读名称行（不丢信息）", async () => {
+    const wrapper = mountPanel({ servers: [sampleServers[0]] });
+    await wrapper.find(".va-settings__mcp-tools-toggle").trigger("click");
+    expect(wrapper.text()).toContain("mcp__filesystem__read_file");
+    expect(wrapper.find(".va-settings__mcp-tools-box").findAll(".va-settings__switch")).toHaveLength(0);
   });
 
   it("编辑态从列表滤掉正在编辑的行（其他 server 保持可见），取消后恢复（用户反馈交互）", async () => {

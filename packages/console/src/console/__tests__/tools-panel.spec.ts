@@ -109,11 +109,33 @@ describe("ToolsPanel 工具与场景组件设置面板", () => {
     });
 
     const switches = wrapper.findAll(".va-settings__switch");
-    expect(switches.length).toBe(5);
+    // MCP 分组改为只读投影（开关唯一来源是 设置→MCP），此处只剩 4 个开关
+    expect(switches.length).toBe(4);
 
     await switches[0].trigger("click");
     expect(wrapper.emitted("toggle")).toHaveLength(1);
     expect(wrapper.emitted("toggle")![0][0]).toEqual(mockTools[0]); // builtinTools 首位排在前
+  });
+
+  it("MCP 分组只读投影（行内无开关、带受管标识），点「去 MCP 设置管理」emit open-mcp", async () => {
+    const wrapper = mount(ToolsPanel, {
+      props: {
+        tools: mockTools,
+        loading: false,
+        loadError: "",
+      },
+    });
+
+    const mcpRow = wrapper
+      .findAll(".va-settings__toggle-row")
+      .find((r) => r.text().includes("mcp__github__get_issue"))!;
+    expect(mcpRow).toBeTruthy();
+    expect(mcpRow.findAll(".va-settings__switch")).toHaveLength(0);
+    expect(mcpRow.text()).not.toContain("设置 → MCP");
+    expect(mcpRow.text()).toContain("MCP: github");
+
+    await wrapper.find(".va-settings__mcp-manage-btn").trigger("click");
+    expect(wrapper.emitted("open-mcp")).toHaveLength(1);
   });
 
   it("支持通过分类按钮筛选工具", async () => {

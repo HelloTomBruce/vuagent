@@ -24,7 +24,8 @@ interface ModeEntity {
   /** 工具面：enabled 白名单优先；disabled 黑名单兜底（两字段互斥语义见 §4） */
   tools?: { enabled?: string[]; disabled?: string[]; stewardToolset?: true };
   skills?: { enabled?: string[]; disabled?: string[] };
-  /** MCP server 名单（server 名白名单/黑名单，同上语义） */
+  /** MCP 面：MCP 工具名（mcp__<server>__<tool>）白名单/黑名单，同上语义；
+   *  兼容旧数据里的 server 名（匹配该 server 的全部工具） */
   mcp?: { enabled?: string[]; disabled?: string[] };
   /** 缺省模型档案（会话未显式指定时用） */
   modelProfileId?: string;
@@ -66,7 +67,17 @@ chat 时解析生效配置：
 2. 否则 `enabled` 白名单非空 → 取交集；`disabled` 黑名单非空 → 取差集；
 3. 都未设置 → 现状全局口径。
 
-技能/MCP 同构（skill loader 过滤 enabled 集；mcp-host 启动时只连名单内的 server）。
+工具面与 MCP 面分治：`mode.tools` 只裁剪非 MCP 工具（`mcp__` 前缀之外的注册工具），
+MCP 工具（`mcp__<server>__<tool>`）由 `mode.mcp` 独立门控；`mode.mcp` 值为 MCP 工具名
+（兼容旧数据里的 server 名，等价于勾选该 server 全部工具）。系统提示词的 MCP server
+全貌块按同一引用面裁剪（server 条目或其任一工具命中白名单才注入，工具清单同步裁剪）。
+**旧数据兼容**：无 `mcpToolRefs` 标记的存量模式一律按旧口径解析——`mode.tools`
+白名单同时门控 MCP 工具（未列入 = 禁用，含「白名单里没写任何 mcp__ 工具」的情况），
+`mode.mcp`（server 名）只用于服务端 brief 过滤；`mode.tools` 里的 `mcp__` 条目也按
+旧口径生效（与 `mode.mcp` 同时存在时以工具面为准）。新编辑器保存时写入
+`mcpToolRefs: true` 标记并迁移到 MCP 面，此后按新口径解析；窗口期内已写入 MCP 工具名
+`mcp` 引用的模式（旧数据 mcp 只可能是 server 名）也识别为新口径。
+技能维不变（skill loader 过滤 enabled 集）。
 硬底线判定（evaluateHardFloor）**永远先于**任何模式裁剪——模式不能把危险工具洗白成
 auto 档。
 
@@ -116,6 +127,10 @@ MCP server 可被移除）。同步策略三层，原则是**模式存意图、�
 **不做的**：不做引用校验锁死删除（全局删技能时不去检查哪些模式引用它——那是反向
 耦合，违背「模式存意图」）；不做自动改写全局。
 
+MCP 面的引用是 MCP 工具名（`mcp__<server>__<tool>`）时，staleRefs 的已知集 = 已注册
+MCP 工具名 ∪ 配置在册的 server 名；server 仍在册但暂未连接（工具清单未知）不算失效，
+避免离线抖动误报。
+
 ## 7.8 架构影响面（独立性红线）
 
 - **纯加法**：新实体族 + 新路由 + 会话可选字段；不改任何既有路由/配置行为；
@@ -153,3 +168,23 @@ MCP server 可被移除）。同步策略三层，原则是**模式存意图、�
    剔除（§7.5）；
 6. 架构影响面承诺：纯加法、解析链单点（core/mode-resolver.ts 纯函数）、全局配置
    永久兜底、验收门「无模式会话逐字节一致」（§7.8）。
+7. （2026-12-31 调整）MCP 面升级为 MCP 工具级：MCP 工具从「工具面」穿梭框迁到
+   「MCP 面」穿梭框，按 server 分组树形展示（父节点三态整组、子节点逐工具）；
+   `mode.mcp` 存 MCP 工具名（兼容旧 server 名），`mode.tools` 只门控非 MCP 工具。
+8. （2026-12-31 隔离修复）管家工具仅管家模式可见：`STEWARD_TOOLSET` 只在
+   `tools.stewardToolset === true` 时放行，其余会话（global/未绑定/自定义模式，
+   即使白名单里写了管家工具）由 `resolveModeOverlay` 强制禁用；`/api/tools`
+   不向用户侧管理面暴露管家工具（避免在设置→工具/模式编辑器被误选）。
+9. （2026-12-31 隔离修复）技能面运行期硬门控：系统提示词技能目录按模式过滤；
+   `skill` 工具执行期拒绝技能面之外的技能；斜杠 `/skill` 注入同门控；模式声明
+   技能面时提示词明示「仅以上技能可用，不要通过文件/命令工具读取技能目录」。
+   已知边界：bash/文件工具对技能目录的读取不在模式沙箱内（模式不是安全边界，
+   授予 bash/fs 的会话仍可读宿主文件；需硬隔离时用工具面收窄命令/文件工具）。
+10. （2026-12-31 澄清）全局禁用是硬边界：`globalDisabled ∪ modeDisabled`，模式
+   只能收紧、不能放开全局禁用。模式编辑器的工具/技能/MCP 面不再列出全局已禁用的
+   资源，并提示数量与去哪个设置页启用（避免「模式里选了却永不生效」的假配置）。
+11. （2026-12-31 评审修复）面语义显式版本化：`mcpToolRefs: true` 标记新口径（工具面
+   只管非 MCP、MCP 面管 MCP 工具），无标记按旧口径（工具面白名单兼管 MCP，避免存量
+   模式被静默放宽）；编辑器保留离线/未连接 server 的 MCP 引用（工具名与旧 server 名
+   原样保留，不因注册表不完整而丢引用）；`enabled: []` 统一为「白名单为空 = 全禁」；
+   编辑保存保留 `tools.stewardToolset`。

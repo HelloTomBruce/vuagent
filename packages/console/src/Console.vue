@@ -1420,6 +1420,7 @@ function quickFillPrompt(text: string) {
           :memory-use="configNs('memory')?.values?.use === true"
           @toggle="onToggleTool"
           @toggle-memory="(key, value) => void onConfigPatch('memory', key, value)"
+          @open-mcp="settingsTab = 'mcp'"
         />
       </template>
       <template #skills>
@@ -1476,6 +1477,7 @@ function quickFillPrompt(text: string) {
           :supported="mcpSupported"
           :config-path="mcpConfigPath"
           :servers="mcpServers"
+          :tools="tools"
           :loading="mcpLoading"
           :saving="mcpSaving"
           :load-error="mcpError"
@@ -1487,6 +1489,7 @@ function quickFillPrompt(text: string) {
           @toggle="toggleMcpServer"
           @reconnect="reconnectMcp"
           @remove="removeMcpServer"
+          @toggle-tool="onToggleTool"
         />
       </template>
       <template #execution>

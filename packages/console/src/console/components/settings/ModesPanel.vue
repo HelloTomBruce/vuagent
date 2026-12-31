@@ -9,7 +9,6 @@ import { VaButton, VaDialog, VaInput, VaRadioGroup, VaTextarea, VaTransfer, vaCo
 import {
   createModeApi,
   deleteModeApi,
-  listMcpServers,
   listModes,
   listSkills,
   listTools,
@@ -42,14 +41,22 @@ const form = ref({
   mcpSelected: [] as string[],
 });
 
-/** 全局注册表快照（穿梭框左栏全集；打开面板时拉取一次） */
+/** 全局注册表快照（穿梭框左栏全集；打开面板时拉取一次）
+ *  - tools：非 MCP 工具（MCP 工具统一归 MCP 面，不再出现在工具面）
+ *  - mcp：MCP 工具（mcp__<server>__<tool>，按 server 分组树形展示） */
 const registry = ref<{ tools: SelectOption[]; skills: SelectOption[]; mcp: SelectOption[] }>({
   tools: [],
   skills: [],
   mcp: [],
 });
+/** 全局已禁用而未被列入模式可选列表的资源计数（模式只能收紧，不能放开全局禁用） */
+const hiddenGloballyDisabled = ref<{ tools: number; skills: number; mcp: number }>({
+  tools: 0,
+  skills: 0,
+  mcp: 0,
+});
 const registryOptions = (face: RefFace) => registry.value[face];
-/** 分组选项：tools 按 MCP server 拆组（内置工具同组）、skills 按来源分层 */
+/** 分组选项：tools 按内置/特使/记忆/业务分组、skills 按来源分层、mcp 按 server 分组（树形） */
 function faceGroupedOptions(face: RefFace) {
   return registryOptions(face).map((o) => ({ ...o, group: groupOfOption(face, o.value, (o as { source?: string }).source) }));
 }
@@ -59,20 +66,22 @@ const ENVOY_TOOL_NAMES = new Set([
 ]);
 const MEMORY_TOOL_NAMES = new Set<string>(VuagentMemoryToolNames);
 
-/** 工具面分组与 设置→工具页 同口径（envoy / memory / MCP per-server / 内置 / 其他） */
+/** MCP 工具命名空间：mcp__<server>__<tool>（server 名不含 __） */
+function isMcpToolName(name: string): boolean {
+  return name.startsWith("mcp__");
+}
+function mcpServerOf(toolName: string): string {
+  const m = /^mcp__(.+?)__/.exec(toolName);
+  return m ? m[1] : "mcp";
+}
+
 function groupOfOption(face: RefFace, value: string, source?: string): string | undefined {
-  if (face !== "tools") {
-    if (face === "skills") {
-      if (source === "project") return t("console.settings.modes.srcProject");
-      if (source === "user") return t("console.settings.modes.srcUser");
-      if (source === "bundled") return t("console.settings.modes.srcBundled");
-      return undefined;
-    }
+  if (face === "mcp") return mcpServerOf(value);
+  if (face === "skills") {
+    if (source === "project") return t("console.settings.modes.srcProject");
+    if (source === "user") return t("console.settings.modes.srcUser");
+    if (source === "bundled") return t("console.settings.modes.srcBundled");
     return undefined;
-  }
-  if (value.startsWith("mcp__")) {
-    const m = /^mcp__([^_]+)__/.exec(value);
-    return `MCP · ${m ? m[1] : "mcp"}`;
   }
   if (ENVOY_TOOL_NAMES.has(value)) return t("console.settings.modes.grpEnvoy");
   if (MEMORY_TOOL_NAMES.has(value)) return t("console.settings.modes.grpMemory");
@@ -115,17 +124,31 @@ function toast(kind: "success" | "danger", titleKey: string, description?: strin
 async function fetchAll(): Promise<void> {
   loading.value = true;
   try {
-    const [list, tools, skills, mcp] = await Promise.all([
+    const [list, tools, skills] = await Promise.all([
       listModes(),
       listTools(),
       listSkills(),
-      listMcpServers(),
     ]);
     if (list) modes.value = list;
+    const allTools = tools ?? [];
+    const allSkills = skills ?? [];
+    const enabledTools = allTools.filter((tl) => tl.enabled !== false);
+    const enabledSkills = allSkills.filter((sk) => sk.enabled !== false);
     registry.value = {
-      tools: (tools ?? []).map((tl) => ({ value: tl.name, label: tl.name, source: tl.source })),
-      skills: (skills ?? []).map((sk) => ({ value: sk.name, label: sk.name, source: (sk as { source?: string }).source })),
-      mcp: (mcp?.servers ?? []).map((sv) => ({ value: sv.name, label: sv.name })),
+      tools: enabledTools
+        .filter((tl) => tl.source !== "mcp" && !isMcpToolName(tl.name))
+        .map((tl) => ({ value: tl.name, label: tl.name, source: tl.source })),
+      skills: enabledSkills.map((sk) => ({ value: sk.name, label: sk.name, source: (sk as { source?: string }).source })),
+      mcp: enabledTools
+        .filter((tl) => tl.source === "mcp" || isMcpToolName(tl.name))
+        .map((tl) => ({ value: tl.name, label: tl.name, source: "mcp" })),
+    };
+    // 全局禁用是硬边界：放进模式也不生效（globallyDisabled ∪ modeDisabled），
+    // 所以不列入可选；计数给界面提示「请先去对应设置页启用」
+    hiddenGloballyDisabled.value = {
+      tools: allTools.filter((tl) => tl.enabled === false && tl.source !== "mcp" && !isMcpToolName(tl.name)).length,
+      skills: allSkills.filter((sk) => sk.enabled === false).length,
+      mcp: allTools.filter((tl) => tl.enabled === false && (tl.source === "mcp" || isMcpToolName(tl.name))).length,
     };
   } catch (e) {
     toast("danger", "console.settings.modes.loadErrorTitle", e instanceof Error ? e.message : String(e));
@@ -152,18 +175,81 @@ function faceLoadSelected(ref: ModeRefSet | undefined, face: RefFace): string[] 
   return known.filter((v) => !disabled.includes(v));
 }
 
+/** 旧版 mcp 引用（server 名）展开为当前已注册的 MCP 工具名；工具名与当前不可
+ *  解析的 server 名原样保留（server 离线/未连接时不能在编辑保存中丢失引用） */
+function expandMcpRef(ref: ModeRefSet | undefined): ModeRefSet | undefined {
+  if (!ref) return undefined;
+  const expand = (values: string[] | undefined): string[] | undefined => {
+    if (!values) return undefined;
+    const out = new Set<string>();
+    for (const v of values) {
+      if (isMcpToolName(v)) {
+        out.add(v);
+        continue;
+      }
+      let matched = false;
+      for (const o of registry.value.mcp) {
+        if (mcpServerOf(o.value) === v) {
+          out.add(o.value);
+          matched = true;
+        }
+      }
+      if (!matched) out.add(v);
+    }
+    return [...out];
+  };
+  const enabled = expand(ref.enabled);
+  const disabled = expand(ref.disabled);
+  return {
+    ...(enabled ? { enabled } : {}),
+    ...(disabled ? { disabled } : {}),
+  };
+}
+
+/** 该模式的 MCP 面是否已是工具级新语义（显式标记，或 mcp 引用已含 MCP 工具名） */
+function isMcpToolLevelMode(mode: ModeItem | null): boolean {
+  if (!mode) return false;
+  if (mode.mcpToolRefs === true) return true;
+  const mcp = mode.mcp;
+  if (!mcp) return false;
+  return [...(mcp.enabled ?? []), ...(mcp.disabled ?? [])].some(isMcpToolName);
+}
+
 function openEditor(mode: ModeItem | null): void {
   editing.value = mode ?? "new";
+  let nativeTools: ModeRefSet | undefined = mode?.tools;
+  let mcpRef = expandMcpRef(mode?.mcp);
+  if (mode && !isMcpToolLevelMode(mode)) {
+    // 旧口径：MCP 工具混在工具面（mode.tools）→ 编辑时迁出到 MCP 面；mcp 引用里的
+    // 旧 server 名展开为工具名（不可展开则原样保留）。保存时写入 mcpToolRefs 标记。
+    const legacyTools = mode.tools;
+    const legacyMcpEnabled = (legacyTools?.enabled ?? []).filter(isMcpToolName);
+    const legacyMcpDisabled = (legacyTools?.disabled ?? []).filter(isMcpToolName);
+    nativeTools = legacyTools
+      ? {
+          ...(legacyTools.enabled ? { enabled: legacyTools.enabled.filter((v) => !isMcpToolName(v)) } : {}),
+          ...(legacyTools.disabled ? { disabled: legacyTools.disabled.filter((v) => !isMcpToolName(v)) } : {}),
+        }
+      : undefined;
+    const legacyMcpFromTools: ModeRefSet | undefined =
+      legacyMcpEnabled.length || legacyMcpDisabled.length
+        ? {
+            ...(legacyMcpEnabled.length ? { enabled: legacyMcpEnabled } : {}),
+            ...(legacyMcpDisabled.length ? { disabled: legacyMcpDisabled } : {}),
+          }
+        : undefined;
+    mcpRef = expandMcpRef(legacyMcpFromTools ?? mode.mcp);
+  }
   form.value = {
     name: mode?.name ?? "",
     description: mode?.description ?? "",
     systemContext: mode?.systemContext ?? "",
-    toolsMode: faceLoadMode(mode?.tools),
-    toolsSelected: faceLoadSelected(mode?.tools, "tools"),
+    toolsMode: faceLoadMode(nativeTools),
+    toolsSelected: faceLoadSelected(nativeTools, "tools"),
     skillsMode: faceLoadMode(mode?.skills),
     skillsSelected: faceLoadSelected(mode?.skills, "skills"),
-    mcpMode: faceLoadMode(mode?.mcp),
-    mcpSelected: faceLoadSelected(mode?.mcp, "mcp"),
+    mcpMode: faceLoadMode(mcpRef),
+    mcpSelected: faceLoadSelected(mcpRef, "mcp"),
   };
   editorOpen.value = true;
 }
@@ -189,13 +275,21 @@ function setFaceSelected(face: RefFace, v: string[]): void {
 async function save(): Promise<void> {
   if (saving.value) return;
   saving.value = true;
+  const toolsRef = refSetOf(form.value.toolsMode, form.value.toolsSelected);
+  const originalTools = editing.value === "new" ? undefined : editing.value.tools;
   const body = {
     name: form.value.name.trim(),
     description: form.value.description.trim() || undefined,
     systemContext: form.value.systemContext.trim() || undefined,
-    tools: refSetOf(form.value.toolsMode, form.value.toolsSelected),
+    // stewardToolset 是模式固有语义（不随工具面穿梭框编辑）——保存时保留，避免丢字段
+    tools: originalTools?.stewardToolset
+      ? { ...(toolsRef ?? {}), stewardToolset: true as const }
+      : toolsRef,
     skills: refSetOf(form.value.skillsMode, form.value.skillsSelected),
     mcp: refSetOf(form.value.mcpMode, form.value.mcpSelected),
+    // 显式声明新面语义：工具面只门控非 MCP、MCP 面门控 MCP 工具
+    //（兼容期靠它区分旧数据「工具面白名单同时门控 MCP」的旧口径）
+    mcpToolRefs: true as const,
   };
   try {
     if (editing.value === "new") {
@@ -321,6 +415,12 @@ onMounted(() => void fetchAll());
             :disabled="saving"
             @update:model-value="(v: string[]) => setFaceSelected(f.face, v)"
           />
+          <p
+            v-if="faceMode(f.face) === 'restricted' && hiddenGloballyDisabled[f.face] > 0"
+            class="va-modes__face-hint"
+          >
+            {{ t(`console.settings.modes.hiddenDisabled.${f.face}`, { count: hiddenGloballyDisabled[f.face] }) }}
+          </p>
         </div>
 
         <label class="va-modes__field">

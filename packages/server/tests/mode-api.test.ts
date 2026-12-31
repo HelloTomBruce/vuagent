@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createHarnessServer, SQLiteStorageDriver } from "../src/index.js";
-import { filterByRefSet, resolveModeOverlay, resolveModeRefs } from "../src/core/mode-resolver.js";
+import { filterByRefSet, filterMcpBriefsByRef, resolveModeOverlay, resolveModeRefs } from "../src/core/mode-resolver.js";
 
 /** 模式体系路由级验收（mode-profile-design.md §5/§7/§9）：临时库 + app.fetch */
 
@@ -262,5 +262,200 @@ describe("resolveModeOverlay（解析链纯函数判定矩阵）", () => {
       registered
     );
     expect(empty.systemContextAppend).toBeUndefined();
+  });
+});
+
+
+describe("管家工具仅管家模式可见（不泄漏到 global/自定义模式）", () => {
+  const registered = new Set(["fs_read", "bash_run", "workspace_list", "session_send", "finish_task"]);
+
+  it("无模式（global/未绑定）→ 管家工具整组禁用", () => {
+    const overlay = resolveModeOverlay(null, registered);
+    expect(overlay.disabledTools.sort()).toEqual(["session_send", "workspace_list"]);
+  });
+
+  it("自定义模式即使白名单里写了管家工具，也不放行", () => {
+    const overlay = resolveModeOverlay(
+      { id: "m", name: "m", tools: { enabled: ["fs_read", "workspace_list", "session_send"] } } as never,
+      registered
+    );
+    expect(overlay.disabledTools.sort()).toEqual(["bash_run", "session_send", "workspace_list"]);
+  });
+
+  it("自定义模式工具面不限制（无 tools 面）→ 管家工具仍全禁", () => {
+    const overlay = resolveModeOverlay({ id: "m", name: "m" } as never, registered);
+    expect(overlay.disabledTools.sort()).toEqual(["session_send", "workspace_list"]);
+  });
+
+  it("管家模式（stewardToolset）→ 管家工具可见，其余禁用", () => {
+    const overlay = resolveModeOverlay(
+      { id: "steward", name: "管家", tools: { stewardToolset: true } } as never,
+      registered
+    );
+    expect(overlay.disabledTools.sort()).toEqual(["bash_run", "fs_read"]);
+  });
+});
+
+describe("模式 MCP 面 = MCP 工具级门控（mcp__ 前缀与工具面分治）", () => {
+  const registered = new Set([
+    "fs_read",
+    "bash_run",
+    "mcp__github__get_issue",
+    "mcp__github__list_issues",
+    "mcp__docs__search",
+  ]);
+
+  it("新模式（mcpToolRefs 标记）工具面白名单只裁剪非 MCP 工具；MCP 面缺省 = 不限制", () => {
+    const overlay = resolveModeOverlay(
+      { id: "m", name: "m", mcpToolRefs: true, tools: { enabled: ["fs_read"] } } as never,
+      registered
+    );
+    expect(overlay.disabledTools.sort()).toEqual(["bash_run"]);
+  });
+
+  it("存量模式（无标记）工具面白名单未含 MCP → MCP 工具沿用旧口径被禁用（不被静默放宽）", () => {
+    const overlay = resolveModeOverlay(
+      { id: "m", name: "m", tools: { enabled: ["fs_read"] } } as never,
+      registered
+    );
+    expect(overlay.disabledTools.sort()).toEqual([
+      "bash_run",
+      "mcp__docs__search",
+      "mcp__github__get_issue",
+      "mcp__github__list_issues",
+    ]);
+  });
+
+  it("存量模式双引用：tools 含 mcp__ 条目 + mcp 为 server 名 → 以工具面为准（不放大到整台 server）", () => {
+    const overlay = resolveModeOverlay(
+      {
+        id: "m",
+        name: "m",
+        tools: { enabled: ["fs_read", "mcp__github__get_issue"] },
+        mcp: { enabled: ["github"] },
+      } as never,
+      registered
+    );
+    expect(overlay.disabledTools.sort()).toEqual([
+      "bash_run",
+      "mcp__docs__search",
+      "mcp__github__list_issues",
+    ]);
+  });
+
+  it("MCP 面白名单按工具名：未选中的 MCP 工具禁用，非 MCP 工具不受影响", () => {
+    const overlay = resolveModeOverlay(
+      { id: "m", name: "m", mcp: { enabled: ["mcp__github__get_issue"] } } as never,
+      registered
+    );
+    expect(overlay.disabledTools.sort()).toEqual([
+      "mcp__docs__search",
+      "mcp__github__list_issues",
+    ]);
+  });
+
+  it("MCP 面黑名单按工具名：只禁命中的 MCP 工具", () => {
+    const overlay = resolveModeOverlay(
+      { id: "m", name: "m", mcp: { disabled: ["mcp__github__get_issue"] } } as never,
+      registered
+    );
+    expect(overlay.disabledTools).toEqual(["mcp__github__get_issue"]);
+  });
+
+  it("新模式 MCP 面兼容旧 server 名：github 命中该 server 全部工具", () => {
+    const overlay = resolveModeOverlay(
+      { id: "m", name: "m", mcpToolRefs: true, mcp: { enabled: ["github"] } } as never,
+      registered
+    );
+    expect(overlay.disabledTools).toEqual(["mcp__docs__search"]);
+  });
+
+  it("新模式 MCP 面 enabled 空数组 = 白名单为空 → 全部 MCP 工具禁用", () => {
+    const overlay = resolveModeOverlay(
+      { id: "m", name: "m", mcpToolRefs: true, mcp: { enabled: [] } } as never,
+      registered
+    );
+    expect(overlay.disabledTools.sort()).toEqual([
+      "mcp__docs__search",
+      "mcp__github__get_issue",
+      "mcp__github__list_issues",
+    ]);
+  });
+
+  it("旧数据兼容：无 mcp 面、tools 里显式含 mcp__ → 沿用工具面门控 MCP 工具", () => {
+    const overlay = resolveModeOverlay(
+      {
+        id: "m",
+        name: "m",
+        tools: { enabled: ["fs_read", "mcp__github__get_issue"] },
+      } as never,
+      registered
+    );
+    expect(overlay.disabledTools.sort()).toEqual([
+      "bash_run",
+      "mcp__docs__search",
+      "mcp__github__list_issues",
+    ]);
+  });
+
+  it("stewardToolset 仍一票禁用 MCP 工具", () => {
+    const reg = new Set(["session_list", "fs_read", "mcp__github__get_issue"]);
+    const overlay = resolveModeOverlay(
+      { id: "m", name: "m", tools: { stewardToolset: true } } as never,
+      reg
+    );
+    expect(overlay.disabledTools.sort()).toEqual(["fs_read", "mcp__github__get_issue"]);
+  });
+
+  it("filterMcpBriefsByRef：工具白名单裁剪 server 的 brief 工具清单", () => {
+    const briefs = [
+      {
+        name: "github",
+        tools: [
+          { name: "mcp__github__get_issue", description: "" },
+          { name: "mcp__github__list_issues", description: "" },
+        ],
+      },
+      { name: "docs", tools: [{ name: "mcp__docs__search", description: "" }] },
+    ];
+    const out = filterMcpBriefsByRef(briefs, { enabled: ["mcp__github__get_issue"] });
+    expect(out).toHaveLength(1);
+    expect(out[0]!.name).toBe("github");
+    expect(out[0]!.tools.map((t) => t.name)).toEqual(["mcp__github__get_issue"]);
+  });
+
+  it("filterMcpBriefsByRef：旧 server 名白名单保留整台 server", () => {
+    const briefs = [
+      { name: "github", tools: [{ name: "mcp__github__get_issue", description: "" }] },
+      { name: "docs", tools: [{ name: "mcp__docs__search", description: "" }] },
+    ];
+    const out = filterMcpBriefsByRef(briefs, { enabled: ["github"] });
+    expect(out.map((b) => b.name)).toEqual(["github"]);
+  });
+
+  it("filterMcpBriefsByRef：enabled 空数组 = 白名单为空 → 全部 brief 不注入", () => {
+    const briefs = [
+      { name: "github", tools: [{ name: "mcp__github__get_issue", description: "" }] },
+      { name: "docs", tools: [{ name: "mcp__docs__search", description: "" }] },
+    ];
+    expect(filterMcpBriefsByRef(briefs, { enabled: [] })).toEqual([]);
+  });
+
+  it("filterMcpBriefsByRef：黑名单剔除 server 或被禁工具", () => {
+    const briefs = [
+      {
+        name: "github",
+        tools: [
+          { name: "mcp__github__get_issue", description: "" },
+          { name: "mcp__github__list_issues", description: "" },
+        ],
+      },
+      { name: "docs", tools: [{ name: "mcp__docs__search", description: "" }] },
+    ];
+    const out = filterMcpBriefsByRef(briefs, {
+      disabled: ["mcp__docs__search", "mcp__github__get_issue"],
+    });
+    expect(out.map((b) => b.name)).toEqual(["github"]);
+    expect(out[0]!.tools.map((t) => t.name)).toEqual(["mcp__github__list_issues"]);
   });
 });

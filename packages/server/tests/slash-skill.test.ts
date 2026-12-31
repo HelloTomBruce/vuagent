@@ -45,7 +45,7 @@ class RecordingMockDriver extends MockDriver {
   }
 }
 
-async function boot(opts: { prompt: string; disableGreet?: boolean }) {
+async function boot(opts: { prompt: string; disableGreet?: boolean; modeSkills?: { enabled?: string[]; disabled?: string[] } }) {
   const root = await tmpDir();
   const skillsDir = path.join(root, ".vuagent", "skills");
   await fs.mkdir(skillsDir, { recursive: true });
@@ -84,6 +84,7 @@ async function boot(opts: { prompt: string; disableGreet?: boolean }) {
     actionHub: new ActionHub(),
     modelDriver: mock,
     skillRegistry: registry,
+    modeRefs: async () => (opts.modeSkills ? { skills: opts.modeSkills } : {}),
   });
 
   const events: HarnessStreamEvent[] = [];
@@ -177,6 +178,16 @@ describe("斜杠技能调用（TASK-098）", () => {
     expect(injectedIdx).toBe(messages.length - 2);
     // system 仍是第一条
     expect(messages[0].role).toBe("system");
+  });
+
+  it("模式技能面白名单之外的斜杠技能不注入（硬门控）", async () => {
+    const { messages } = await boot({
+      prompt: "/greet 向用户问好",
+      modeSkills: { enabled: ["other"] },
+    });
+    expect(messages.some((m) => String(m.content).includes("调用了技能"))).toBe(false);
+    // 提示词明示限制，避免模型绕过目录去读技能文件
+    expect(String(messages[0].content)).toContain("未开放任何可加载的技能");
   });
 
   it("未知技能 /name → 原样透传，不注入", async () => {

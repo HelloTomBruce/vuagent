@@ -11,7 +11,7 @@ import {
 import type { WorkspaceRepository } from "../storage/repositories/workspace.repository.js";
 import type { SessionRepository } from "../storage/repositories/session.repository.js";
 import type { SessionEntity } from "../storage/interfaces.js";
-import { filterByRefSet } from "./mode-resolver.js";
+import { filterByRefSet, filterMcpBriefsByRef, isNameAllowedByRef } from "./mode-resolver.js";
 import type { ModeRefSet } from "../storage/interfaces.js";
 import type { CheckpointRepository } from "../storage/repositories/checkpoint.repository.js";
 import type { SettingsRepository } from "../storage/repositories/settings.repository.js";
@@ -682,11 +682,16 @@ export class AgentLoop {
           .filter((s): s is string => typeof s === "string" && s.trim().length > 0)
           .join("\n\n") || undefined,
         skillCatalog,
+        // 模式声明了技能面（含空白名单）→ 提示词明示仅允许目录内技能，避免模型
+        // 经文件/命令工具去技能目录「翻」未授权技能
+        skillsRestricted: modeRefs.skills !== undefined,
         references: referencesResolved,
         projectInstructions,
         // 已连接 MCP server 全貌（instructions + 命名空间工具清单）：
         // 模型开局即知各 server 是谁、官方建议怎么用（server 级开关关闭者不在投影中）
-        mcpBriefs: modeRefs.mcp ? filterByRefSet(this.services.mcpServerBriefs?.() ?? [], modeRefs.mcp) : this.services.mcpServerBriefs?.() ?? [],
+        // MCP 面 = MCP 工具级白/黑名单（兼容旧 server 名）：brief 按「命中名单的
+        // server 或其工具」过滤，工具列表同步裁剪，避免提示词声明被禁用的工具
+        mcpBriefs: filterMcpBriefsByRef(this.services.mcpServerBriefs?.() ?? [], modeRefs.mcp),
         // 工作区记忆摘要（TASK-179）：use=true 且仓储在场时注入会话期快照（缺省不注入）
         memoryDigest,
         // 本轮模型可见工具名全集（exposure.visible 投影）：环境块内 bash_run
@@ -800,6 +805,8 @@ export class AgentLoop {
       for (;;) {
         const m = /^\/([a-z0-9]+(?:-[a-z0-9]+)*)(?:\s|$)/.exec(rest);
         if (!m) break;
+        // 模式技能面是硬边界：白名单之外的技能不注入（与 skill 工具门控同源）
+        if (!isNameAllowedByRef(m[1], modeRefs.skills)) break;
         const body = await this.services.skillRegistry.get(m[1], workspace.rootPath);
         if (!body || !body.trim()) break; // 未知/禁用/文件级禁用：停止链
         injectedSkills.push({ name: m[1], body });

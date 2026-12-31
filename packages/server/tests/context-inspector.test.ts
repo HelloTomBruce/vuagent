@@ -246,6 +246,56 @@ describe("GET /api/sessions/:id/context（端到端）", () => {
     expect(history[0].label).toBe("第 1 轮");
   });
 
+  it("模式禁用集与技能引用面进入审视面：被模式禁用的工具不出现在工具分组", async () => {
+    const modelDriver = new MockDriver();
+    const harness = createHarnessServer({ dbPath: ":memory:", modelDriver });
+    const { app } = harness;
+    const ws = (await (
+      await app.request("/api/workspaces", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "WS", rootPath: "/tmp/ws", permission: "read-write" }),
+      })
+    ).json()) as { id: string };
+    const mode = (await (
+      await app.request("/api/modes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: "只留 bash 的模式",
+          mcpToolRefs: true,
+          tools: { enabled: ["bash_run"] },
+          skills: { enabled: [] },
+        }),
+      })
+    ).json()) as { id: string };
+    const session = (await (
+      await app.request("/api/sessions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ workspaceId: ws.id, title: "模式审视", modeId: mode.id }),
+      })
+    ).json()) as { id: string };
+
+    modelDriver.setScript({
+      steps: [[{ type: "text", text: "收到" }]],
+    });
+    const chatRes = await app.request("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sessionId: session.id, workspaceId: ws.id, prompt: "你好" }),
+    });
+    expect(chatRes.status).toBe(200);
+    await chatRes.text();
+
+    const res = await app.request(`/api/sessions/${session.id}/context`);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, any>;
+    const toolIds = (body.groups[1].items as Array<{ id: string }>).map((i) => i.id);
+    expect(toolIds).toContain("tool:bash_run");
+    expect(toolIds).not.toContain("tool:fs_read");
+  });
+
   it("未跑过的会话：no_history 空态（不伪造分组）", async () => {
     const { app, session } = await setup(false);
     const res = await app.request(`/api/sessions/${session.id}/context`);

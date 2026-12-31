@@ -773,6 +773,22 @@ describe("buildSkillCatalogBlock：技能目录块（TASK-095）", () => {
     expect(buildSkillCatalogBlock([])).toBe("");
   });
 
+  it("模式限制技能面：空目录也明示无可用技能，并禁止绕过目录读技能文件", () => {
+    const block = buildSkillCatalogBlock([], true);
+    expect(block).toContain("## 可用技能");
+    expect(block).toContain("未开放任何可加载的技能");
+    expect(block).toContain("不要尝试通过文件或命令工具读取技能目录");
+  });
+
+  it("模式限制技能面：非空目录追加「仅以上技能可用」提示", () => {
+    const block = buildSkillCatalogBlock(
+      [{ name: "demo", description: "演示技能" } as never],
+      true
+    );
+    expect(block).toContain("demo");
+    expect(block).toContain("仅以上技能可用");
+  });
+
   it("有技能时注入 name+description 目录", () => {
     const block = buildSkillCatalogBlock([
       { name: "greet", description: "问候", source: "project" },

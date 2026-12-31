@@ -30,6 +30,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: "toggle", tool: ToolItem): void;
   (e: "toggle-memory", key: "generate" | "use", value: boolean): void;
+  /** 跳转到 设置→MCP（MCP 工具启停开关的唯一来源） */
+  (e: "open-mcp"): void;
 }>();
 
 const { t } = useConsoleCopy();
@@ -337,7 +339,7 @@ function isFrontendBound(toolName: string): boolean {
         </div>
       </div>
 
-      <!-- 分组 ④：MCP 外部工具 -->
+      <!-- 分组 ④：MCP 外部工具（只读投影；per-tool 开关唯一来源是 设置→MCP） -->
       <div
         v-if="(currentFilter === 'all' || currentFilter === 'mcp') && mcpTools.length > 0"
         class="va-settings__group-block"
@@ -351,6 +353,13 @@ function isFrontendBound(toolName: string): boolean {
           <p class="va-console__modal-sub" style="margin-top: 2px">
             {{ t('console.toolsPanel.mcpDesc') }}
           </p>
+          <button
+            type="button"
+            class="va-settings__mcp-link-btn va-settings__mcp-manage-btn"
+            @click="emit('open-mcp')"
+          >
+            {{ t('console.toolsPanel.mcpManage') }}
+          </button>
         </div>
 
         <div class="va-settings__toggle-list" style="margin-top: 8px;">
@@ -376,17 +385,6 @@ function isFrontendBound(toolName: string): boolean {
               </div>
               <span class="va-settings__toggle-desc" :title="tool.description">{{ tool.description }}</span>
             </div>
-            <button
-              class="va-settings__switch"
-              :class="{ 'va-settings__switch--on': tool.enabled }"
-              type="button"
-              role="switch"
-              :aria-checked="tool.enabled"
-              :aria-label="t('console.toolsPanel.enableAria', { name: tool.name })"
-              @click="emit('toggle', tool)"
-            >
-              <span class="va-settings__switch-knob" />
-            </button>
           </div>
         </div>
       </div>

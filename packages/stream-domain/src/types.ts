@@ -40,6 +40,8 @@ export interface ModeItem {
   tools?: ModeRefSet & { stewardToolset?: true };
   skills?: ModeRefSet;
   mcp?: ModeRefSet;
+  /** 面语义标记：true = 工具面/MCP 面按工具级分治（新编辑器保存写入）；缺省 = 旧口径 */
+  mcpToolRefs?: true;
   modelProfileId?: string;
   permission?: string;
   systemContext?: string;

@@ -6,9 +6,10 @@
  */
 import { computed, reactive, ref } from "vue";
 import { useConsoleCopy } from "../../locale";
-import { ChevronDown, ChevronRight, FileCode2, Pencil, Plug, Plus, RefreshCw, Trash2 } from "@lucide/vue";
+import { ChevronDown, ChevronRight, FileCode2, Pencil, Plug, Plus, RefreshCw, ShieldAlert, Trash2 } from "@lucide/vue";
 import { VaSelect } from "@vuagent/ui";
-import type { McpServerItem, McpServerPayload } from "../../api/client";
+import { toolRiskMetaOf } from "./types";
+import type { McpServerItem, McpServerPayload, ToolItem } from "../../api/client";
 
 const props = defineProps<{
   supported: boolean;
@@ -18,6 +19,8 @@ const props = defineProps<{
   saving: boolean;
   loadError: string;
   busyMap: Record<string, boolean>;
+  /** 全部工具清单（用于把 server 暴露的工具名映射为风险/审批/启停状态） */
+  tools?: ToolItem[];
 }>();
 
 const emit = defineEmits<{
@@ -28,6 +31,8 @@ const emit = defineEmits<{
   (e: "toggle", server: McpServerItem): void;
   (e: "reconnect", server: McpServerItem): void;
   (e: "remove", server: McpServerItem): void;
+  /** 工具级启停（与 设置→工具 同一写路径，由宿主 onToggleTool 承接） */
+  (e: "toggle-tool", tool: ToolItem): void;
 }>();
 
 const { t } = useConsoleCopy();
@@ -80,6 +85,14 @@ const connectedCount = computed(() => props.servers.filter((s) => s.state === "c
 const totalToolsCount = computed(() =>
   props.servers.reduce((acc, s) => acc + (s.tools?.length ?? 0), 0)
 );
+
+/** 工具清单按 name 索引：server.tools 存的是命名空间工具名 */
+const toolByName = computed(() => new Map((props.tools ?? []).map((tool) => [tool.name, tool])));
+
+/** server 暴露的每个工具对应一行：清单未加载时退化为只读名称行（不丢信息） */
+function serverToolRows(server: McpServerItem): Array<{ name: string; tool?: ToolItem }> {
+  return (server.tools ?? []).map((name) => ({ name, tool: toolByName.value.get(name) }));
+}
 
 /** 列表可见 server：编辑态滤掉正在编辑的行——上方表单即其唯一呈现，
  *  列表再渲染一份会让人分不清「改的是哪份」（用户反馈交互问题）。
@@ -711,10 +724,58 @@ function toggleToolsExpand(name: string) {
                 <ChevronRight v-else :size="13" />
                 <span>{{ t('console.mcpPanel.registeredTools', { count: server.tools.length }) }}</span>
               </button>
-              <div v-if="expandedTools[server.name]" class="va-settings__mcp-tool-chips">
-                <span v-for="tName in server.tools" :key="tName" class="va-settings__mcp-tool-chip">
-                  {{ tName }}
-                </span>
+              <div v-if="expandedTools[server.name]" class="va-settings__toggle-list">
+                <div
+                  v-for="row in serverToolRows(server)"
+                  :key="row.name"
+                  class="va-settings__toggle-row"
+                >
+                  <div class="va-settings__toggle-text">
+                    <div class="va-settings__tool-headline">
+                      <span
+                        class="va-settings__toggle-title"
+                        style="font-family: var(--va-font-mono, monospace)"
+                      >
+                        {{ row.name }}
+                      </span>
+                      <template v-if="row.tool">
+                        <span
+                          class="va-settings__tool-badge"
+                          :class="toolRiskMetaOf(row.tool.riskLevel).className"
+                        >
+                          {{ t(toolRiskMetaOf(row.tool.riskLevel).label) }}
+                        </span>
+                        <span
+                          v-if="row.tool.requiresApproval"
+                          class="va-settings__approval-badge"
+                          :title="t('console.toolsPanel.approvalBadgeTitle')"
+                        >
+                          <ShieldAlert :size="10" style="vertical-align: -1px; margin-right: 2px" />
+                          {{ t('console.toolsPanel.approvalBadge') }}
+                        </span>
+                      </template>
+                    </div>
+                    <span
+                      v-if="row.tool?.description"
+                      class="va-settings__toggle-desc"
+                      :title="row.tool.description"
+                    >
+                      {{ row.tool.description }}
+                    </span>
+                  </div>
+                  <button
+                    v-if="row.tool"
+                    class="va-settings__switch"
+                    :class="{ 'va-settings__switch--on': row.tool.enabled }"
+                    type="button"
+                    role="switch"
+                    :aria-checked="row.tool.enabled"
+                    :aria-label="t('console.mcpPanel.enableAria', { name: row.name })"
+                    @click="emit('toggle-tool', row.tool)"
+                  >
+                    <span class="va-settings__switch-knob" />
+                  </button>
+                </div>
               </div>
             </div>
           </div>

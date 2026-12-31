@@ -2119,15 +2119,13 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.va-settings__mcp-env-chips,
-.va-settings__mcp-tool-chips {
+.va-settings__mcp-env-chips {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
   margin-top: 2px;
 }
-.va-settings__mcp-env-chip,
-.va-settings__mcp-tool-chip {
+.va-settings__mcp-env-chip {
   font-family: var(--va-font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
   font-size: 10px;
   padding: 1px 6px;

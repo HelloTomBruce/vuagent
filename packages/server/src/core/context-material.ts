@@ -28,10 +28,12 @@ import type { ToolRegistry } from "./tool-registry.js";
 import type { HarnessTool } from "./types.js";
 import { TOOL_SEARCH_TOOL_NAME } from "@vuagent/protocol";
 import type {
+  ModeRefSet,
   ModelProfileEntity,
   SessionEntity,
   WorkspaceEntity,
 } from "../storage/interfaces.js";
+import { filterByRefSet } from "./mode-resolver.js";
 
 /**
  * 上下文审视 · 事实组装（TASK-116，设计见 docs/design/console-context-inspector.md）
@@ -81,6 +83,10 @@ export interface ContextMaterialDeps {
   memoryRepo?: MemoryRepository;
   /** 会话级 digest 快照：peek 复用模型实跑文本（miss 才自算 touch:false，不污染保鲜期） */
   sessionMemoryDigest?: SessionMemoryDigestStore;
+  /** 模式：会话 → 服务端权威禁用工具名（与 agent-loop 同源；缺省不注入 = 不叠加） */
+  modeDisabledTools?: (session: SessionEntity) => Promise<string[]>;
+  /** 模式：技能/MCP 引用面（与 agent-loop 同源；缺省不注入 = 不过滤） */
+  modeRefs?: (session: SessionEntity) => Promise<{ skills?: ModeRefSet; mcp?: ModeRefSet }>;
 }
 
 /** 一级事实：不依赖历史消息 */
@@ -192,10 +198,15 @@ export function createContextMaterialBuilder(deps: ContextMaterialDeps) {
     const effectiveMode = resolveEffectivePermissionMode(undefined, session.permission);
     const isReadOnlyTurn = effectiveMode === "read-only" || workspace.permission === "read-only";
 
+    // 模式引用面：与 agent-loop 同一取数（审视面不得报出模型实际看不到的工具/技能）
+    const modeRefs = (await deps.modeRefs?.(session)) ?? {};
     // 技能目录 / 外部知识源：与 agent-loop 同一取数（空目录 → 提示块显示「未使用」）
-    const skillCatalog = deps.skillRegistry
+    const skillCatalogFull = deps.skillRegistry
       ? await deps.skillRegistry.list(workspace.rootPath)
       : [];
+    const skillCatalog = modeRefs.skills
+      ? filterByRefSet(skillCatalogFull, modeRefs.skills)
+      : skillCatalogFull;
     const references = await (async () => {
       const decls = parseReferenceDeclarations(String(refsCfg.declarations ?? "[]"));
       if (decls.length === 0) return [];
@@ -218,8 +229,14 @@ export function createContextMaterialBuilder(deps: ContextMaterialDeps) {
     })();
 
     const registeredTools = deps.toolRegistry.list();
-    // 与 agent-loop 同口径：memory 三件不受 tool_configs 管辖（审视面不撒谎）
-    const globalDisabled = withoutMemoryManagedTools(await deps.toolConfigRepo.disabledNames());
+    // 与 agent-loop 同口径：memory 三件不受 tool_configs 管辖（审视面不撒谎）；
+    // 模式禁用集与全局禁用取并集
+    const globalDisabled = withoutMemoryManagedTools(
+      new Set([
+        ...(await deps.toolConfigRepo.disabledNames()),
+        ...((deps.modeDisabledTools ? await deps.modeDisabledTools(session) : []) ?? []),
+      ])
+    );
     const baseHidden = computeBaseHiddenTools({
       tools: registeredTools,
       finishTaskMode: policy.finishTaskMode,
@@ -276,6 +293,7 @@ export function createContextMaterialBuilder(deps: ContextMaterialDeps) {
       effectiveMode,
       sessionSystemContext: session.systemContext,
       skillCatalog,
+      skillsRestricted: modeRefs.skills !== undefined,
       references,
       projectInstructions,
       // 工作区记忆摘要（TASK-179）：与 agent-loop 同源（会话期快照优先），缺省 undefined 不注入

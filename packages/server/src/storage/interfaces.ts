@@ -111,6 +111,10 @@ export interface ModeEntity {
   tools?: ModeToolSet;
   skills?: ModeRefSet;
   mcp?: ModeRefSet;
+  /** 面语义标记（2026-12-31）：true = 工具面/MCP 面按工具级分治（mode.mcp 存 MCP
+   *  工具名，工具面只门控非 MCP 工具）；缺省 = 旧口径（工具面白名单同时门控 MCP
+   *  工具，mcp 引用只用于服务端 brief）。新编辑器保存时写入。 */
+  mcpToolRefs?: true;
   /** 缺省模型档案（会话未显式指定 activeModelProfileId 时用） */
   modelProfileId?: string;
   /** 缺省权限档（会话未显式指定 permission 时用） */

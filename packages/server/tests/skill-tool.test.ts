@@ -52,6 +52,20 @@ describe("skill 工具（TASK-095）", () => {
     await expect(tool.execute(makeCtx(root, "missing"))).rejects.toThrow(/不存在或不可用/);
   });
 
+  it("isSkillAllowed 门控：模式技能面拒绝时即使技能正文存在也报错", async () => {
+    const root = await tmpDir();
+    await fs.mkdir(path.join(root, ".vuagent", "skills"), { recursive: true });
+    await fs.writeFile(
+      path.join(root, ".vuagent", "skills", "greet.md"),
+      "---\ndescription: 问候\n---\n正文内容\n",
+      "utf-8"
+    );
+    const tool = createSkillTool(new SkillRegistry(), {
+      isSkillAllowed: (_ctx, name) => name === "other",
+    });
+    await expect(tool.execute(makeCtx(root, "greet"))).rejects.toThrow(/不在当前模式的可用技能范围/);
+  });
+
   it("空 name 报错", async () => {
     const tool = createSkillTool(new SkillRegistry());
     await expect(tool.execute(makeCtx("/tmp", ""))).rejects.toThrow(/不能为空/);

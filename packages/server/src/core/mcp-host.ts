@@ -5,6 +5,7 @@ import { ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/typ
 import fs from "node:fs";
 import path from "node:path";
 import type { HarnessTool } from "./types.js";
+import { MCP_TOOL_PREFIX } from "./mcp-names.js";
 
 /** 错误消息截断（对齐 server.ts clipExternalError 的口径；本地实现避免引 server 模块） */
 function clipError(msg: string, max = 500): string {
@@ -287,8 +288,6 @@ export function loadMcpConfigFile(configPath: string): McpServerConfig[] {
       };
     });
 }
-
-const MCP_TOOL_PREFIX = "mcp__";
 
 /** 内部连接态 */
 interface McpConnection {

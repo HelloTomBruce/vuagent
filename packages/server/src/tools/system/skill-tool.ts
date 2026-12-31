@@ -1,6 +1,11 @@
-import type { HarnessTool } from "../../core/types.js";
+import type { HarnessTool, ToolExecutionContext } from "../../core/types.js";
 import type { SkillRegistry } from "../../core/skill-registry.js";
 import { SkillToolParamsSchema } from "@vuagent/protocol";
+
+export interface SkillToolOptions {
+  /** 模式技能面门控：返回该会话是否允许加载此技能（缺省 = 全放行） */
+  isSkillAllowed?: (ctx: ToolExecutionContext, name: string) => Promise<boolean> | boolean;
+}
 
 /**
  * skill 工具（TASK-095）：按名加载「可用技能」目录中的技能正文。
@@ -9,7 +14,7 @@ import { SkillToolParamsSchema } from "@vuagent/protocol";
  * 该技能封装的特定任务时调用本工具加载完整正文——避免全部技能正文进每轮上下文。
  * 工厂函数闭包捕获 registry（对齐 createBashRunTool / createWebSearchTool 的依赖注入模式）。
  */
-export function createSkillTool(registry: SkillRegistry): HarnessTool {
+export function createSkillTool(registry: SkillRegistry, options: SkillToolOptions = {}): HarnessTool {
   return {
     name: "skill",
     description: [
@@ -28,6 +33,9 @@ export function createSkillTool(registry: SkillRegistry): HarnessTool {
     execute: async (ctx) => {
       const name = String(ctx.args.name ?? "").trim();
       if (!name) throw new Error("name 不能为空");
+      if (options.isSkillAllowed && !(await options.isSkillAllowed(ctx, name))) {
+        throw new Error(`技能 [${name}] 不在当前模式的可用技能范围内。`);
+      }
       const body = await registry.get(name, ctx.workspace.rootPath);
       if (body === undefined) {
         throw new Error(

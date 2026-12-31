@@ -159,6 +159,9 @@ describe("工具配置 HTTP 路由", () => {
     expect(names).toContain("bash_run");
     expect(names).toContain("fs_edit");
     expect(names).toContain("web_fetch");
+    // 管家工具是系统内部工具集（仅管家模式可见），不进用户侧工具管理面
+    expect(names).not.toContain("workspace_list");
+    expect(names).not.toContain("session_send");
     // 场景组件派生的 ui_* 工具 source = ui_component（含 view-only 探针家族）；
     // 其余（核心工具 + protocol-tools 内建 UI 卡）= builtin
     const sceneDerived = new Set([

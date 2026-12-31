@@ -155,7 +155,7 @@ import { CheckpointRepository } from "./storage/repositories/checkpoint.reposito
 import { SettingsRepository } from "./storage/repositories/settings.repository.js";
 import { ToolConfigRepository } from "./storage/repositories/tool-config.repository.js";
 import { ModeRepository, ModeValidationError } from "./storage/repositories/mode.repository.js";
-import { resolveModeOverlay, resolveModeRefs } from "./core/mode-resolver.js";
+import { STEWARD_TOOLSET, isMcpToolName, isNameAllowedByRef, mcpServerOfTool, resolveModeOverlay, resolveModeRefs } from "./core/mode-resolver.js";
 import type { ModeEntity } from "./storage/interfaces.js";
 import { SkillConfigRepository } from "./storage/repositories/skill-config.repository.js";
 import { MemoryRepository } from "./storage/repositories/memory.repository.js";
@@ -681,6 +681,20 @@ export function createHarnessServer(options: ServerOptions = {}) {
   // 2. 初始化核心组件与工具注册中心
   const toolRegistry = new ToolRegistry();
 
+  // 会话 → 绑定模式（global/未绑/已删 → null）：模式解析的统一入口（chat 路由 /
+  // agent-loop / 审视面 / skill 门控四处共用，避免语义判定各写一遍漂移）
+  const modeOfSession = async (session: SessionEntity): Promise<ModeEntity | null> => {
+    if (!session.modeId || session.modeId === "global") return null;
+    return modeRepo.get(session.modeId).catch(() => null);
+  };
+  const modeOverlayOfSession = async (session: SessionEntity) =>
+    resolveModeOverlay(
+      await modeOfSession(session),
+      new Set(toolRegistry.list().map((t) => t.name))
+    );
+  const modeRefsOfSession = async (session: SessionEntity) =>
+    resolveModeRefs(await modeOfSession(session));
+
   // 内置工具注册裁剪闸（v0.14 注册即渲染）：include/exclude 互斥 + 未知名 fail-fast。
   // 合法名清单在注册过程中收集（CoreSystemTools + bash_run + Glob/Grep + web_fetch/search
   // + skill + finish_task + context.*/tool_search + AllBuiltinTools(ui_* 契约) + 默认场景组件），
@@ -886,7 +900,21 @@ export function createHarnessServer(options: ServerOptions = {}) {
     .catch(() => {
       // fail-open：名单加载失败不阻断启动；PATCH 时以仓储为准自纠
     });
-  if (skillsEnabled) registerBuiltIn(createSkillTool(skillRegistry));
+  if (skillsEnabled) {
+    registerBuiltIn(
+      createSkillTool(skillRegistry, {
+        // 模式技能面 = 硬边界：白名单之外的技能不允许经 skill 工具加载
+        // （系统提示词目录只是可见性投影，执行期门控才防「按名硬调」）
+        isSkillAllowed: async (ctx, name) => {
+          if (!ctx.sessionId) return true;
+          const session = await sessionRepo.get(ctx.sessionId).catch(() => null);
+          if (!session) return true;
+          const mode = await modeOfSession(session);
+          return isNameAllowedByRef(name, mode?.skills);
+        },
+      })
+    );
+  }
   // 显式终态协议工具：注册进 registry（执行链可见性由 finishTaskMode 推导的
   // hideTools 控制——off 时对模型不可见；enforced 时由 agent-loop 拦截裁决）
   registerBuiltIn(FinishTaskTool);
@@ -1053,21 +1081,11 @@ export function createHarnessServer(options: ServerOptions = {}) {
     configResolver,
     eventSink,
     // 模式（mode-profile-design.md §4）：会话 modeId → 服务端权威工具面禁用集；
-    // 未绑定模式的会话返回空，行为与历史逐字节一致。附加 systemContext 不走此钩子
-    //（chat 路由解析后经 req.modeSystemContext 传入）
-    modeDisabledTools: async (session) => {
-      if (!session.modeId || session.modeId === "global") return [];
-      const mode = await modeRepo.get(session.modeId).catch(() => null);
-      if (!mode) return [];
-      const overlay = resolveModeOverlay(mode, new Set(toolRegistry.list().map((t) => t.name)));
-      return overlay.disabledTools;
-    },
+    // 未绑定/global 会话也走叠加层（管家工具仅管家模式可见，其余会话全禁）。
+    // 附加 systemContext 不走此钩子（chat 路由解析后经 req.modeSystemContext 传入）
+    modeDisabledTools: async (session) => (await modeOverlayOfSession(session)).disabledTools,
     // P0-c：技能/MCP 引用面（resolveModeRefs；无模式 → {}，行为与历史一致）
-    modeRefs: async (session) => {
-      if (!session.modeId || session.modeId === "global") return {};
-      const mode = await modeRepo.get(session.modeId).catch(() => null);
-      return resolveModeRefs(mode);
-    },
+    modeRefs: async (session) => modeRefsOfSession(session),
     mcpReadyWaiter: mcpHost ? (ms) => mcpHost!.waitUntilReady(ms) : undefined,
     mcpServerBriefs: mcpHost ? () => mcpHost!.serverBriefs() : undefined,
     // 工作区记忆（TASK-179）：digest 会话期快照与 agent-loop / context-material 同源
@@ -1245,6 +1263,9 @@ export function createHarnessServer(options: ServerOptions = {}) {
     const wantsEn = pickServerLocale(c.req.header("accept-language")) === "en-US";
     const tools = toolRegistry
       .list()
+      // 管家工具是系统内部工具集（仅管家模式可见，见 resolveModeOverlay）——
+      // 不进用户侧工具管理面：避免在 设置→工具 / 模式编辑器里被误选为普通工具
+      .filter((t) => !STEWARD_TOOLSET.has(t.name))
       .map((t) => {
         const cfg = cfgByName.get(t.name);
         const derivedApproval = t.requiresApproval === true || t.riskLevel === "high";
@@ -1397,16 +1418,27 @@ export function createHarnessServer(options: ServerOptions = {}) {
     } catch {
       // 目录不可用时视为全部失效待查（不阻塞模式列表）
     }
-    const mcpNames = new Set((mcpHost?.listServers() ?? []).map((s) => s.name));
-    const diff = (refSet: { enabled?: string[]; disabled?: string[] } | undefined, known: Set<string>): string[] => {
+    // MCP 引用面 = MCP 工具名（mcp__server__tool），兼容旧数据的 server 名：
+    // server 已移除 → 失效；server 仍在（即使未连接、工具清单未知）→ 不算失效
+    const mcpServers = mcpHost?.listServers() ?? [];
+    const mcpServerNames = new Set(mcpServers.map((s) => s.name));
+    const mcpToolNames = new Set<string>();
+    for (const s of mcpServers) for (const t of s.tools ?? []) mcpToolNames.add(t);
+    for (const name of registeredToolNames) if (isMcpToolName(name)) mcpToolNames.add(name);
+    const knownMcpRef = (ref: string): boolean => {
+      if (mcpServerNames.has(ref) || mcpToolNames.has(ref)) return true;
+      const server = mcpServerOfTool(ref);
+      return server !== undefined && mcpServerNames.has(server);
+    };
+    const diff = (refSet: { enabled?: string[]; disabled?: string[] } | undefined, known: (name: string) => boolean): string[] => {
       if (!refSet) return [];
       const referenced = [...(refSet.enabled ?? []), ...(refSet.disabled ?? [])];
-      return referenced.filter((name) => !known.has(name));
+      return referenced.filter((name) => !known(name));
     };
     const stale = {
-      tools: diff(mode.tools, registeredToolNames),
-      skills: diff(mode.skills, skillNames),
-      mcp: diff(mode.mcp, mcpNames),
+      tools: diff(mode.tools, (name) => registeredToolNames.has(name)),
+      skills: diff(mode.skills, (name) => skillNames.has(name)),
+      mcp: diff(mode.mcp, knownMcpRef),
     };
     const empty = stale.tools.length === 0 && stale.skills.length === 0 && stale.mcp.length === 0;
     return empty ? undefined : stale;
@@ -1873,9 +1905,7 @@ export function createHarnessServer(options: ServerOptions = {}) {
     // 模式解析（mode-profile-design.md §4）：会话显式覆盖 > 模式 > 全局兜底。
     // 无模式（global/未绑/模式已删）→ overlay 全空，后续行为逐字节不变。
     const boundSession = await sessionRepo.get(sessionId);
-    const boundMode = boundSession?.modeId && boundSession.modeId !== "global"
-      ? await modeRepo.get(boundSession.modeId).catch(() => null)
-      : null;
+    const boundMode = boundSession ? await modeOfSession(boundSession) : null;
     const modeOverlay = resolveModeOverlay(
       boundMode,
       new Set(toolRegistry.list().map((tool) => tool.name))
@@ -3251,6 +3281,9 @@ export function createHarnessServer(options: ServerOptions = {}) {
     // 工作区记忆（TASK-179）：审视面与实跑同源（快照 peek 优先，miss 自算 touch:false）
     memoryRepo,
     sessionMemoryDigest,
+    // 模式：审视面与实跑同源（工具禁用集 / 技能引用面）
+    modeDisabledTools: async (session) => (await modeOverlayOfSession(session)).disabledTools,
+    modeRefs: async (session) => modeRefsOfSession(session),
   });
 
   /** workspace 缺失的统一出口（会话指向已删除的工作区） */
